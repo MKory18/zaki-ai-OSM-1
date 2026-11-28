@@ -38,6 +38,8 @@ vi.mock('@/lib/confirmation-queue', () => ({
   POSTPONE_LEAD_DAYS: 2,
   // «الطلب يرجع للطابور فوراً»: the work route now asks whether the mode is on — a fake taught the new question (off: the counts are today's).
   readReturnsMode: async () => null,
+  // 28/11: the issues count asks whether this person is bound to her own issues (`issue-ownership.ts`).
+  mustHoldToWork: () => false,
   waitingCount: vi.fn(async () => 0),
   awaitingConfirmationCount: vi.fn(async () => 0),
 }));

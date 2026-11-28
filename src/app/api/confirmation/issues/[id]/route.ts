@@ -8,7 +8,7 @@ import { logAudit } from '@/lib/audit';
 import { assertVoidable, type StateSource } from '@/lib/order-state';
 import { releaseOrderLines } from '@/lib/reservation';
 import { zodMessage } from '@/lib/zod-message';
-import { hersAmongIssues, seesOnlyHerIssues } from '@/lib/issue-ownership';
+import { ownIssuesFilter } from '@/lib/issue-ownership';
 
 /**
  * PATCH /api/confirmation/issues/:id — { action: 'correct' | 'void' }
@@ -45,7 +45,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     const issue = await db.orderIssue.findFirst({
       // A colleague's issue is not on an agent's list, and this door does not close it for her either.
-      where: { id, companyId, order: { storeId }, ...(seesOnlyHerIssues(user) ? hersAmongIssues(user.id) : {}) },
+      where: { id, companyId, order: { storeId }, ...ownIssuesFilter(user) },
       include: { order: { select: { id: true, confirmationStatus: true, shippingStatus: true, shippedAt: true, labelPrintedAt: true } } },
     });
     if (!issue) return NextResponse.json({ error: 'الإشكال غير موجود' }, { status: 404 });

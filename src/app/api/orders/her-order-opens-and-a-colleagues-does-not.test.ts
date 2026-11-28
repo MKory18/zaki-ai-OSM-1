@@ -661,6 +661,15 @@ describe('an entry issue she raised stays hers until it is closed — and nobody
     expect(fake.writes).toEqual([]);
   });
 
+  it('the number on the pull screen is the list’s own: hers counts it, a colleague’s says none', async () => {
+    await raise();
+    const count = async () => (await (await queueRoute.GET()).json()).openIssues;
+    state.user = corrects('u1');
+    expect(await count()).toBe(1);
+    state.user = corrects('u2');
+    expect(await count()).toBe(0);
+  });
+
   it('whoever the queue does not bind — the moderator here — still reads the whole list', async () => {
     await raise();
     state.user = MODERATOR;

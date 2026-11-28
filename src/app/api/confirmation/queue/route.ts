@@ -25,6 +25,7 @@ import { offModeRule, planWords, returnsModeRule } from '@/lib/pull-plan-words';
 import type { ReturnsMode } from '@/lib/no-answer-returns';
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { confirmationRulesOnce, employeeNumbers, numbersAnswer } from '@/lib/employee-numbers';
+import { ownIssuesFilter } from '@/lib/issue-ownership';
 
 /**
  * GET /api/confirmation/queue
@@ -95,7 +96,7 @@ export async function GET() {
       mayPull ? reservedForColleaguesCount(db, scope, user.id, now) : Promise.resolve(0),
       // «الطلبات اللي عليها مشاكل» (the owner, 13/11): the open entry issues, said under the pool and not in it — and only to whoever may open
       // that list (`confirmation.issues`), the number being the list's own. A person without the key gets no field, so the card draws no box.
-      can(user, 'confirmation.issues') ? openIssuesCount(db, scope) : Promise.resolve(undefined),
+      can(user, 'confirmation.issues') ? openIssuesCount(db, scope, ownIssuesFilter(user)) : Promise.resolve(undefined),
     ]);
     /**
      * The authority first, then the caps. A supervisor holds

@@ -26,6 +26,11 @@ export function hersAmongIssues(userId: string): Prisma.OrderIssueWhereInput {
   return { OR: [{ raisedById: userId }, { order: { claimedById: userId } }, { order: { moderatorId: userId } }] };
 }
 
+/** THE ONE NARROWING of «an open issue» for the person asking: nothing for whoever reads the whole list. The list, its close door and both counts spread it. */
+export function ownIssuesFilter(user: SessionUser): Prisma.OrderIssueWhereInput {
+  return seesOnlyHerIssues(user) ? hersAmongIssues(user.id) : {};
+}
+
 /** What «صحّح البيانات» saves, with the version it read and the reason the door may ask for. Anything else is the ordinary door's business. */
 const CORRECTION_FIELDS: readonly string[] = ['customerName', 'customerPhone', 'customerAddress', 'regionId'];
 const BESIDE_THEM: readonly string[] = ['expectedVersion', 'reason'];
