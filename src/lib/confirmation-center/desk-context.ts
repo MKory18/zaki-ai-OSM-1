@@ -5,6 +5,7 @@ import { resolveAudience } from '../notification-audience';
 import { cadenceWorkWindow } from '../no-answer-cadence';
 import { hhmmToMinutes } from '../work-hours';
 import type { CenterAgent, OfferPrice } from './conflicts';
+import { readSeats, seatAgents } from './turn-seats';
 
 /**
  * WHAT THE CONFLICT CHECK NEEDS FROM THE DATABASE, AND NOTHING ELSE. Read only.
@@ -21,10 +22,10 @@ export interface DeskCountry {
  * THE DESK OF A STORE: whoever can pull in it — asked of the permission engine, so a role, a personal «سماح» and a «منع» all count. The owner (full access) holds
  * every key without being at the desk, so he is not counted.
  *
- * Turn order is by name until the per-agent rules exist, and nobody has a special hour; everybody takes winback, as today. Rest days and attendance are not read:
- * a save is judged on the whole desk (`conflicts.ts`).
+ * In name order, with nobody's special hour and everybody taking winback — as today. Rest days and attendance are not read: a save is judged on the whole desk
+ * (`conflicts.ts`).
  */
-export async function readDeskAgents(companyId: string, storeId: string, country: DeskCountry): Promise<CenterAgent[]> {
+export async function readDeskBase(companyId: string, storeId: string, country: DeskCountry): Promise<CenterAgent[]> {
   const people = (await resolveAudience({ companyId, storeId, audience: { permission: 'confirmation.pull' } })).filter((p) => !hasFullAccess(p));
   if (people.length === 0) return [];
   const shifts = await db.user.findMany({
@@ -49,6 +50,12 @@ export async function readDeskAgents(companyId: string, storeId: string, country
         winbackHour: null,
       };
     });
+}
+
+/** The desk as it sits: turn order and each turn's own rules from the store's seats (`turn-seats.ts`); whoever has no seat comes after, as today. */
+export async function readDeskAgents(companyId: string, storeId: string, country: DeskCountry): Promise<CenterAgent[]> {
+  const base = await readDeskBase(companyId, storeId, country);
+  return base.length === 0 ? base : seatAgents(base, await readSeats(db, companyId, storeId));
 }
 
 /** The offers these ids name, as the products price them now — this company's only. An id that is not here is not an offer of ours. */

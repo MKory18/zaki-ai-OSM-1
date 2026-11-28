@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import type { ConfirmationRuleNumbers } from './confirmation-rule-settings';
-import { PULL_PACE, ruleFor, type ConfirmationRuleRow, type RulePerson, type RuleSource, type Sourced } from './confirmation-rules';
+import { CONFIRMATION_RULE_KINDS, PULL_PACE, ruleFor, type ConfirmationRuleRow, type RulePerson, type RuleSource, type Sourced } from './confirmation-rules';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -45,7 +45,7 @@ export async function readConfirmationRules(client: Client, companyId: string, n
   let rows: readonly ConfirmationRuleRow[];
   try {
     const read = await client.confirmationRule.findMany({
-      where: { companyId, isActive: true },
+      where: { companyId, isActive: true, kind: { in: [...CONFIRMATION_RULE_KINDS] } },
       orderBy: { createdAt: 'asc' },
       take: MAX_ROWS,
       select: {

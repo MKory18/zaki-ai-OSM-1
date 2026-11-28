@@ -509,6 +509,8 @@ describe('the table', () => {
       'src/app/api/confirmation/rules/[id]/route.ts',
       'src/app/api/confirmation/rules/preview/route.ts',
       'src/app/api/confirmation/rules/route.ts',
+      // ADDED 2026-11-28 (the centre's stage 1-B): the desk's seats are rows of this table of a fifth kind this engine never asks for (`turn-seats.test.ts`).
+      'src/lib/confirmation-center/turn-seats.ts',
       'src/lib/confirmation-own-rules.ts',
       'src/lib/confirmation-queue.ts',
       'src/lib/employee-numbers.ts',

@@ -506,6 +506,7 @@ const NO_CALLER_FOUND: Record<string, string> = {
   // 21/11 (W7c): '/api/inventory/transfers/[id]/approve' (W7b) left — the owner's «اعتمد وابعت» on the screen «نقل البضاعة» (`screens/StockTransfersScreen.tsx`) calls it.
   // 28/11 (the confirmation centre's rebuild, stage 1): a store's own centre settings, built ahead of its screen — «مركز القواعد» (stage 5) calls it, and it leaves this list then.
   '/api/settings/confirmation-center': 'إعدادات مركز التأكيد لكل متجر ومدقق تعارضاتها (المرحلة 1) — شاشتها «مركز القواعد» بالمرحلة 5، وما في سحب بيقراها قبل المرحلة 2',
+  '/api/settings/confirmation-center/seats': 'أدوار مكتب التأكيد وقواعد كل دور (المرحلة 1-ب) — شاشتها «مركز القواعد» بالمرحلة 5، وبتطلع من القايمة وقتها',
   '/api/orders/[id]/finance': 'لقطةُ مالِ الطلبِ ودفترُه — لا نافذةَ تطلبها، وشاشةُ الطلب تقرأ /api/orders/[id] وحدها',
   '/api/orders/[id]/call-logs': 'المسارُ باقٍ وتعليقُ OrderDetailModal نفسه يقول إنه عاش هناك ولم يرسمه شيء',
   // 21/11 (W5b): the five count-sheet doors of W5a left — the screen «الجرد» (`screens/StockCountsScreen.tsx`) calls the list and the open, the sheet and its answers, the submit, the approval and the void; and its «كشف عهدة الأمين» calls the new '/api/inventory/counts/statement'.

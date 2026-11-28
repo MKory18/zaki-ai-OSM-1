@@ -9,7 +9,7 @@ import { resolveAudience } from '@/lib/notification-audience';
 import { catalogItem } from '@/lib/permission-catalog';
 import { DESK_KEYS } from '@/lib/desk-readiness';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
-import { CONFIRMATION_RULE_KIND_AR, ORDER_PHASES, overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleKind, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
+import { CONFIRMATION_RULE_KINDS, CONFIRMATION_RULE_KIND_AR, ORDER_PHASES, overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleKind, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
 import { forgetConfirmationRules } from '@/lib/employee-numbers';
 import { CHANNEL_KINDS, CHANNEL_KIND_AR } from '@/lib/order-channel-kinds';
 import {
@@ -77,7 +77,7 @@ export async function GET() {
     const seesNames = can(viewer, 'users.view');
     const now = Date.now();
 
-    const rows = await db.confirmationRule.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 200, select: ROW_SELECT });
+    const rows = await db.confirmationRule.findMany({ where: { companyId, kind: { in: [...CONFIRMATION_RULE_KINDS] } }, orderBy: { createdAt: 'desc' }, take: 200, select: ROW_SELECT });
     const personIds = [...new Set(rows.flatMap((r) => [...strings(r.userIds), ...strings((r.payload as { toUserIds?: unknown } | null)?.toUserIds), r.createdById]))];
     const productIds = [...new Set(rows.map((r) => r.productId).filter((id): id is string => !!id))];
     const activeIds = rows.filter((r) => r.isActive).map((r) => r.id);
