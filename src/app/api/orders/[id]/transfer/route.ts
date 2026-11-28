@@ -10,8 +10,9 @@ import { apiError } from '@/lib/api-error';
 import { can, authorize } from '@/lib/authorization';
 import { ORDER_NOT_FOUND, ORDER_STALE } from '@/lib/order-refusals';
 import { resolveAudience } from '@/lib/notification-audience';
-import { mayBeHandedAnOrder } from '@/lib/confirmation-queue';
+import { mayBeHandedAnOrder, mustHoldToWork, USE_THE_PULL_CODE } from '@/lib/confirmation-queue';
 import { logDeskRefusal } from '@/lib/desk-refusals';
+import type { SessionUser } from '@/types/auth';
 
 /**
  * POST /api/orders/[id]/transfer
@@ -19,6 +20,7 @@ import { logDeskRefusal } from '@/lib/desk-refusals';
  *
  * Authorization (server-side):
  *  - orders.assign permission with scope evaluation (admins/managers), OR
+ *  - confirmation.reassign on an order still at the confirmation desk (`handsOverForTheDesk`), OR
  *  - the current claimer releasing to a specific colleague (voluntary transfer)
  *
  * Body: { targetUserId, reason? }  — targetUserId is verified in DB,
@@ -33,6 +35,37 @@ function sameRank(a: RankedUser, b: RankedUser): boolean {
   if (a.roleId && b.roleId) return a.roleId === b.roleId;
   return a.role === b.role;
 }
+
+/** Hers: she holds it, or it is in her name. */
+function isHers(order: { claimedById?: string | null; currentOwnerId?: string | null }, userId: string): boolean {
+  return order.currentOwnerId === userId || order.claimedById === userId;
+}
+
+/**
+ * «التحويل بيكون بمفتاح confirmation.reassign» (the owner, 27/11). The confirmation lead holds that key and neither `orders.assign` nor
+ * `orders.release`, so every hand-over she tried was refused. It opens the SAME hand-over `orders.assign` makes — to anybody who can work the
+ * order — and only where both of these hold:
+ *
+ *  · the order is still at the confirmation desk. What is confirmed, in the warehouse, on the road or closed stays `orders.assign`'s;
+ *  · it is not her OWN order that she may already give up (`orders.release`): that hand-over keeps to her rank, exactly as before, so the key
+ *    changes nothing for anybody who could hand an order over yesterday.
+ *
+ * It is not `orders.assign`: it frees nobody from «اسحبي الطلب أول» (`EXEMPTS_FROM_HOLD` is untouched), and who is bound by that rule cannot
+ * use it to give HERSELF an order she does not hold (below, in the POST and in the list).
+ */
+function handsOverForTheDesk(user: SessionUser, order: StateSource & { claimedById?: string | null; currentOwnerId?: string | null }): boolean {
+  if (isHers(order, user.id) && can(user, 'orders.release')) return false;
+  const zone = getZone(deriveCoreState(order));
+  if (zone !== 'INTAKE' && zone !== 'CONFIRMATION') return false;
+  return authorize(user, 'confirmation.reassign', order).allowed;
+}
+
+/** Bound by «اسحبي الطلب أول», on an order that is not hers: what the pull gives her, a hand-over to herself must not. */
+function mayNotTakeItHerself(user: SessionUser, order: { claimedById?: string | null; currentOwnerId?: string | null }): boolean {
+  return !isHers(order, user.id) && mustHoldToWork((permission) => can(user, permission));
+}
+
+const NOT_TO_HERSELF_AR = 'ما بتحوّلي طلب لحالك — طلباتك بتيجيك من «اسحب الطلب التالي». التحويل بس لموظفة تانية.';
 
 /**
  * WHO MAY BE HANDED AN ORDER BY SOMEBODY WHO ASSIGNS (the owner, 1/11: «سحبت الطلب اجيت اعطيه لموظفة التأكيد مش ملاقيها»).
@@ -90,7 +123,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ error: 'Order not found or not assigned to you', errorAr: ORDER_NOT_FOUND }, { status: ORDER_ACCESS_STATUS[access.reason] });
     }
     const order = access.order;
-    const isReassigner = authorize(user, 'orders.assign', order).allowed;
+    const assigns = authorize(user, 'orders.assign', order).allowed;
+    const forTheDesk = !assigns && handsOverForTheDesk(user, order as StateSource);
+    const isReassigner = assigns || forTheDesk;
 
     // Terminal orders are finalized — they can no longer be transferred.
     // Read from the DERIVED state, not the legacy merged column: that column
@@ -121,6 +156,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     if (!target || target.companyId !== companyId || target.status !== 'ACTIVE') {
       return NextResponse.json({ error: 'Target user not found in your company or not active', errorAr: 'الموظّف غير موجود في شركتك أو حسابه غير نشِط.' }, { status: 400 });
+    }
+
+    // The desk's hand-over is never a second way to take an order: who must pull does not hand herself one she does not hold.
+    if (forTheDesk && target.id === user.id && mayNotTakeItHerself(user, order)) {
+      await logDeskRefusal({ companyId, storeId, userId: user.id, orderId: id, code: USE_THE_PULL_CODE, door: 'transfer' });
+      return NextResponse.json({ error: NOT_TO_HERSELF_AR, errorAr: NOT_TO_HERSELF_AR, code: USE_THE_PULL_CODE }, { status: 403 });
     }
 
     // An order moves sideways, never across jobs. Whoever is holding a
@@ -231,18 +272,19 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
     const order = access.order;
 
-    const mayTransfer =
-      authorize(user, 'orders.assign', order).allowed ||
-      (can(user, 'orders.release') && (order.currentOwnerId === user.id || order.claimedById === user.id));
+    const assigns = authorize(user, 'orders.assign', order).allowed;
+    const forTheDesk = !assigns && handsOverForTheDesk(user, order as StateSource);
+    const mayTransfer = assigns || forTheDesk || (can(user, 'orders.release') && isHers(order, user.id));
     if (!mayTransfer) return NextResponse.json({ candidates: [], mayTransfer: false });
 
     const holder = await currentHolder(db, order, user);
     if (!holder) return NextResponse.json({ candidates: [], mayTransfer: true });
 
     // Whoever assigns may hand it to any employee who can work it (the owner, 1/11); an agent giving it up keeps to her own role.
-    if (authorize(user, 'orders.assign', order).allowed) {
+    if (assigns || forTheDesk) {
+      const notHerself = forTheDesk && mayNotTakeItHerself(user, order);
       const workers = (await whoMayWorkTheOrder(companyId, storeId ?? null))
-        .filter((u) => u.id !== holder.id)
+        .filter((u) => u.id !== holder.id && !(notHerself && u.id === user.id))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
         .slice(0, 50);
       return NextResponse.json({

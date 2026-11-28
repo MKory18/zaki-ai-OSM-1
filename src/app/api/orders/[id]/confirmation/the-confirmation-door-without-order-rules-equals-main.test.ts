@@ -12,6 +12,10 @@ import { join } from 'node:path';
  * status, the answer and the writes.
  *
  * Today's door answers them with NO rule row, and again with rows that bind NOTHING on this order: both must be the golden, record for record.
+ *
+ * RE-RECORDED 28/11 (every date counts, whatever status it lands on — the way round the postponement cap): 21 of the 150 records changed, all of them a
+ * `contact_result` CALLBACK_REQUESTED with a date, which lands «متابعة»: it now writes `postponeCount` +1, and where the cap holds and the order was already
+ * postponed twice it is refused 409 `POSTPONE_LIMIT`. Every other record is the one `osm/main` db1f1b20 answered (key order aside).
  * ═══════════════════════════════════════════════════════════════════════
  */
 

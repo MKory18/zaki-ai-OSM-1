@@ -184,8 +184,10 @@ describe('with the mode off the predicates are today’s, byte for byte', () => 
     // 25/11 (F12, the owner's ruling «A», and the review's round 3): old — without the clause; new — no NEW order carrying the win-back mark
     // (on a list, or let go) is ever in the pool; the mark is inert for any other status. Was
     // the pool the pull reads. NEW orders always come first; the list is opened by its holder. Every other clause is today's.
+    // 28/11: and the clause of an open entry issue — old: absent, so the pull handed out an order that waited for its correction; new: it is out.
     expect(readyToPullWhere(scope)).toEqual({
       ...scope, claimedById: null, confirmationStatus: { in: ['NEW', 'IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_REQUIRED'] }, shippingStatus: 'NOT_READY', OR: [{ winbackListAt: null }, { confirmationStatus: { not: 'NEW' } }],
+      issues: { none: { status: 'OPEN' } },
     });
     expect(Object.keys(readyToPullWhere(scope, 'sara', now))).toContain('AND');
     expect((readyToPullWhere(scope, 'sara', now) as { AND: unknown[] }).AND).toHaveLength(1);

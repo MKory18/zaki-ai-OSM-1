@@ -82,6 +82,12 @@ const { fake, state, aiChat, reserveOrderLines } = vi.hoisted(() => {
         if ('none' in rel) return !theirs.some((a) => matches(a, rel.none));
         if ('some' in rel) return theirs.some((a) => matches(a, rel.some));
       }
+      // The pool keeps out an order with an open entry issue (`issues.none`).
+      if (key === 'issues') {
+        const rel = value as { none?: unknown };
+        if (!('none' in rel)) throw new Error('the fake table does not know this «issues» filter — teach it before trusting it');
+        return !tables.issues.some((i) => i.orderId === row.id && matches(i, rel.none));
+      }
       // The confirm guard asks for a twin by the product on any line (`items.some`) and by the trolley the order sits on (`shippingBatch.is`).
       if (key === 'items') {
         const rel = value as { some?: unknown };
