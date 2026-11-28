@@ -13,7 +13,7 @@ import type { SessionUser } from '@/types/auth';
  * device, by design). Instead the desk door (`GET /api/confirmation/mine`) reads
  * `?agent=<id>` for a viewer this file allows, and answers that agent's desk —
  * the same three groups, the same counts — for reading only. Since 8/11 («واذا
- * ساحبيتو رجعهم») a watcher who also holds `orders.unlock` has one press on it,
+ * ساحبيتو رجعهم») a watcher who also holds `confirmation.reassign` has one press on it,
  * «أرجِع «لا يرد» للطابور», in a door of its own (see the last paragraph).
  *
  * WHO MAY WATCH: `team.monitor` («متابعة أداء الفريق»), AND every order in sight.
@@ -39,7 +39,7 @@ import type { SessionUser } from '@/types/auth';
  * keeps asking the session user, so a press made «as» the agent is a press made
  * by the viewer under his own keys. ONE write door names her desk —
  * `POST /api/confirmation/desks/[agentId]/return-no-answer` (`return-no-answer-pile.ts`):
- * it asks this rule AND `orders.unlock`, takes her id from its path as a filter on
+ * it asks this rule AND `confirmation.reassign`, takes her id from its path as a filter on
  * WHOSE pile it returns, and writes under the presser's own id (her id stays in
  * `userId` of the history line only as whose order it was, with him in its
  * metadata). The screen draws that one press on a watched desk, and no other.

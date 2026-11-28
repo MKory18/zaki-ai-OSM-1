@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
  *   «أرجِع «لا يرد» للطابور»  the one press a watcher makes on a colleague's desk, with the server's count beside it
  *
  * PRESENTATION ONLY. The screen keeps the state, the reads, the handlers and every «may she»: it hands this the picker's names, the
- * banner only when it is to be drawn, and the return pile only for a holder of the key its door asks (`orders.unlock`) — `null`
+ * banner only when it is to be drawn, and the return pile only for a holder of the key its door asks (`confirmation.reassign`) — `null`
  * otherwise. Nothing here reads the session, asks a permission or calls the server (`the-desk-head-is-presentation.test.tsx`).
  */
 

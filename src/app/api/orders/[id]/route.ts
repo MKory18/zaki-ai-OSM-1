@@ -13,6 +13,7 @@ import { endOrder, releaseCourierParcel } from '@/lib/order-cancel';
 import { consumeOrderStock } from '@/lib/stock-consumption';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable, applyQueueFilter } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
+import { orderSheMayStillCorrect } from '@/lib/issue-ownership';
 import { logAudit } from '@/lib/audit';
 import { normalizePhoneNumber } from '@/lib/phone';
 import { ordersWhere } from '@/lib/order-filters';
@@ -715,10 +716,15 @@ export async function PATCH(
     const access = prep
       ? ({ allowed: true, order: prep.order } as const)
       : await assertOrderAccess(id, user, { companyId, storeId }, ORDER_WORK_DOOR);
-    if (!access.allowed) {
-      return NextResponse.json({ error: 'Order not found or not assigned to you', errorAr: ORDER_NOT_FOUND }, { status: ORDER_ACCESS_STATUS[access.reason] });
+    // She raised the open issue on it, so it left her hand and her «المسندة إليه» no longer reaches it — the correction alone still does (`issue-ownership.ts`).
+    let correcting =
+      !access.allowed && access.reason === 'NOT_ASSIGNED' && !viaRequest
+        ? await orderSheMayStillCorrect(user, { companyId, storeId }, id, data)
+        : null;
+    const existing = access.allowed ? access.order : correcting;
+    if (!existing) {
+      return NextResponse.json({ error: 'Order not found or not assigned to you', errorAr: ORDER_NOT_FOUND }, { status: ORDER_ACCESS_STATUS[access.allowed ? 'NOT_FOUND' : access.reason] });
     }
-    const existing = access.order;
 
     if (viaRequest) {
       const verdict = mayApply(user, viaRequest, {
@@ -839,7 +845,12 @@ export async function PATCH(
     // The approved request IS the authority here — decided by somebody who
     // could reach the courier, for this order and these fields. Without one,
     // the ordinary orders.edit scope applies exactly as before.
-    const editAuth = viaRequest || prep ? { allowed: true as const } : authorize(user, 'orders.edit', existing);
+    let editAuth = viaRequest || prep || correcting ? { allowed: true as const } : authorize(user, 'orders.edit', existing);
+    // The same one exception when the view reaches the order and «تعديل» («المسندة إليه») does not.
+    if (!editAuth.allowed && editAuth.reason === 'OUT_OF_SCOPE') {
+      correcting = await orderSheMayStillCorrect(user, { companyId, storeId }, id, data);
+      if (correcting) editAuth = { allowed: true as const };
+    }
     if (!editAuth.allowed) {
       // Secure policy: out-of-scope/other-tenant orders are reported as missing
       if (editAuth.reason === 'NO_TENANT' || editAuth.reason === 'OUT_OF_SCOPE') {

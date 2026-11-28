@@ -9,6 +9,7 @@ import { whenWhere } from '@/lib/postponed-filters';
 import { kindsFor, type WorkItem, type WorkKey } from '@/lib/my-work';
 import { transitOf } from '@/lib/transit';
 import { stuckTransfersWhere } from '@/lib/stock-transfer-watch';
+import { hersAmongIssues, seesOnlyHerIssues } from '@/lib/issue-ownership';
 
 /**
  * GET /api/me/work — what is waiting for THIS person. Counts, never lists.
@@ -119,7 +120,9 @@ export async function GET() {
 
     // What `/api/confirmation/issues` lists by default (status OPEN), in this store.
     if (wanted.has('ISSUES_OPEN')) {
-      count('ISSUES_OPEN', db.orderIssue.count({ where: { companyId, status: 'OPEN', order: { storeId } } }));
+      count('ISSUES_OPEN', db.orderIssue.count({
+        where: { companyId, status: 'OPEN', order: { storeId }, ...(seesOnlyHerIssues(user) ? hersAmongIssues(user.id) : {}) },
+      }));
     }
 
     /**

@@ -380,7 +380,7 @@ export const PERMISSION_MODULES: CatalogModule[] = [
        * tick moves one door.
        */
       { key: 'confirmation.winback', requires: 'confirmation.supervise', ar: 'عرض خصم لاسترجاع طلب ملغى', en: 'Offer a discount to win back a lost order' },
-      { key: 'confirmation.reassign', requires: 'confirmation.supervise', ar: 'تحويل طلب بمرحلة التأكيد لموظف تأكيد، وإرجاع طلب مؤجَّل عند موظف آخر إلى الطابور', en: 'Hand an order at the confirmation stage to a confirmation agent, and a colleague’s postponed order back to the pool' },
+      { key: 'confirmation.reassign', requires: 'confirmation.supervise', ar: 'تحويل طلب بمرحلة التأكيد لموظف تأكيد، وإرجاع طلب مؤجَّل أو «لا يرد» عند موظف آخر إلى الطابور', en: 'Hand an order at the confirmation stage to a confirmation agent, and a colleague’s postponed order back to the pool' },
       { key: 'confirmation.issues_correct', requires: 'confirmation.issues', ar: 'تصحيح إشكال إدخال وإغلاقه', en: 'Correct and close an entry issue' },
       { key: 'confirmation.raise_issue', requires: null, note: 'رفع الإشكال له زره على بطاقة الطلب، وما بيعرض قائمة الإشكالات — فما بيحتاج «إشكالات الإدخال».', ar: 'رفع إشكال إدخال على طلب', en: 'Raise an entry issue on an order' },
     ],

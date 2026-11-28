@@ -23,8 +23,8 @@ import {
  *
  * WHO — all of it asked here, never by the screen:
  *   · `mayWatchDesks` (`team.monitor` and every order in sight) — the refusal is the desk door's own sentence;
- *   · AND `orders.unlock`, the key the claim door asks for «سحبه منه». Watching alone returns nothing, and a holder of
- *     `orders.unlock` who may not watch gets the watching refusal;
+ *   · AND `confirmation.reassign` (the owner, 28/11 — not `orders.unlock`). Watching alone returns nothing, and a holder of
+ *     `confirmation.reassign` who may not watch gets the watching refusal;
  *   · the desk is a colleague's: her id is an ACTIVE person of this company who reaches this store (`watchedAgent`, 404
  *     otherwise — an id from another company says nothing about whether it exists), and never the presser's own.
  *
