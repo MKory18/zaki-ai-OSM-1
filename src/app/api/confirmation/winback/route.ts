@@ -272,9 +272,19 @@ async function offerOne(
         replaces: { select: { orderNumber: true } },
         // A parcel that came back is offered only once the desk has received it — and cools from that day.
         returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
+        // Whether somebody closed this customer for good («إلغاء نهائي»).
+        customer: { select: { winbackNeverAt: true } },
       },
     });
     if (!order) return { ok: false, status: 404, body: { error: 'الطلب غير موجود' } };
+    /*
+     * «ما بيرجع ينعرض أبداً» IS ENFORCED HERE, NOT ONLY IN THE LISTS. Every list leaves such a customer out (`WINBACK_NOT_NEVER`), but this
+     * door took any order id: a screen loaded before the press, or a request sent by hand, made him a new order all the same.
+     */
+    if (order.customer?.winbackNeverAt) {
+      const closed = 'الزبون مسكّر نهائياً على الاسترجاع («إلغاء نهائي») — ما بينعرض عليه مرة تانية.';
+      return { ok: false, status: 409, body: { error: closed, errorAr: closed, code: 'WINBACK_NEVER' } };
+    }
 
     const lastRejection = await db.orderStatusLog.findFirst({
       where: { orderId, statusType: 'CONFIRMATION', newValue: { in: [...LOST_STATUSES] } },

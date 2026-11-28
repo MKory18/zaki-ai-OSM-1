@@ -325,6 +325,55 @@ describe('the pull\'s write asks again', () => {
   });
 });
 
+/**
+ * AN OPEN ENTRY ISSUE KEEPS THE ORDER OUT OF THE POOL. Raising one writes the order back to NEW with no holder (so it waits for the
+ * moderator's correction), and the pool's filter did not ask about issues: the next pull handed it out with the same wrong data.
+ */
+describe('an order with an open entry issue waits for the correction', () => {
+  const OPEN_ISSUE = { issues: [{ status: 'OPEN' }] };
+
+  it('unclaimed, NEW and older than a fresh order: the pull takes the fresh one, and the other is untouched', async () => {
+    const waiting = order({ ...OPEN_ISSUE, createdAt: hoursAgo(30) });
+    const fresh = order({ createdAt: hoursAgo(1) });
+
+    const pulled = await pullNextOrder(scope, AGENT, CAL, NOW);
+
+    expect(pulled).toMatchObject({ ok: true, orderId: fresh.id });
+    expect(byId(waiting.id)).toMatchObject({ confirmationStatus: 'NEW', claimedById: null, version: 1 });
+  });
+
+  it('with nothing else: «لا توجد طلبات», and it is counted nowhere — not hers, not the whole pool', async () => {
+    order({ ...OPEN_ISSUE, createdAt: hoursAgo(30) });
+
+    expect(await pickNextCandidate(db as never, scope, NOW, 'rawda')).toBeNull();
+    expect(await pickNextCandidate(db as never, scope, NOW)).toBeNull();
+    expect(await counters('rawda')).toEqual({ waiting: 0, colleagues: 0, later: 0 });
+    expect((await pullNextOrder(scope, AGENT, CAL, NOW)).refusal?.code).toBe('QUEUE_EMPTY');
+    expect(world.history).toHaveLength(0);
+  });
+
+  it('not through the other doors of the pool either: held for her, due today, or dated far ahead', async () => {
+    order({ ...OPEN_ISSUE, assignedToId: 'abeer', assignedAt: hoursAgo(1), assignee: world.users.get('abeer') });
+    order({ ...OPEN_ISSUE, confirmationStatus: 'POSTPONED', status: 'POSTPONED', postponedUntil: hoursAhead(1) });
+    order({ ...OPEN_ISSUE, confirmationStatus: 'POSTPONED', status: 'POSTPONED', postponedUntil: hoursAhead(24 * 10) });
+
+    expect(await pickNextCandidate(db as never, scope, NOW, 'abeer')).toBeNull();
+    expect(await counters('rawda')).toEqual({ waiting: 0, colleagues: 0, later: 0 });
+  });
+
+  it.each(['CORRECTED', 'VOIDED'])('NEGATIVE: an issue that is %s keeps nothing out — the order is handed out again', async (status) => {
+    const o = order({ issues: [{ status }] });
+
+    expect(await pickNextCandidate(db as never, scope, NOW, 'rawda')).toBe(o.id);
+    expect(await waitingCount(db as never, scope, NOW, 'rawda')).toBe(1);
+  });
+
+  it('one closed issue beside an open one: still waiting', async () => {
+    order({ issues: [{ status: 'CORRECTED' }, { status: 'OPEN' }] });
+    expect(await pickNextCandidate(db as never, scope, NOW, 'rawda')).toBeNull();
+  });
+});
+
 describe('holds and releases are unchanged', () => {
   it('her held order still comes first for her and is still not a colleague\'s', async () => {
     order({ createdAt: hoursAgo(10) });

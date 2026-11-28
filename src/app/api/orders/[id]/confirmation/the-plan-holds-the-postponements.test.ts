@@ -146,6 +146,52 @@ describe('the plan ON — the customer\'s date at most twice, whatever «أول�
   });
 });
 
+/**
+ * THE WAY ROUND THE CAP: a date saved from «لا يرد» lands «متابعة», not «مؤجل», and the cap and the count were asked of «مؤجل» alone —
+ * so such a date, and every move of it after, passed uncounted.
+ */
+describe('the plan ON — every date counts, whatever status it lands on', () => {
+  const on = (confirmationStatus: string) => {
+    db.order.findUnique.mockResolvedValue(order({ confirmationStatus }));
+    assertOrderAccess.mockResolvedValue({ allowed: true, order: order({ confirmationStatus }) });
+  };
+  const written = () => db.order.updateMany.mock.calls.map(([a]: any[]) => a).find((a: any) => 'version' in a.where)?.data;
+
+  it.each(['NO_ANSWER', 'FOLLOW_UP_REQUIRED'])('from %s with two already: refused 409 POSTPONE_LIMIT, nothing written', async (from) => {
+    on(from);
+    db.order.findFirst.mockResolvedValue({ postponeCount: 2 });
+    const res = await postpone('CUSTOMER_REQUESTED_CALLBACK');
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('POSTPONE_LIMIT');
+    expect(writes()).toEqual([]);
+  });
+
+  it('from «لا يرد» with one: allowed, counted, and it is a follow-up date — not a postponement date', async () => {
+    on('NO_ANSWER');
+    db.order.findFirst.mockResolvedValue({ postponeCount: 1 });
+    expect((await postpone('OTHER')).status).toBe(200);
+    expect(written()).toMatchObject({ confirmationStatus: 'FOLLOW_UP_REQUIRED', postponeCount: { increment: 1 } });
+    expect(written()).not.toHaveProperty('postponedUntil');
+  });
+
+  it('a call result that carries a date is counted the same way', async () => {
+    db.order.findFirst.mockResolvedValue({ postponeCount: 2 });
+    const res = await post({ action: 'contact_result', result: 'CALLBACK_REQUESTED', nextFollowUpAt: inTwoDays(), expectedVersion: 1 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('POSTPONE_LIMIT');
+    expect(writes()).toEqual([]);
+  });
+
+  it('NEGATIVE: with the plan off, a «لا يرد» retry that lands «متابعة» is not a postponement — neither counted nor capped', async () => {
+    plan.since = null;
+    priority.enabled = true;
+    on('NO_ANSWER');
+    db.order.findFirst.mockResolvedValue({ postponeCount: 2 });
+    expect((await postpone('NO_ANSWER')).status).toBe(200);
+    expect(written()).not.toHaveProperty('postponeCount');
+  });
+});
+
 describe('the plan OFF — the door is main\'s, line for line', () => {
   beforeEach(() => {
     plan.since = null;

@@ -340,7 +340,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         updateData.nextFollowUpAt = d;
         // Postpone details the confirmation screen shows back to the agent:
         // when the customer asked for, and how often they have asked.
-        if (target === 'POSTPONED') {
+        /*
+         * EVERY DATE IS COUNTED, WHATEVER STATUS IT LANDS ON. The count and the cap used to be asked of «مؤجل» alone, so a date saved from «لا يرد»
+         * (which lands «متابعة»), or moved on a «متابعة», was never counted: the cap of two had a way round it and no end. The one date that is not
+         * a postponement of the customer's is a «لا يرد» retry that lands elsewhere than «مؤجل» (the plan off — with it on that reason is refused above).
+         */
+        const countsAsPostponement = target === 'POSTPONED' || followUpReason !== 'NO_ANSWER';
+        if (countsAsPostponement) {
           // Step D2 (spec: «Postponed max 2»): with «أولوية الطابور» on, an order already postponed twice is not postponed a third time — the customer's answer is a decision, not another date.
           // Request C2 (18/11): with «إثبات المكالمات وجدول المحاولات» on the cap holds WHATEVER «أولوية الطابور» says (the plan is asked first; off, the line is main's).
           if ((await cadenceSince(db, companyId)) || (await queuePrioritySwitch(db, companyId)).enabled) {
@@ -351,8 +357,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
               return NextResponse.json({ error: postponeLimitAr(postponeMax), code: 'POSTPONE_LIMIT' }, { status: 409 });
             }
           }
-          updateData.postponedUntil = d;
           updateData.postponeCount = { increment: 1 };
+        }
+        if (target === 'POSTPONED') {
+          updateData.postponedUntil = d;
           if (typeof preferredTime === 'string' && preferredTime.trim()) {
             updateData.postponePreferredTime = preferredTime.trim().slice(0, 40);
           }

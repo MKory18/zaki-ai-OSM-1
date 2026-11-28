@@ -1658,6 +1658,9 @@ function claimableWhere(scope: QueueScope) {
     shippingStatus: 'NOT_READY',
     // F12: a win-back list order is never in the general pull — NEW orders always come first; the list is opened by its holder.
     ...notAWinbackListOrder,
+    // An order with an OPEN entry issue waits for the correction: the door that raises one puts it back to NEW with no holder,
+    // so without this line the next pull handed it out with the same wrong data (the same line as `offeredBeforeWhere`).
+    issues: { none: { status: 'OPEN' } },
   };
 }
 

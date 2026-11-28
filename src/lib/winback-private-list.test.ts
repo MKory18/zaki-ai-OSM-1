@@ -10,6 +10,7 @@ import {
   offeredBeforeWhere,
   planMoves,
 } from './winback-private-list';
+import { WINBACK_NOT_NEVER } from './winback-filters';
 import { heldWithoutAttemptWhere, idleHeldWhere, ownedCounts, readyToPullWhere, duePostponedWhere } from './confirmation-queue';
 
 /**
@@ -84,6 +85,18 @@ describe('the hand-out', () => {
     expect(c.calls[0].where).toMatchObject({ winbackListUserId: null, winbackListAt: { not: null } });
     expect(c.calls[0].data).toMatchObject({ winbackListAt: now });
     expect(offeredBeforeWhere(SCOPE)).toMatchObject({ winbackListAt: { not: null }, winbackListUserId: null, claimedById: null, confirmationStatus: 'NEW' });
+  });
+
+  it('a customer closed for good («إلغاء نهائي») is in neither the let-go pool nor a hand-out or re-hand', async () => {
+    const never = { customer: { is: { winbackNeverAt: null } } };
+    // One clause, written twice (the module says why): the lists' own and the pool's must stay the same.
+    expect(WINBACK_NOT_NEVER).toEqual(never);
+    expect(offeredBeforeWhere(SCOPE)).toMatchObject(never);
+    const c = client();
+    await handToList(c as never, { ...SCOPE, orderId: 'o1', agentId: 'sara', byUserId: 'mgr', now });
+    await handToList(c as never, { ...SCOPE, orderId: 'o2', agentId: 'huda', byUserId: 'mgr', now, rehand: true });
+    expect(c.calls).toHaveLength(2);
+    for (const call of c.calls) expect(call.where).toMatchObject(never);
   });
 });
 

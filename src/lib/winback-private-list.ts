@@ -44,6 +44,14 @@ const DAY_MS = 86_400_000;
  */
 export const notAWinbackListOrder = { OR: [{ winbackListAt: null }, { confirmationStatus: { not: 'NEW' } }] } satisfies Prisma.OrderWhereInput;
 
+/**
+ * The customer was not closed for good («إلغاء نهائي», `Customer.winbackNeverAt`) — for the let-go pool and the hand-out below. It is
+ * `winback-filters.ts`'s `WINBACK_NOT_NEVER`, written here a second time on purpose: this file reaches the desk's bundle (so it must not
+ * import that module and its chain), and that module is held to reach no file that names the database. `winback-private-list.test.ts`
+ * holds the two equal. The offer door asks the same column of the one order.
+ */
+const customerNotClosedForGood = { customer: { is: { winbackNeverAt: null } } } satisfies Prisma.OrderWhereInput;
+
 /** Every reader that weighs an agent's HAND (cap, gate, releases, «طلباتي»): a row of a private list is outside it. */
 export const notOnAPrivateList = { winbackListUserId: null } satisfies Prisma.OrderWhereInput;
 
@@ -69,6 +77,8 @@ export function offeredBeforeWhere(scope: { companyId: string; storeId: string }
     shippingStatus: 'NOT_READY',
     // an order with an open issue is not handed out until the moderator corrects it (the hand-out asks the same)
     issues: { none: { status: 'OPEN' } },
+    // a customer closed for good («إلغاء نهائي») is never handed out again (the hand-out asks the same)
+    ...customerNotClosedForGood,
   };
 }
 
@@ -93,6 +103,8 @@ export async function handToList(
       winbackListAt: { not: null },
       // Never an order with an open issue: it waits for the moderator's correction first.
       issues: { none: { status: 'OPEN' } },
+      // Never a customer closed for good, even if he was closed between the read and this write.
+      ...customerNotClosedForGood,
     },
     data: {
       // Whatever name a transfer or a claim left on it goes: the pool asks for none, and the hand-out writes none.

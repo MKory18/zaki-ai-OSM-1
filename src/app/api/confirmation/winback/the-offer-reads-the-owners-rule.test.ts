@@ -132,6 +132,23 @@ beforeEach(() => {
 
 const nothingMade = () => expect(db.order.create).not.toHaveBeenCalled();
 
+describe('«إلغاء نهائي» is enforced at the offer, not only in the lists', () => {
+  it('a customer closed for good is refused by order id: 409 with a sentence in Arabic, and no order is made', async () => {
+    db.order.findFirst.mockResolvedValue(source({ customer: { winbackNeverAt: new Date(Date.now() - DAY) } }));
+    const r = await refusal(await offer(0));
+    expect(r).toMatchObject({ status: 409, code: 'WINBACK_NEVER' });
+    expect(r.errorAr).toBe(r.error);
+    expect(/[A-Za-z]/.test(r.errorAr)).toBe(false);
+    nothingMade();
+  });
+
+  it('NEGATIVE: a customer nobody closed gets the offer, and the door did ask', async () => {
+    db.order.findFirst.mockResolvedValue(source({ customer: { winbackNeverAt: null } }));
+    expect((await offer(0)).status).toBe(200);
+    expect(db.order.findFirst.mock.calls[0][0]).toMatchObject({ include: { customer: { select: { winbackNeverAt: true } } } });
+  });
+});
+
 describe('the ceiling is the rule’s share', () => {
   it('— by default a quarter of 36: 9 is allowed, 9.01 is not, and the refusal names the ceiling', async () => {
     expect((await offer(9)).status).toBe(200);
@@ -389,6 +406,8 @@ describe('a parcel that came back', () => {
       replaces: { select: { orderNumber: true } },
       // (and the three counts: a receipt that says nothing came back is not a return received)
       returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
+      // 28/11: and whether the customer was closed for good — the offer door refuses him («إلغاء نهائي»).
+      customer: { select: { winbackNeverAt: true } },
     });
   });
 });

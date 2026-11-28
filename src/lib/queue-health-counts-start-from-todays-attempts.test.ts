@@ -105,7 +105,9 @@ function world() {
     const { at = [], ...rest } = o;
     const rec: Rec = {
       id, companyId: 'c1', storeId: 's1', confirmationStatus: 'NO_ANSWER', claimedById: null, shippingStatus: 'NOT_READY',
-      createdAt: h(-72), updatedAt: h(-1), postponedUntil: null, nextFollowUpAt: null, ...rest,
+      createdAt: h(-72), updatedAt: h(-1), postponedUntil: null, nextFollowUpAt: null,
+      // No entry issue on any of them: the pool asks («issues: none open»), and the golden's numbers are of orders that have none.
+      issues: [], ...rest,
     };
     Object.defineProperty(rec, 'contactAttempts', { get: () => lines.filter((l) => l.orderId === id), enumerable: false });
     orders.push(rec);

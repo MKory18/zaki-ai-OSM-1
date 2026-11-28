@@ -65,7 +65,7 @@ export const DESK_TOOLS: readonly DeskTool[] = [
     labelAr: 'تحويل الطلب لزميلة',
     door: 'src/app/api/orders/[id]/transfer/route.ts',
     all: ['orders.view'],
-    anyOf: [['orders.assign', 'orders.release']],
+    anyOf: [['orders.assign', 'orders.release', 'confirmation.reassign']],
   },
   { id: 'raise_issue', labelAr: 'إدخال إشكال', door: 'src/app/api/confirmation/issues/route.ts', all: ['confirmation.raise_issue'] },
 ];
