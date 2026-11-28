@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /** What the conflict check reads: the desk (by the pull key, the owner apart, each with her own hours) and the offers' prices, this company's only. */
 
 const { db, resolveAudience } = vi.hoisted(() => ({
-  db: { user: { findMany: vi.fn() }, offer: { findMany: vi.fn() } },
+  db: { user: { findMany: vi.fn() }, offer: { findMany: vi.fn() }, confirmationRule: { findMany: vi.fn(async (): Promise<{ payload: unknown }[]> => []) } },
   resolveAudience: vi.fn(),
 }));
 vi.mock('../db', () => ({ db }));
@@ -27,6 +27,13 @@ describe('the desk of a store', () => {
       { id: 'b', name: 'باء', workFrom: 600, workTo: 1080, takesWinback: true, noAnswerHour: null, winbackHour: null },
     ]);
     expect(db.user.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['b', 'a'] }, companyId: 'c1' });
+  });
+
+  it('sits as the store’s seats say: their order and their own rules on top of who the engine named', async () => {
+    resolveAudience.mockResolvedValue([{ id: 'a', name: 'ألف' }, { id: 'b', name: 'باء' }]);
+    db.user.findMany.mockResolvedValue([]);
+    db.confirmationRule.findMany.mockResolvedValueOnce([{ payload: { turn: 1, userId: 'b', takesWinback: false, noAnswerHour: '18:00', winbackHour: null } }]);
+    expect((await readDeskAgents('c1', 's1', country)).map((a) => [a.id, a.takesWinback, a.noAnswerHour])).toEqual([['b', false, 1080], ['a', true, null]]);
   });
 
   it('with nobody at it reads nothing more', async () => {

@@ -78,6 +78,7 @@ const ACTION_AR: Record<string, string> = {
   CONFIRMATION_RULE_REVERTED: 'رجوع لنسخة سابقة من أرقام قاعدة مركز التأكيد (أو إلغاء تعديل معلّق)',
   // A store's centre settings (`/api/settings/confirmation-center`, stage 1 of the rebuild): a save, the distribution mode included, and a «رجّع».
   CONFIRMATION_CENTER_CHANGED: 'تعديل إعدادات مركز التأكيد لمتجر',
+  CONFIRMATION_SEATS_CHANGED: 'تعديل أدوار مكتب التأكيد وقواعد كل دور لمتجر',
   CONFIRMATION_CENTER_REVERTED: 'رجوع لنسخة سابقة من إعدادات مركز التأكيد لمتجر (أو إلغاء تعديل معلّق)',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.
   CONFIRMATION_OWN_RULE_CREATED: 'إنشاء قاعدة خاصة لمركز التأكيد',
