@@ -349,9 +349,13 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'app/api/confirmation/rules/route.ts',
       'app/api/orders/[id]/confirmation/route.ts',
       'app/api/orders/[id]/contact-attempts/route.ts',
+      // ADDED 2026-11-28 (the centre's rebuild, stage 1): a store's own settings. The door reads `nextWorkStart` only, and the model holds a store's own numbers to the
+      // base rule's validator and ranges — neither reads the company's stored rule, and neither is a screen.
+      'app/api/settings/confirmation-center/route.ts',
       // ADDED 2026-11-20 (request Q3c): the door of «مين بيقدر يعدّل» reads the stored document for the authors' ids of its versions — a door, not a screen.
       'app/api/settings/confirmation-rule/editors/route.ts',
       'app/api/settings/confirmation-rule/route.ts',
+      'lib/confirmation-center/settings-model.ts',
       // ADDED 2026-11-21 (request Q4c): the lib of those doors — the base rule for the preview, the ranges of the numbers the dialog offers. Server only.
       'lib/confirmation-own-rules.ts',
       'lib/confirmation-queue.ts',
