@@ -88,6 +88,11 @@ const { fake, state, aiChat, reserveOrderLines } = vi.hoisted(() => {
         if (!('none' in rel)) throw new Error('the fake table does not know this «issues» filter — teach it before trusting it');
         return !tables.issues.some((i) => i.orderId === row.id && matches(i, rel.none));
       }
+      // The issues list asks about the order an issue sits on (its store, who holds it, who entered it).
+      if (key === 'order') {
+        const on = tables.orders.find((o) => o.id === row.orderId);
+        return !!on && matches(on, value);
+      }
       // The confirm guard asks for a twin by the product on any line (`items.some`) and by the trolley the order sits on (`shippingBatch.is`).
       if (key === 'items') {
         const rel = value as { some?: unknown };
@@ -122,7 +127,10 @@ const { fake, state, aiChat, reserveOrderLines } = vi.hoisted(() => {
       const hit = tables[name].find((r) => matches(r, q.where));
       return hit ? { ...hit } : null;
     },
-    findMany: async (q: { where?: unknown } = {}) => tables[name].filter((r) => matches(r, q.where)).map((r) => ({ ...r })),
+    findMany: async (q: { where?: unknown } = {}) =>
+      tables[name]
+        .filter((r) => matches(r, q.where))
+        .map((r) => (name === 'issues' ? { ...r, order: tables.orders.find((o) => o.id === r.orderId) } : { ...r })),
     count: async (q: { where?: unknown } = {}) => tables[name].filter((r) => matches(r, q.where)).length,
     create: async (q: { data: Row }) => {
       writes.push(`${model}.create`);
@@ -245,6 +253,7 @@ import * as claimRoute from '@/app/api/orders/[id]/claim/route';
 import * as changeRequestsRoute from '@/app/api/orders/[id]/change-requests/route';
 import * as shapeRiskRoute from '@/app/api/orders/[id]/shape-risk/route';
 import * as issuesRoute from '@/app/api/confirmation/issues/route';
+import * as issueRoute from '@/app/api/confirmation/issues/[id]/route';
 import * as historyRoute from '@/app/api/customers/[id]/history/route';
 import * as assistantRoute from '@/app/api/ai/confirmation/route';
 import * as pullRoute from '@/app/api/confirmation/pull/route';
@@ -570,5 +579,100 @@ describe('NEGATIVE: the moderator is where he was', () => {
     const row = fake.tables.orders.find((o) => o.id === MODERATORS_HELD)!;
     row.moderatorId = 'm1';
     expect((await orderRoute.GET(new Request('http://x/'), params(MODERATORS_HELD))).status).toBe(200);
+  });
+});
+
+/*
+ * THE OWNER'S RULING OF 28/11 — «لما الموظفة ترفع إشكال، الطلب بيضل ظاهر عندها، ومعه الهاتف والعنوان وإمكانية التصحيح، لحد ما ينسكر الإشكال»
+ * and «الموظفة بتشوف إشكالات طلباتها بس». Raising takes the order out of her hand, so each door below is asked after that.
+ */
+describe('an entry issue she raised stays hers until it is closed — and nobody else’s is on her list', () => {
+  const corrects = (id: string) =>
+    person(id, 'CONFIRMATION_AGENT', {
+      ...Object.fromEntries(AGENT.permissions.map((key) => [key, AGENT.effectiveGrants!.grants[key]!.scope as Scope])),
+      'confirmation.issues_correct': 'ALL_COMPANY',
+    });
+
+  const raise = async () => {
+    state.user = corrects('u1');
+    rang();
+    const res = await issuesRoute.POST(json({ orderId: HERS, reason: 'WRONG_ADDRESS' }));
+    expect(res.status).toBe(201);
+    const issueId = String(fake.tables.issues[0].id);
+    // The fake create has no schema defaults.
+    fake.tables.issues[0].status = 'OPEN';
+    expect(fake.tables.orders.find((o) => o.id === HERS)!.claimedById).toBeNull();
+    fake.writes.splice(0, Infinity);
+    return issueId;
+  };
+  const listed = async () => {
+    const res = await issuesRoute.GET(new Request('http://x/api/confirmation/issues'));
+    expect(res.status).toBe(200);
+    return ((await res.json()).issues as { order: { id: string; customer: { phone: string; address: string } } }[]).map((i) => i.order);
+  };
+  const version = () => Number(fake.tables.orders.find((o) => o.id === HERS)!.version);
+  const save = (body: Record<string, unknown>) =>
+    orderRoute.PATCH(json({ expectedVersion: version(), ...body }, 'PATCH'), params(HERS));
+  const close = (issueId: string) => issueRoute.PATCH(json({ action: 'correct' }, 'PATCH'), params(issueId));
+
+  it('she sees it with the phone and the address, saves the correction, closes it — and then it is gone from her, list and door', async () => {
+    const issueId = await raise();
+    expect(await listed()).toMatchObject([{ id: HERS, customer: { phone: '0790000000', address: 'عمّان' } }]);
+
+    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(200);
+    expect(fake.tables.customers[0].address).toBe('الدوار السابع');
+
+    expect((await close(issueId)).status).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect((await save({ customerAddress: 'الدوار الثامن' })).status).toBe(404);
+    expect(fake.tables.customers[0].address).toBe('الدوار السابع');
+  });
+
+  it('NEGATIVE: a colleague with the same keys does not see it, cannot save it and cannot close it', async () => {
+    const issueId = await raise();
+    state.user = corrects('u2');
+    expect(await listed()).toEqual([]);
+    expect((await save({ customerAddress: 'مكان تاني' })).status).toBe(404);
+    expect((await close(issueId)).status).toBe(404);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('NEGATIVE: the exception carries the correction and nothing beside it', async () => {
+    await raise();
+    for (const body of [
+      { customerAddress: 'الدوار السابع', discountAmount: 5 },
+      { customerAddress: 'الدوار السابع', confirmationStatus: 'CONFIRMED' },
+      { customerAddress: 'الدوار السابع', sellingPrice: 1 },
+      { internalNotes: 'ملاحظة' },
+    ]) {
+      expect((await save(body)).status, JSON.stringify(body)).toBe(404);
+    }
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('NEGATIVE: without «تصحيح الإشكالات», and once the order is past confirmation, the edit door stays shut', async () => {
+    await raise();
+    state.user = AGENT;
+    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(404);
+
+    state.user = corrects('u1');
+    Object.assign(fake.tables.orders.find((o) => o.id === HERS)!, { confirmationStatus: 'CONFIRMED', status: 'CONFIRMED' });
+    expect((await save({ customerAddress: 'الدوار السابع' })).status).toBe(404);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('the number on the pull screen is the list’s own: hers counts it, a colleague’s says none', async () => {
+    await raise();
+    const count = async () => (await (await queueRoute.GET()).json()).openIssues;
+    state.user = corrects('u1');
+    expect(await count()).toBe(1);
+    state.user = corrects('u2');
+    expect(await count()).toBe(0);
+  });
+
+  it('whoever the queue does not bind — the moderator here — still reads the whole list', async () => {
+    await raise();
+    state.user = MODERATOR;
+    expect((await listed()).map((o) => o.id)).toEqual([HERS]);
   });
 });

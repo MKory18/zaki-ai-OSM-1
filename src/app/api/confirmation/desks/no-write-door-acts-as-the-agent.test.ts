@@ -23,7 +23,7 @@ import { repoFile, stripComments } from '@/lib/guard-source';
  *   5. THE ONE EXCEPTION (the owner, 8/11: «واذا ساحبيتو رجعهم»): `POST /api/confirmation/desks/[agentId]/return-no-answer`,
  *      «أرجِع «لا يرد» للطابور». It names a desk — the agent is in the PATH, as whose pile it is — and so it imports the
  *      watching rule. It is the exception, not the rule: it is listed here by name (`NAMES_A_DESK`), the list is asserted to be
- *      exactly that one file, and the file is asserted to ask BOTH the watching rule and `orders.unlock`, to take the agent only
+ *      exactly that one file, and the file is asserted to ask BOTH the watching rule and `confirmation.reassign`, to take the agent only
  *      from the path, and to act as nobody but the presser (the PRESSER is HIM: the audit row is written under his id and the
  *      press is passed on `by: { id: user.id, … }`, which the history line carries in its metadata — the line's own `userId`
  *      stays HERS, whose order it was, and the notice goes to her naming him; nothing is written «as» her). It reads the source
@@ -84,7 +84,7 @@ describe('the source: no write door reads whom to act as', () => {
     }
   });
 
-  it('and the exception is narrow: it asks the watching rule AND `orders.unlock`, takes the agent from the path alone, and acts as nobody but the presser', () => {
+  it('and the exception is narrow: it asks the watching rule AND `confirmation.reassign`, takes the agent from the path alone, and acts as nobody but the presser', () => {
     const src = stripComments(repoFile(NAMES_A_DESK[0]));
     // both halves of the question are asked, and the desk is checked the way the desk door checks it
     expect(src).toMatch(/mayWatchDesks\(\s*user\s*\)/);

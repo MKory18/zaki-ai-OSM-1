@@ -433,7 +433,7 @@ export async function GET(request: Request) {
       return link ? { callHelperLink: link } : {};
     };
     // The working calendar is placed once for the whole desk: the rounds counter below asks it (switch on), and so does the count on
-    // the return button (a holder of `orders.unlock`, on a colleague's desk) — the same calendar, never a second copy of it.
+    // the return button (a holder of `confirmation.reassign`, on a colleague's desk) — the same calendar, never a second copy of it.
     const cal: BusinessCalendar = {
       workHoursStart: country.workHoursStart,
       workHoursEnd: country.workHoursEnd,
@@ -515,7 +515,7 @@ export async function GET(request: Request) {
 
     /*
      * «أرجِع «لا يرد» للطابور» — HOW MANY OF HER ORDERS A PRESS WOULD RETURN, asked only on a colleague's desk and only of
-     * whoever the return door would let press it (`orders.unlock`, see `return-no-answer-pile.ts`). The screen draws the
+     * whoever the return door would let press it (`confirmation.reassign`, see `return-no-answer-pile.ts`). The screen draws the
      * button and its question from this and never counts; the door decides again when it is pressed. Absent on her own desk.
      * The count is the press's own filter on the store's working calendar — «on the phone» and «just taken» orders are not in
      * it, because a press would not take them.

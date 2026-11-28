@@ -9,7 +9,7 @@ import type { SessionUser } from '@/types/auth';
  * counts: «the screen renders and sends; it never decides». The number comes from the very filter the press uses
  * (`returnablePileWhere`), asked of HER claim in THIS store and company.
  *
- *  1. On a colleague’s desk, for a viewer who holds `orders.unlock` (the owner; a manager): `returnPile` is there.
+ *  1. On a colleague’s desk, for a viewer who holds `confirmation.reassign` (the owner; a manager): `returnPile` is there.
  *  2. Not for a watcher without that key — and then the count is not even asked.
  *  3. Not on her own desk, whoever she is (the owner included): the plan belongs to the watched desk alone.
  *  4. Everything else the door answers is as it was (the keys of her own desk are pinned in the neighbour test).
@@ -101,7 +101,7 @@ const mine = (qs = '') => mineRoute.GET(new Request(`http://x/api/confirmation/m
 /** The questions the door asked with the press’s own filter. */
 const pileCounts = () => db.order.count.mock.calls.filter(([q]) => !!(q.where.contactAttempts as { some?: unknown } | undefined)?.some);
 
-const MANAGER = ['team.monitor', 'orders.view', 'orders.unlock'];
+const MANAGER = ['team.monitor', 'orders.view', 'confirmation.reassign'];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -123,7 +123,7 @@ describe('the plan rides on a colleague’s desk', () => {
     expect(body.viewing).toEqual({ id: 'sara', name: 'سارة', readOnly: true });
   });
 
-  it('a manager with the watching keys AND «تجاوز أقفال التحرير» gets it too, for a small pile', async () => {
+  it('a manager with the watching keys AND «تحويل طلب بمرحلة التأكيد» gets it too, for a small pile', async () => {
     state.user = await person('manager', 'MANAGER', MANAGER);
     state.returnable = 12;
     const body = await (await mine('?agent=sara')).json();
@@ -241,7 +241,7 @@ describe('a store calendar with no working time at all: the desk says zero and a
 });
 
 describe('and only there, and only for who may press it', () => {
-  it('NEGATIVE: a watcher WITHOUT «تجاوز أقفال التحرير» reads the desk and gets no plan — the count is not even asked', async () => {
+  it('NEGATIVE: a watcher WITHOUT «تحويل طلب بمرحلة التأكيد» reads the desk and gets no plan — the count is not even asked', async () => {
     state.user = await person('lead', 'MANAGER', ['team.monitor', 'orders.view']);
     state.returnable = 479;
     const res = await mine('?agent=sara');
@@ -271,8 +271,8 @@ describe('and only there, and only for who may press it', () => {
     expect(pileCounts()).toHaveLength(0);
   });
 
-  it('NEGATIVE: a holder of «تجاوز أقفال التحرير» who may not watch is refused the desk itself — so no plan leaks', async () => {
-    state.user = await person('boss', 'MANAGER', ['orders.unlock', 'orders.view']);
+  it('NEGATIVE: a holder of «تحويل طلب بمرحلة التأكيد» who may not watch is refused the desk itself — so no plan leaks', async () => {
+    state.user = await person('boss', 'MANAGER', ['confirmation.reassign', 'orders.view']);
     state.returnable = 479;
     const res = await mine('?agent=sara');
     expect(res.status).toBe(403);

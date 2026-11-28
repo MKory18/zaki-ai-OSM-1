@@ -16,7 +16,7 @@ type Tx = Prisma.TransactionClient | typeof db;
  * One agent held 489 orders, 479 of them in «لا يرد», each rung once. The other agents had nothing to pull, and the only ways
  * out were a press per order (`DELETE /api/orders/[id]/claim`, 479 times) or the rounds release after twelve working hours
  * (`ROUND_RELEASE_BUSINESS_MINUTES`; it was six when this was written, and the rounds' clock is theirs to change). On the
- * watched desk (`desk-watch.ts`) a holder of `orders.unlock` returns up to `RETURN_PILE_LIMIT` of HER «لا يرد» orders per press,
+ * watched desk (`desk-watch.ts`) a holder of `confirmation.reassign` returns up to `RETURN_PILE_LIMIT` of HER «لا يرد» orders per press,
  * is told how many remain, and presses again for the rest.
  *
  * ── WHICH ORDERS (`returnablePileWhere`) — the same «still ours» guards as the rounds release, WITHOUT its round clock ──
@@ -65,8 +65,11 @@ type Tx = Prisma.TransactionClient | typeof db;
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-/** The key the claim door's «سحبه منه» asks (`orders.unlock`): whoever may take any order back may return a pile. */
-export const RETURN_PILE_KEY = 'orders.unlock';
+/**
+ * The owner's ruling (28/11): the button asks `confirmation.reassign`, and nobody is given `orders.unlock` for it — that key also frees its holder from
+ * «اسحبي الطلب أول» and opens the edit locks.
+ */
+export const RETURN_PILE_KEY = 'confirmation.reassign';
 
 /** Orders one press returns. A second press returns the rest. */
 export const RETURN_PILE_LIMIT = 200;
@@ -74,7 +77,7 @@ export const RETURN_PILE_LIMIT = 200;
 /** 200 orders are about 200 statements: more than the default 5 seconds a transaction is given, far less than a minute. */
 export const RETURN_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 30_000 } as const;
 
-export const RETURN_PILE_REFUSAL = 'إرجاع طلبات موظفة للطابور لمن يملك «تجاوز أقفال التحرير».';
+export const RETURN_PILE_REFUSAL = 'إرجاع طلبات موظفة للطابور لمن يملك صلاحية «تحويل طلب بمرحلة التأكيد».';
 export const OWN_DESK_REFUSAL = 'هالإرجاع لشاشة موظفة تانية، مش لشاشتك.';
 
 /**

@@ -651,7 +651,7 @@ export function ConfirmationMineScreen() {
    * One agent held 479 «لا يرد» orders and the others had nothing to pull. The count and the arithmetic are the server's
    * (`data.returnPile`); this asks in the shared dialog, naming how many the press returns and what happens to them, sends the
    * one request, says what came back — and how many remain, because a press returns at most 200 — and reads the desk again.
-   * Everything else on the desk stays unpressable, and the door decides who may (`desk-watch.ts` and `orders.unlock`).
+   * Everything else on the desk stays unpressable, and the door decides who may (`desk-watch.ts` and `confirmation.reassign`).
    */
   const [returning, setReturning] = useState(false);
   const returnHerPile = async () => {
@@ -1251,7 +1251,7 @@ export function ConfirmationMineScreen() {
         readOnly={readOnly}
         watchedName={watchedName}
         due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}
-        returnPile={data.viewing && data.returnPile && userCan(currentUser, 'orders.unlock') ? data.returnPile : null}
+        returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}
         returning={returning}
         onReturnPile={() => void returnHerPile()}
       />

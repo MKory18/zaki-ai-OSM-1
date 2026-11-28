@@ -8,7 +8,7 @@ import React from 'react';
  * DEFINITION OF DONE — «أرجِع «لا يرد» للطابور» ON A WATCHED DESK: ONE BUTTON, ASKED BEFORE IT IS SENT.
  *
  * The owner, 8/11: an agent held 479 «لا يرد» orders and the others had nothing to pull. On «شاشة موظفة» (read-only, a banner
- * «عم تشوف شاشة <name> — قراءة بس») a holder of `orders.unlock` gets ONE press under the banner. It is the only thing on that
+ * «عم تشوف شاشة <name> — قراءة بس») a holder of `confirmation.reassign` gets ONE press under the banner. It is the only thing on that
  * desk that writes:
  *
  *  1. Drawn under the banner, on a colleague’s desk only, for a holder of the key, and only when the server sent the plan
@@ -109,7 +109,7 @@ const desk = (rows: ReturnType<typeof order>[], extra: Record<string, unknown> =
 
 const OWNER = { id: 'owner', name: 'أحمد', role: 'SUPER_ADMIN', permissions: [], status: 'ACTIVE' };
 /** A manager who watches desks, sees every order and may take any order back. */
-const MANAGER = { id: 'manager', name: 'مدير', role: 'MANAGER', status: 'ACTIVE', permissions: ['team.monitor', 'orders.view', 'orders.unlock'] };
+const MANAGER = { id: 'manager', name: 'مدير', role: 'MANAGER', status: 'ACTIVE', permissions: ['team.monitor', 'orders.view', 'confirmation.reassign'] };
 /** A watcher WITHOUT the key the return asks — reading is all he may do. */
 const WATCHER = { id: 'lead', name: 'مشرف', role: 'MANAGER', status: 'ACTIVE', permissions: ['team.monitor', 'orders.view'] };
 const PLAN_479 = { eligible: 479, limit: 200, thisPress: 200, remainingAfter: 279 };
@@ -182,7 +182,7 @@ describe('where the button is drawn', () => {
     expect(screen.getByText('12 طلب «لا يرد» يرجعوا')).toBeTruthy();
   });
 
-  it('a manager who holds «تجاوز أقفال التحرير» (not the owner) gets it', async () => {
+  it('a manager who holds «تحويل طلب بمرحلة التأكيد» (not the owner) gets it', async () => {
     await openSara(MANAGER, PLAN_12);
     expect(returnButton()).not.toBeNull();
   });
@@ -205,7 +205,7 @@ describe('where the button is drawn', () => {
     expect(returnButton()).toBeNull();
   });
 
-  it('NEGATIVE: a watcher without «تجاوز أقفال التحرير» sees the desk and no button — even if a plan somehow arrived', async () => {
+  it('NEGATIVE: a watcher without «تحويل طلب بمرحلة التأكيد» sees the desk and no button — even if a plan somehow arrived', async () => {
     await openSara(WATCHER, PLAN_479);
     expect(screen.getByRole('status').textContent).toBe('عم تشوف شاشة سارة — قراءة بس');
     expect(returnButton()).toBeNull();
@@ -292,10 +292,10 @@ describe('pressing it', () => {
 
   it('NEGATIVE: the door refuses — the refusal is said, nothing else changes, and the button is pressable again', async () => {
     await openSara(OWNER, PLAN_479);
-    pressFails = Object.assign(new Error('إرجاع طلبات موظفة للطابور لمن يملك «تجاوز أقفال التحرير».'), { status: 403 });
+    pressFails = Object.assign(new Error('إرجاع طلبات موظفة للطابور لمن يملك «تحويل طلب بمرحلة التأكيد».'), { status: 403 });
     fireEvent.click(screen.getByRole('button', { name: BUTTON }));
     await waitFor(() => expect(toastApi.failed).toHaveBeenCalledTimes(1));
-    expect(toastApi.failed).toHaveBeenCalledWith('إرجاع طلبات موظفة للطابور لمن يملك «تجاوز أقفال التحرير».');
+    expect(toastApi.failed).toHaveBeenCalledWith('إرجاع طلبات موظفة للطابور لمن يملك «تحويل طلب بمرحلة التأكيد».');
     expect(toastApi.done).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: BUTTON }).hasAttribute('disabled')).toBe(false));
     expect(screen.getByText('SARA-1')).toBeTruthy();

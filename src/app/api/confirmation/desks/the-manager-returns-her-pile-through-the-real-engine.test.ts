@@ -7,7 +7,7 @@ import type { SessionUser } from '@/types/auth';
  *
  * The owner, 8/11, on an agent holding 479 «لا يرد» orders: «واذا ساحبيتو رجعهم». The door (`POST /api/confirmation/desks/
  * [agentId]/return-no-answer`) returns up to 200 of HER «لا يرد» orders per press, for a watcher (desk-watch.ts) who ALSO holds
- * `orders.unlock` — the key the claim door's «سحبه منه» asks.
+ * `confirmation.reassign` — the key the claim door's «سحبه منه» asks.
  *
  * Nothing about permissions is mocked: every person is built the way a session is (`computeEffectiveGrants` → `attachGrants`)
  * and the REAL `can` / `getPermissionScope` answer, so the live agent’s keys (read on the live site on 1/11) are the keys
@@ -15,7 +15,7 @@ import type { SessionUser } from '@/types/auth';
  * the stub of the reach lookup answers by company, store and status, so a door that asked the wrong question gets the wrong
  * person back.
  *
- *  1. Who may: a watcher with `orders.unlock` — the owner, a manager. Nobody else, and every refusal writes and reads nothing.
+ *  1. Who may: a watcher with `confirmation.reassign` — the owner, a manager. Nobody else, and every refusal writes and reads nothing.
  *  2. Whose desk: an ACTIVE colleague of this company who reaches this store. Not the presser’s own, not another company’s,
  *     not an id nobody has, not something that is not an id.
  *  3. Acting as nobody but the presser: the history line keeps HER id in `userId` (whose order it was) and names HIM in its
@@ -93,17 +93,17 @@ import {
 } from '@/lib/return-no-answer-pile';
 import * as door from '@/app/api/confirmation/desks/[agentId]/return-no-answer/route';
 
-/** CONFIRMATION_AGENT, live, 1/11: all 22 keys, every one at the whole company. No `team.monitor`, no `orders.unlock`. */
+/** CONFIRMATION_AGENT, live, 1/11: all 22 keys, every one at the whole company. No `team.monitor`, no `confirmation.reassign`. */
 const LIVE_AGENT = [
   'ai.assist', 'ai.use', 'confirmation.issues', 'confirmation.issues_correct', 'confirmation.pull', 'confirmation.raise_issue',
   'confirmation.reassign', 'confirmation.supervise', 'confirmation.winback', 'confirmation.work', 'customers.view_basic', 'insights.view',
   'orders.change_price', 'orders.claim', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.note', 'orders.rating_link',
   'orders.release', 'orders.request_change', 'orders.view',
 ];
-/** The CONFIRMATION_SUPERVISOR template: supervise and all orders, no team.monitor, no orders.unlock. */
+/** The CONFIRMATION_SUPERVISOR template: supervise and all orders, no team.monitor, no confirmation.reassign. */
 const SUPERVISOR = ['confirmation.work', 'confirmation.supervise', 'confirmation.issues', 'orders.view', 'customers.view_basic', 'reports.view', 'dashboard.view'];
 /** A manager: watches desks, sees every order, and may take any order back. */
-const MANAGER = ['team.monitor', 'orders.view', 'orders.unlock', 'confirmation.supervise'];
+const MANAGER = ['team.monitor', 'orders.view', 'confirmation.reassign', 'confirmation.supervise'];
 
 async function person(
   id: string,
@@ -171,10 +171,24 @@ describe('who may press', () => {
     expect(RETURN_TRANSACTION_OPTIONS).toEqual({ maxWait: 5_000, timeout: 30_000 });
   });
 
-  it('a manager with «متابعة أداء الفريق», every order in sight and «تجاوز أقفال التحرير» does too — without `confirmation.work`', async () => {
+  it('a manager with «متابعة أداء الفريق», every order in sight and «تحويل طلب بمرحلة التأكيد» does too — without `confirmation.work`', async () => {
     state.user = await person('manager', 'MANAGER', MANAGER);
     expect((await press('sara')).status).toBe(200);
     expect(pressSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('the owner’s ruling (28/11): a supervisor with the watching keys and «تحويل طلب بمرحلة التأكيد» presses it with NO «تجاوز أقفال التحرير»', async () => {
+    state.user = await person('sup', 'CONFIRMATION_SUPERVISOR', ['team.monitor', 'orders.view', 'confirmation.supervise', 'confirmation.reassign']);
+    expect((await press('sara')).status).toBe(200);
+    expect(pressSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('NEGATIVE: «تجاوز أقفال التحرير» no longer opens it — a watcher who holds only that key is refused', async () => {
+    state.user = await person('lead', 'MANAGER', ['team.monitor', 'orders.view', 'orders.unlock']);
+    const res = await press('sara');
+    expect(res.status).toBe(403);
+    expect((await res.json()).errorAr).toBe(RETURN_PILE_REFUSAL);
+    untouched();
   });
 
   it('NEGATIVE: a LIVE agent (22 keys, she even carries `confirmation.supervise`) is refused with the desk door’s own sentence, and nothing is looked up', async () => {
@@ -194,20 +208,20 @@ describe('who may press', () => {
     untouched();
   });
 
-  it('NEGATIVE: a watcher WITHOUT «تجاوز أقفال التحرير» — watching alone returns nothing; the refusal names the key', async () => {
+  it('NEGATIVE: a watcher WITHOUT «تحويل طلب بمرحلة التأكيد» — watching alone returns nothing; the refusal names the key', async () => {
     state.user = await person('lead', 'MANAGER', ['team.monitor', 'orders.view']);
     const res = await press('sara');
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.errorAr).toBe(RETURN_PILE_REFUSAL);
-    expect(body.errorAr).toContain('تجاوز أقفال التحرير');
-    expect(body.error).toContain('orders.unlock');
+    expect(body.errorAr).toContain('تحويل طلب بمرحلة التأكيد');
+    expect(body.error).toContain('confirmation.reassign');
     expect(resolveAudience).not.toHaveBeenCalled();
     untouched();
   });
 
-  it('NEGATIVE: a holder of `orders.unlock` who may not watch — no «متابعة أداء الفريق» — gets the watching refusal', async () => {
-    state.user = await person('boss', 'MANAGER', ['orders.unlock', 'orders.view']);
+  it('NEGATIVE: a holder of `confirmation.reassign` who may not watch — no «متابعة أداء الفريق» — gets the watching refusal', async () => {
+    state.user = await person('boss', 'MANAGER', ['confirmation.reassign', 'orders.view']);
     const res = await press('sara');
     expect(res.status).toBe(403);
     expect((await res.json()).errorAr).toBe(DESK_WATCH_REFUSAL);
@@ -224,13 +238,13 @@ describe('who may press', () => {
   });
 
   it('NEGATIVE: …nor with «متابعة أداء الفريق» and no «عرض الطلبات» at all', async () => {
-    state.user = await person('hr', 'MANAGER', ['team.monitor', 'orders.unlock']);
+    state.user = await person('hr', 'MANAGER', ['team.monitor', 'confirmation.reassign']);
     expect((await press('sara')).status).toBe(403);
     untouched();
   });
 
-  it('NEGATIVE: a «منع» on `orders.unlock` beats a role that carries it', async () => {
-    state.user = await person('lead', 'MANAGER', MANAGER, {}, ['orders.unlock']);
+  it('NEGATIVE: a «منع» on `confirmation.reassign` beats a role that carries it', async () => {
+    state.user = await person('lead', 'MANAGER', MANAGER, {}, ['confirmation.reassign']);
     const res = await press('sara');
     expect(res.status).toBe(403);
     expect((await res.json()).errorAr).toBe(RETURN_PILE_REFUSAL);

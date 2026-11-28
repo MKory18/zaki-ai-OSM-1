@@ -14,6 +14,7 @@ import { createNotification } from '@/lib/notification';
 import { logAudit } from '@/lib/audit';
 import { zodMessage } from '@/lib/zod-message';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
+import { hersAmongIssues, seesOnlyHerIssues } from '@/lib/issue-ownership';
 
 /**
  * ENTRY ISSUES — data errors on orders a MODERATOR entered.
@@ -58,8 +59,14 @@ export async function GET(req: Request) {
     await requirePermission('confirmation.issues');
 
     const status = new URL(req.url).searchParams.get('status') ?? 'OPEN';
+    // An agent of the queue reads HER issues only, and only while they are open — the phone and the address leave with the issue (`issue-ownership.ts`).
+    const onlyHers = seesOnlyHerIssues(user);
     const rows = await db.orderIssue.findMany({
-      where: { companyId, ...(status === 'all' ? {} : { status }), order: { storeId } },
+      where: {
+        companyId,
+        order: { storeId },
+        ...(onlyHers ? { status: 'OPEN', ...hersAmongIssues(user.id) } : status === 'all' ? {} : { status }),
+      },
       orderBy: { createdAt: 'asc' },
       take: 200,
       include: {
