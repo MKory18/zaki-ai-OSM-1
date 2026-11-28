@@ -1,7 +1,10 @@
 import type { db } from './db';
-import type { DesignShow, SheetShow } from './label-sheet';
+import type { DesignShow, SheetShow, SheetSize } from './label-sheet';
 import { storeLogoForPrint } from './label-sheet';
+import { isTinyPaper } from './labels';
+import { pickLayout } from './waybill-custom';
 import { WAYBILL_DESIGNS, type WaybillDesign } from './waybill-designs';
+import { ORIENTATIONS, orientationOf, parseLayout, type Orientation, type WaybillLayout } from './waybill-layout';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -14,12 +17,17 @@ import { WAYBILL_DESIGNS, type WaybillDesign } from './waybill-designs';
  *
  * ── THE DOCUMENT ── `Company.settings.waybillPrint` (no migration; one key of the company's settings document):
  *   { v: 1, stores: { [storeId]: { hide: HideableKey[], logo: 'store' | 'own' | 'none', ownLogo?: string,
- *                                  design?: 'a' | 'b' } } }
+ *                                  design?: 'a' | 'b' | 'custom', custom?: { tall?: WaybillLayout, wide?: WaybillLayout } } } }
  * A store with no entry prints today's waybill, byte for byte: the renderer is not even handed a choice.
  *
  * ── THE DESIGN ── (27/11) the current waybill, or one of the ready designs of `waybill-designs.ts`. No `design` is the
  * current one — a store that never chose, and one that went back to it, store the same thing. The offer ticket is a part
  * only the new designs draw, so its switch is listed apart and means nothing on the current waybill.
+ *
+ * ── «تصميمي» ── the layouts the store drew by hand (`waybill-layout.ts`), one per orientation, written only by their own
+ * door (`…/waybill/layout`) and kept by every other write. Saving one offers the choice «تصميمي» and selects nothing.
+ * A paper with no layout of its orientation, one the layout cannot hold at the floors, or a paper under 70 mm prints
+ * «التصميم الأساسي», and the settings screen says why (`waybillForPaper`).
  *
  * ── WHAT CANNOT BE LEFT OFF ── the parts the courier works from: the customer's name, the phones, the address,
  * the amount to collect and the courier's barcode. They are LOCKED, not warned about: the screen draws them ticked
@@ -39,7 +47,11 @@ export type HideableKey = keyof SheetShow;
 /** The parts only the new designs draw. */
 export type DesignKey = 'offer';
 export type AnyHideableKey = HideableKey | DesignKey;
-export type DesignChoice = 'classic' | WaybillDesign;
+/** «تصميمي»: the store's own layouts. */
+export const CUSTOM_DESIGN = 'custom';
+export type SavedDesign = WaybillDesign | typeof CUSTOM_DESIGN;
+export type DesignChoice = 'classic' | SavedDesign;
+export type CustomLayouts = Partial<Record<Orientation, WaybillLayout>>;
 export type LockedKey = 'name' | 'phones' | 'place' | 'cod' | 'barcode';
 export type LogoChoice = 'store' | 'own' | 'none';
 
@@ -73,6 +85,9 @@ export const DESIGN_CHOICES: readonly { value: DesignChoice; ar: string }[] = Ob
   { value: 'b', ar: 'التصميم ب' },
 ]);
 
+/** Listed after them once the store has saved a layout of its own. */
+export const CUSTOM_CHOICE: Readonly<{ value: DesignChoice; ar: string }> = Object.freeze({ value: CUSTOM_DESIGN, ar: 'تصميمي' });
+
 /** The parts the new designs add, each with its switch. */
 export const DESIGN_ELEMENTS: readonly { key: DesignKey; ar: string; locked: false }[] = Object.freeze([
   { key: 'offer' as const, ar: 'بطاقة العرض (اسم العرض)', locked: false as const },
@@ -92,7 +107,9 @@ export interface StoreWaybillPrint {
   hide: AnyHideableKey[];
   logo: LogoChoice;
   /** Absent is the current waybill. */
-  design?: WaybillDesign;
+  design?: SavedDesign;
+  /** The store's own layouts, as read: only those `parseLayout` accepts. */
+  custom?: CustomLayouts;
   /** The store's own waybill logo, once uploaded: `/api/media/companies/<company>/products/<store>/<uuid>.<ext>`. */
   ownLogo?: string;
 }
@@ -106,7 +123,32 @@ export const WAYBILL_PRINT_DEFAULT: StoreWaybillPrint = Object.freeze({ hide: []
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isDesign = (v: unknown): v is WaybillDesign => (WAYBILL_DESIGNS as readonly unknown[]).includes(v);
+const isSaved = (v: unknown): v is SavedDesign => v === CUSTOM_DESIGN || isDesign(v);
 const EVERY_HIDEABLE: readonly AnyHideableKey[] = [...HIDEABLE_KEYS, ...DESIGN_KEYS];
+
+/** The stored layouts this system still reads: each one whole and of the orientation it is filed under. */
+export function readLayouts(raw: unknown): CustomLayouts | undefined {
+  if (!isObject(raw)) return undefined;
+  const out: CustomLayouts = {};
+  for (const orient of ORIENTATIONS) {
+    const read = parseLayout(raw[orient]);
+    if (read.ok && orientationOf(read.value.paper) === orient) out[orient] = read.value;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * WHAT EVERY WRITE OF A STORE'S ENTRY CARRIES OVER UNTOUCHED: its own logo and its layouts, as they are stored. Each has
+ * one door that writes it; no other save may drop it — not even one this build cannot read.
+ */
+export function keptOf(doc: WaybillPrintDocument | null, storeId: string): { ownLogo?: string; custom?: CustomLayouts } {
+  const raw: unknown = doc?.stores?.[storeId];
+  if (!isObject(raw)) return {};
+  return {
+    ...(typeof raw.ownLogo === 'string' ? { ownLogo: raw.ownLogo } : {}),
+    ...(raw.custom !== undefined ? { custom: raw.custom as CustomLayouts } : {}),
+  };
+}
 
 /** The exact shape of a waybill logo this store's own door wrote — nothing typed in, nothing of another store. */
 export function isOwnWaybillLogo(url: unknown, companyId: string, storeId: string): url is string {
@@ -124,7 +166,7 @@ export type Validation =
  * What a person sent from the screen: `{ hide, logo, design? }` and nothing else. The whole thing or nothing — one
  * Arabic sentence and a stable code for the first fault. The own logo is never sent: only its upload door writes it.
  */
-export function validateWaybillPrint(input: unknown, has: { ownLogo: boolean }): Validation {
+export function validateWaybillPrint(input: unknown, has: { ownLogo: boolean; custom?: boolean }): Validation {
   const fail = (code: string, errorAr: string): Validation => ({ ok: false, code, errorAr });
   if (!isObject(input)) return fail('INVALID', 'الإعدادات لازم تنبعت كاملة: شو بينشال، وأي شعار.');
   if (Object.keys(input).some((k) => k !== 'hide' && k !== 'logo' && k !== 'design')) return fail('INVALID', 'في خانة مش من إعدادات البوليصة.');
@@ -139,12 +181,13 @@ export function validateWaybillPrint(input: unknown, has: { ownLogo: boolean }):
   if (input.logo !== 'store' && input.logo !== 'own' && input.logo !== 'none') return fail('INVALID', 'اختار الشعار: شعار المتجر، أو شعار خاص، أو بلا شعار.');
   if (input.logo === 'own' && !has.ownLogo) return fail('NO_OWN_LOGO', 'ارفع شعار البوليصة أول، بعدين اختارو.');
   const design = input.design;
-  if (design !== undefined && design !== 'classic' && !isDesign(design)) {
+  if (design !== undefined && design !== 'classic' && !isSaved(design)) {
     return fail('INVALID', 'اختار تصميم البوليصة: التصميم الأساسي، أو التصميم أ، أو التصميم ب.');
   }
+  if (design === CUSTOM_DESIGN && !has.custom) return fail('NO_CUSTOM_LAYOUT', 'احفظ «تصميمي» من «صمّم بإيدك» أول، بعدين اختارو.');
   // In the order the waybill prints them, so two saves of the same choice store the same bytes.
   const ordered = EVERY_HIDEABLE.filter((k) => hide.includes(k));
-  return { ok: true, value: { hide: ordered, logo: input.logo, ...(isDesign(design) ? { design } : {}) } };
+  return { ok: true, value: { hide: ordered, logo: input.logo, ...(isSaved(design) ? { design } : {}) } };
 }
 
 /** The stored document, or null when it is not exactly one (a broken document prints today's waybill). */
@@ -159,7 +202,14 @@ export function storeEntry(doc: WaybillPrintDocument | null, storeId: string): S
   if (!isObject(e)) return null;
   const hide = Array.isArray(e.hide) ? EVERY_HIDEABLE.filter((k) => (e.hide as unknown[]).includes(k)) : [];
   const logo: LogoChoice = e.logo === 'own' || e.logo === 'none' ? e.logo : 'store';
-  return { hide, logo, ...(typeof e.ownLogo === 'string' ? { ownLogo: e.ownLogo } : {}), ...(isDesign(e.design) ? { design: e.design } : {}) };
+  const custom = readLayouts(e.custom);
+  return {
+    hide,
+    logo,
+    ...(typeof e.ownLogo === 'string' ? { ownLogo: e.ownLogo } : {}),
+    ...(isSaved(e.design) ? { design: e.design } : {}),
+    ...(custom ? { custom } : {}),
+  };
 }
 
 export interface ResolvedWaybillPrint {
@@ -167,7 +217,9 @@ export interface ResolvedWaybillPrint {
   /** Omitted when nothing is hidden: the renderer then draws today's waybill, untouched. */
   show?: DesignShow;
   /** Omitted for the current waybill. */
-  design?: WaybillDesign;
+  design?: SavedDesign;
+  /** The store's layouts, when «تصميمي» is the choice. */
+  layouts?: CustomLayouts;
 }
 
 /**
@@ -187,12 +239,34 @@ export function resolveWaybillPrint(
       ? storeLogoForPrint(e.ownLogo)
       : null;
   const design = e?.design;
+  const picked = { ...(design ? { design } : {}), ...(design === CUSTOM_DESIGN && e?.custom ? { layouts: e.custom } : {}) };
   // The offer's switch is the new designs' alone: on the current waybill, hiding it hides nothing.
   const offerOff = Boolean(design && e?.hide.includes('offer'));
-  if (!e || (!offerOff && !HIDEABLE_KEYS.some((k) => e.hide.includes(k)))) return { logoUrl, ...(design ? { design } : {}) };
+  if (!e || (!offerOff && !HIDEABLE_KEYS.some((k) => e.hide.includes(k)))) return { logoUrl, ...picked };
   const show = Object.fromEntries(HIDEABLE_KEYS.map((k) => [k, !e.hide.includes(k)])) as unknown as DesignShow;
   if (offerOff) show.offer = false;
-  return { logoUrl, show, ...(design ? { design } : {}) };
+  return { logoUrl, show, ...picked };
+}
+
+export interface PaperChoice {
+  /** A ready design to draw. Neither this nor `custom` is the current waybill. */
+  design?: WaybillDesign;
+  /** The store's own layout to draw. */
+  custom?: WaybillLayout;
+  /** Why «تصميمي» does not print on this paper and «التصميم الأساسي» does. */
+  why?: { code: string; errorAr: string };
+}
+
+/**
+ * What THIS paper prints for a store's choice — asked by the print door and the preview alike. A sticker under 70 mm
+ * prints the current waybill whatever was chosen; «تصميمي» prints only where its layout holds the courier's parts at the
+ * floors, and says why where it does not.
+ */
+export function waybillForPaper(choice: ResolvedWaybillPrint, size: SheetSize, store: { name: string; supportPhone?: string | null }): PaperChoice {
+  if (!choice.design) return {};
+  if (choice.design !== CUSTOM_DESIGN) return isTinyPaper(size.width, size.height) ? {} : { design: choice.design };
+  const got = pickLayout(choice.layouts, size, { name: store.name, supportPhone: store.supportPhone ?? null, logoUrl: choice.logoUrl }, choice.show);
+  return 'layout' in got ? { custom: got.layout } : { why: got.why };
 }
 
 /** Reads the company's settings document once and answers this store's choices; a read that throws is today's. */

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { RiLoader4Line, RiPrinterLine } from '@remixicon/react';
+import dynamic from 'next/dynamic';
+import { RiLoader4Line, RiPencilLine, RiPrinterLine } from '@remixicon/react';
 import { apiFetch, apiJson, saidBy } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -10,6 +11,12 @@ import { Segmented } from '@/components/ui/Segmented';
 import { useLabelSize } from '@/components/labels/LabelSize';
 import { isTinyPaper } from '@/lib/labels';
 import { StoreBrandField } from './StoreBrandField';
+
+/** The editor and the library under it are fetched only when «صمّم بإيدك» is pressed. */
+const WaybillEditor = dynamic(() => import('./waybill-editor/WaybillEditor').then((m) => m.WaybillEditor), {
+  ssr: false,
+  loading: () => <RiLoader4Line className="h-4 w-4 animate-spin" aria-label="جارٍ فتح المحرّر" />,
+});
 
 /**
  * «البوليصة المطبوعة» — WHAT THIS STORE'S WAYBILL SHOWS (25/11, F15).
@@ -22,10 +29,13 @@ import { StoreBrandField } from './StoreBrandField';
  *
  * «التصميم» (27/11) picks the current waybill or one of the ready designs; the offer ticket's tick box appears with them,
  * since only they draw it. Each product's drawing and unit word are chosen on the product's own page.
+ *
+ * «صمّم بإيدك» opens the editor of the store's own layouts. Once one is saved the picker lists «تصميمي»; where the paper
+ * of this device does not print it, the preview is «التصميم الأساسي» and the server's own sentence says why.
  */
 
 type LogoChoice = 'store' | 'own' | 'none';
-type DesignChoice = 'classic' | 'a' | 'b';
+type DesignChoice = 'classic' | 'a' | 'b' | 'custom';
 interface Element { key: string; ar: string; locked: boolean }
 /** What is sent and what is saved. No `design` is the current waybill. */
 interface Choice { hide: string[]; logo: LogoChoice; design?: DesignChoice }
@@ -63,6 +73,10 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewNote, setPreviewNote] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  /** Counts the layouts saved while the card is open, so the preview is asked again. */
+  const [layoutSaves, setLayoutSaves] = useState(0);
   const { dims } = useLabelSize();
   // By value: `dims` is a new object on every render, and the preview must not ask again for the same paper.
   const { width, height, sheetWidth, sheetHeight } = dims;
@@ -101,6 +115,8 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
           return;
         }
         setPreviewError(null);
+        const note = res.headers.get('X-Waybill-Note');
+        setPreviewNote(note ? decodeURIComponent(note) : null);
         setPreview(await res.text());
       } catch (e) {
         if (alive) setPreviewError(e instanceof Error ? e.message : 'تعذّرت المعاينة');
@@ -110,7 +126,18 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
       alive = false;
       clearTimeout(timer);
     };
-  }, [loaded, storeId, hide, logo, design, ownLogo, width, height, sheetWidth, sheetHeight]);
+  }, [loaded, storeId, hide, logo, design, ownLogo, width, height, sheetWidth, sheetHeight, layoutSaves]);
+
+  /** After the editor saved a layout: the choices are asked again, and what is being edited here stays as it is. */
+  async function layoutSaved() {
+    try {
+      const d = await apiJson<Loaded>(`/api/geo/stores/${storeId}/waybill`);
+      setLoaded((cur) => (cur ? { ...cur, designs: d.designs } : cur));
+      setLayoutSaves((n) => n + 1);
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : 'تعذّر التحميل' });
+    }
+  }
 
   if (loadError) return <Card padding="md"><p className="text-note text-[var(--sys-destructive)]">{loadError}</p></Card>;
   if (!loaded) return <Card padding="md"><RiLoader4Line className="h-4 w-4 animate-spin" aria-label="جارٍ التحميل" /></Card>;
@@ -167,6 +194,15 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
                 onChange={(v) => setDesign(v as DesignChoice)}
                 disabled={!mayManage}
               />
+              {mayManage && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+                    <RiPencilLine className="h-4 w-4" />
+                    صمّم بإيدك
+                  </Button>
+                  <span className="text-note text-[var(--sys-muted-foreground)]">اسحب القطع وحطّها وين ما بدك، وبينضاف خيار «تصميمي».</span>
+                </div>
+              )}
               {design !== 'classic' && (
                 <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
                   عدد القطع كبير وواضح للمغلّف، وإذا ما وسعت الورقة كل المنتجات بتطلع ورقة تانية لنفس الطلب. شكل القطعة
@@ -236,7 +272,8 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
           <p className="text-note font-semibold text-[var(--sys-heading)]">
             معاينة — {dims.width}×{dims.height} مم (مقاس الطباعة على هالجهاز)
           </p>
-          {design !== 'classic' && isTinyPaper(width, height) && (
+          {previewNote && <p role="status" className="text-note leading-relaxed text-[var(--sys-destructive)]">{previewNote}</p>}
+          {(design === 'a' || design === 'b') && isTinyPaper(width, height) && (
             <p className="text-note leading-relaxed text-[var(--sys-muted-foreground)]">
               هالمقاس صغير (أقل من 70 مم)، فبينطبع عليه «التصميم الأساسي»؛ التصميم المختار بيطلع من 70×70 مم وطالع.
             </p>
@@ -250,6 +287,17 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
           )}
         </div>
       </div>
+
+      {editing && (
+        <WaybillEditor
+          storeId={storeId}
+          hide={hide}
+          logo={logo}
+          device={{ width, height }}
+          onClose={() => setEditing(false)}
+          onSaved={() => void layoutSaved()}
+        />
+      )}
     </Card>
   );
 }

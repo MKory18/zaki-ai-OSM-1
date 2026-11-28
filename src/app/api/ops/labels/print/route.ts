@@ -4,8 +4,8 @@ import { requireContext } from '@/lib/geo-context';
 import { can, requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { verifyLabelBatch } from '@/lib/labels';
-import { renderLabelSheet, tierFor } from '@/lib/label-sheet';
-import { readWaybillPrint, resolveWaybillPrint } from '@/lib/waybill-print-settings';
+import { renderLabelSheet } from '@/lib/label-sheet';
+import { readWaybillPrint, resolveWaybillPrint, waybillForPaper } from '@/lib/waybill-print-settings';
 import { altPhoneForLabel, csvCell, loadParcels, loadWaybillOrders, printRefusal, toLabelView, waybillCod } from '@/lib/waybill';
 import { readProductShapes } from '@/lib/product-shapes';
 import { formatMoney } from '@/lib/money';
@@ -123,10 +123,11 @@ export async function GET(req: Request) {
     const choice = resolveWaybillPrint(await readWaybillPrint(db, companyId), { companyId, storeId }, store?.logo);
 
     const views = await Promise.all(printable.map((o) => toLabelView(o, minorUnit, country.code)));
-    // A sticker too small for the ready designs prints the current waybill, whatever the store chose.
-    const design = tierFor(batch) === 'tiny' ? undefined : choice.design;
+    // A sticker too small for the ready designs prints the current waybill, whatever the store chose — as does a paper
+    // the store's own layout cannot hold, which the page then says.
+    const { design, custom, why } = waybillForPaper(choice, batch, { name: store?.name ?? '', supportPhone: store?.supportPhone });
     // A new design also lists each line's variant and shape and the saved offer's name; the current one asks for nothing more.
-    const parcels = design
+    const parcels = design || custom
       ? await loadParcels(printable.map((o) => o.id), { companyId, storeId }, await readProductShapes(db, companyId))
       : null;
     const labels = parcels ? views.map((v) => ({ ...v, parcel: parcels.get(v.orderId) })) : views;
@@ -141,6 +142,8 @@ export async function GET(req: Request) {
       },
       ...(choice.show ? { show: choice.show } : {}),
       ...(design ? { design } : {}),
+      ...(custom ? { custom } : {}),
+      ...(why ? { notice: why.errorAr } : {}),
       mode,
       token,
       stampUrl: '/api/ops/labels/printed',

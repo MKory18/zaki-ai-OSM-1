@@ -1,7 +1,9 @@
 import { encodableCode128, isTinyPaper } from './labels';
 import { STORE_LOGO_PREFIX } from './store-logo';
-import { barcodeSvg, esc, FLOOR_PT, legacyScale } from './label-ink';
+import { barcodeSvg, codeScale, esc, FLOOR_PT, legacyScale, MAX_SCALE } from './label-ink';
 import { designCss, designOrder, type Parcel, type WaybillDesign } from './waybill-designs';
+import { CUSTOM_CSS, customOrder } from './waybill-custom';
+import type { WaybillLayout } from './waybill-layout';
 
 export { barcodeSvg, esc, FLOOR_PT, legacyScale, QUIET_MODULES } from './label-ink';
 
@@ -121,6 +123,13 @@ export interface SheetOptions {
    * A design may follow an order's label with contents labels; they commit nothing and count as no order.
    */
   design?: WaybillDesign;
+  /**
+   * «تصميمي»: the store's own layout for this paper (`waybill-custom.ts`). An order one of whose parts cannot be
+   * printed whole on it prints design «أ» instead, and the page says which (on screen, never on paper).
+   */
+  custom?: WaybillLayout;
+  /** A sentence said above the labels, never on paper: why this paper prints «التصميم الأساسي». */
+  notice?: string;
 }
 
 /** The parts of a waybill a store may leave off. Every one `true` is today's waybill. */
@@ -218,8 +227,6 @@ const MM = {
 } as const;
 /** The dashed outline of a label, one CSS pixel each side. */
 const OUTLINE_MM = 25.4 / 96;
-/** The most a label is ever scaled up; A4 sits under it. */
-const MAX_SCALE = 2.2;
 /**
  * Millimetres of width per unit of scale the type may grow to: a 100 mm
  * label grows to about 1.55 (body 14 pt, name 20, COD 23) and no further —
@@ -271,16 +278,6 @@ function textMm(text: string, pt: number, s: number, weight: 'regular' | 'bold')
 const linesOf = (widthMm: number, innerW: number) =>
   widthMm <= innerW ? 1 : Math.ceil(widthMm / (innerW * WRAP_SLACK));
 const r2 = (n: number) => Math.round(n * 100) / 100;
-
-/**
- * The scale of the barcode, the QR and the padding — the millimetres
- * themselves, as on 2/11: min(width / 100, height / 150), 0.7 to 2.2. The
- * codes keep exactly the size they print at today; only the TYPE is no
- * longer tied to it.
- */
-function codeScale(size: SheetSize): number {
-  return r2(Math.min(MAX_SCALE, Math.max(0.7, Math.min(size.width / 100, size.height / 150))));
-}
 
 /** What one label has to say — the parts whose length decides how many lines. */
 export interface LabelNeed {
@@ -785,12 +782,16 @@ export const LABEL_CSS = `  .label { overflow: hidden; display: grid; gap: calc(
  * order by order — never splitting an order between two runs, where the second would print without being asked for —
  * and each run starts on a page of its own.
  */
-function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions & { design: WaybillDesign }) {
+function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions) {
   const perPage = labelsPerPage(size);
   const runs: { sections: string[]; from: number; to: number }[] = [];
+  /** The orders «تصميمي» could not hold whole, drawn with «أ». */
+  const fellBack: string[] = [];
   let extra = 0;
   labels.forEach((l, i) => {
-    const drawn = designOrder(opts.design, l, size, opts.store, opts.show);
+    const own = opts.custom ? customOrder(opts.custom, l, size, opts.store, opts.show) : null;
+    if (opts.custom && !own) fellBack.push(l.ref);
+    const drawn = own ?? designOrder(opts.design ?? 'a', l, size, opts.store, opts.show);
     extra += drawn.more.length;
     const group = [drawn.main, ...drawn.more];
     let run = runs[runs.length - 1];
@@ -804,14 +805,14 @@ function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions & 
       (_, p) => `<div class="page" data-run="${r}">${run.sections.slice(p * perPage, (p + 1) * perPage).join('')}</div>`
     )
   );
-  return { sheets, ranges: runs.map((r) => ({ from: r.from, to: r.to })), extra };
+  return { sheets, ranges: runs.map((r) => ({ from: r.from, to: r.to })), extra, fellBack };
 }
 
 export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: SheetOptions): string {
   const pageW = size.sheetWidth ?? size.width;
   const pageH = size.sheetHeight ?? size.height;
   const perPage = labelsPerPage(size);
-  const designed = opts.design ? designPages(labels, size, { ...opts, design: opts.design }) : null;
+  const designed = opts.design || opts.custom ? designPages(labels, size, opts) : null;
   const pages = designed ? designed.sheets.length : Math.ceil(labels.length / perPage);
   const t = fitFor(size);
   const pdf = opts.mode === 'pdf';
@@ -844,6 +845,13 @@ export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: She
   const skipped = opts.skipped ?? [];
   const outside = opts.outsideTheRule ?? [];
   const title = opts.title ?? `بوالص الشحن — ${labels.length}`;
+  // Said above the labels in the toolbar's place, never on paper: the print rules hide `.outside`.
+  const notes = [
+    ...(opts.notice ? [opts.notice] : []),
+    ...(designed?.fellBack.length
+      ? [`انطبعت ${designed.fellBack.length} بتصميم «أ» لأنو كلامها ما وسع بمربّعات «تصميمي»: ${designed.fellBack.join('، ')}`]
+      : []),
+  ];
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title>
@@ -880,7 +888,7 @@ export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: She
      is told otherwise, and then white-on-black is white on nothing. */
 ${
   designed
-    ? designCss(size)
+    ? `${designCss(size)}${opts.custom ? CUSTOM_CSS : ''}`
     : `${LABEL_CSS}
   .label { --s: ${t.fit}; --c: ${t.codes}; --qr: ${t.qr}mm;
            width: ${size.width}mm; height: ${size.height}mm; padding: ${t.pad}mm; }`
@@ -955,7 +963,7 @@ ${
         .join('، ')} — نسخ ورقية فقط، ما بتنسجّل مطبوعة وما بتختم الطلب.</div>`
     : ''
 }
-${sheets.join('\n')}
+${notes.map((n) => `<div class="outside">${esc(n)}</div>\n`).join('')}${sheets.join('\n')}
 <script>
   (function () {
     var body = document.body;

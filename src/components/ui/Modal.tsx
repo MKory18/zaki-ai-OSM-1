@@ -11,7 +11,8 @@ interface ModalProps {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl';
+  /** `6xl` is a desk's full working width: the waybill editor's canvas and controls side by side. */
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | '6xl';
   /**
    * WHERE IT COMES FROM. A SHEET IS THIS COMPONENT WITH AN EDGE.
    *
@@ -210,6 +211,7 @@ export function Modal({
     xl: 'max-w-xl',
     '2xl': 'max-w-2xl',
     '4xl': 'max-w-4xl',
+    '6xl': 'max-w-6xl',
   };
 
   // Rendered through a portal. A modal opened from inside a clickable row
