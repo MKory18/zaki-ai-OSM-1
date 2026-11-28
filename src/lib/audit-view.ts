@@ -76,6 +76,9 @@ const ACTION_AR: Record<string, string> = {
   // «أرقام القاعدة» (`/api/settings/confirmation-rule`, request Q3a of 19/11): a save of the rule's numbers, and a «رجّع» (back to a version, or a pending change cancelled).
   CONFIRMATION_RULE_CHANGED: 'تعديل أرقام قاعدة مركز التأكيد',
   CONFIRMATION_RULE_REVERTED: 'رجوع لنسخة سابقة من أرقام قاعدة مركز التأكيد (أو إلغاء تعديل معلّق)',
+  // A store's centre settings (`/api/settings/confirmation-center`, stage 1 of the rebuild): a save, the distribution mode included, and a «رجّع».
+  CONFIRMATION_CENTER_CHANGED: 'تعديل إعدادات مركز التأكيد لمتجر',
+  CONFIRMATION_CENTER_REVERTED: 'رجوع لنسخة سابقة من إعدادات مركز التأكيد لمتجر (أو إلغاء تعديل معلّق)',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.
   CONFIRMATION_OWN_RULE_CREATED: 'إنشاء قاعدة خاصة لمركز التأكيد',
   CONFIRMATION_OWN_RULE_STOPPED: 'إيقاف قاعدة خاصة لمركز التأكيد',
