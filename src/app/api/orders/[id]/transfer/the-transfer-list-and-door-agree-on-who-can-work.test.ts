@@ -283,6 +283,94 @@ describe('an agent giving her own order up keeps to her rank — keys are not as
 });
 
 /**
+ * «التحويل بيكون بمفتاح confirmation.reassign» (the owner, 27/11). The confirmation lead holds that key, and neither `orders.assign`
+ * nor `orders.release`: every hand-over was refused her. The key now opens the hand-over of an order still at the confirmation desk, to
+ * anybody who can work it — and not to herself when the pull is her only way to an order.
+ */
+describe('the confirmation lead hands over with `confirmation.reassign`', () => {
+  /** The lead as the live role holds her: the supervisor's keys — `confirmation.reassign` among them — and nothing that assigns or releases. */
+  const LEAD = [...SUPERVISOR, 'confirmation.pull', 'orders.confirm', 'orders.contact_log'];
+
+  const asLead = async (keys: string[] = LEAD, order: Record<string, unknown> = ORDER) => {
+    requireContext.mockResolvedValue({ user: await sessionOf('lead', 'CONFIRMATION_SUPERVISOR', 'role-lead', keys), companyId: 'c1', storeId: 's1' });
+    assertOrderAccess.mockResolvedValue({ allowed: true, order });
+    db.order.findUnique.mockResolvedValue(order);
+  };
+
+  it('a colleague’s order: offered exactly who can work it, and handed over', async () => {
+    await asLead();
+    const body = await (await get()).json();
+    expect(body).toMatchObject({ mayTransfer: true, scope: 'ANY_AGENT' });
+    expect(body.candidates.map((c: { id: string }) => c.id).sort()).toEqual([...CAN_WORK].sort());
+    expect((await post('layla')).status).toBe(200);
+    expect(db.order.updateMany.mock.calls[0][0].data).toMatchObject({ claimedById: 'layla', currentOwnerId: 'layla', assignedToId: 'layla' });
+  });
+
+  it('who cannot work it stays refused CANNOT_WORK_IT', async () => {
+    await asLead();
+    const res = await post('wh');
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('CANNOT_WORK_IT');
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('her OWN held order, with no `orders.release`: handed over too', async () => {
+    await asLead(LEAD, { ...ORDER, claimedById: 'lead', currentOwnerId: 'lead' });
+    expect((await post('layla')).status).toBe(200);
+  });
+
+  it('NEGATIVE: without the key she is refused as before, and the list says she may not', async () => {
+    await asLead(LEAD.filter((k) => k !== 'confirmation.reassign'));
+    expect(await (await get()).json()).toEqual({ candidates: [], mayTransfer: false });
+    expect((await post('layla')).status).toBe(403);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['confirmed, in the warehouse', { confirmationStatus: 'CONFIRMED', status: 'CONFIRMED' }],
+    ['shipped', { confirmationStatus: 'CONFIRMED', status: 'SHIPPED', shippingStatus: 'SHIPPED', shippedAt: new Date('2026-11-01T00:00:00Z') }],
+  ])('NEGATIVE: an order past the confirmation desk (%s) is not the key’s to move', async (_name, past) => {
+    await asLead(LEAD, { ...ORDER, ...past });
+    expect(await (await get()).json()).toEqual({ candidates: [], mayTransfer: false });
+    expect((await post('layla')).status).toBe(403);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('NEGATIVE: bound by «اسحبي الطلب أول», she cannot hand herself an order she does not hold — not offered, refused, one desk row', async () => {
+    db.$executeRaw.mockResolvedValue(1);
+    // A lead who can work an order herself, so the list would otherwise offer her own name.
+    state.users.push(u('lead', 'القائدة', 'CONFIRMATION_AGENT', 'role-lead'));
+    state.roleRows['role-lead'] = grants(...LEAD);
+    await asLead();
+    const ids = (await (await get()).json()).candidates.map((c: { id: string }) => c.id);
+    expect(ids).not.toContain('lead');
+    const res = await post('lead');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'USE_THE_PULL' });
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+    const codes = db.$executeRaw.mock.calls.filter((c: unknown[]) => (c[0] as string[]).join('').includes('desk_refusals')).map((c: unknown[]) => [c[6], c[7]]);
+    expect(codes).toEqual([['USE_THE_PULL', 'transfer']]);
+  });
+
+  it('POSITIVE: who is not bound (`orders.unlock`) may take it with the key, as she may take any order', async () => {
+    state.users.push(u('lead', 'القائدة', 'CONFIRMATION_AGENT', 'role-lead'));
+    state.roleRows['role-lead'] = grants(...LEAD, 'orders.unlock');
+    await asLead([...LEAD, 'orders.unlock']);
+    expect((await post('lead')).status).toBe(200);
+  });
+
+  it('changes nothing for an agent giving up her OWN order: same rank, even with the key in her hand', async () => {
+    const mine = { ...ORDER, claimedById: 'abeer', currentOwnerId: 'abeer' };
+    requireContext.mockResolvedValue({ user: await sessionOf('abeer', 'CONFIRMATION_AGENT', 'role-agent', [...LEAD, 'orders.release']), companyId: 'c1', storeId: 's1' });
+    assertOrderAccess.mockResolvedValue({ allowed: true, order: mine });
+    db.order.findUnique.mockResolvedValue(mine);
+    const res = await post('sup');
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('DIFFERENT_RANK');
+  });
+});
+
+/**
  * «سجل الرفض» (request Q2a, 19/11): handing an order to somebody who cannot work it (CANNOT_WORK_IT) or, for an agent, to another job
  * (DIFFERENT_RANK) leaves ONE row naming the one who pressed and the order, through the real `logDeskRefusal`; a hand-over that worked
  * leaves none; a failing insert changes nothing.

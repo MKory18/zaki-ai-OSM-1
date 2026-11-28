@@ -33,6 +33,8 @@ vi.mock('@/lib/geo-context', async (orig) => {
 vi.mock('@/lib/confirmation-queue', () => ({
   POSTPONE_LEAD_DAYS: 2,
   readReturnsMode: async () => null,
+  // 28/11: the issues count asks whether this person is bound to her own issues (`issue-ownership.ts`).
+  mustHoldToWork: () => false,
   waitingCount: async () => 0,
   awaitingConfirmationCount: async () => 0,
 }));

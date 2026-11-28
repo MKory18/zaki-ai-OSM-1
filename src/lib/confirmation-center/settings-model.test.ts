@@ -1,0 +1,113 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CONFIRMATION_RULE_DEFAULT } from '../confirmation-rule-settings';
+import { CENTER_SETTINGS_TODAY, validateCenterSettings, type CenterSettings } from './settings-model';
+
+const full = (): CenterSettings => ({
+  mode: 'MANUAL',
+  manualSubMode: 'AGENTS_PICK',
+  pullOrder: ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK'],
+  noAnswerPlan: { minGapMinutes: 60, attempts: [{ day: 1, when: { kind: 'HANDLER_HOUR' }, who: 'SAME' }, { day: 2, when: { kind: 'AT', time: '11:00' }, who: 'ANY' }] },
+  forced: { noAnswer: { start: '18:00', slotMinutes: 60, agentsAtOnce: 1, newInterrupts: false }, winback: null },
+  winback: { afterDays: 3, reasons: [{ code: 'PRICE_TOO_HIGH', pricing: 'DISCOUNT' }], discounts: [{ offerId: 'o1', kind: 'PERCENT', value: 10 }] },
+  numbers: structuredClone(CONFIRMATION_RULE_DEFAULT),
+});
+
+const refused = (value: unknown) => {
+  const checked = validateCenterSettings(value);
+  expect(checked.ok).toBe(false);
+  if (checked.ok) return '';
+  expect(checked.errorAr).toMatch(/[؀-ۿ]/);
+  return checked.field;
+};
+const changed = (change: (s: Record<string, any>) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const s = full() as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  change(s);
+  return s;
+};
+
+describe('the shape of a store’s settings', () => {
+  it('today and a full value are read back exactly', () => {
+    expect(validateCenterSettings(structuredClone(CENTER_SETTINGS_TODAY))).toEqual({ ok: true, settings: CENTER_SETTINGS_TODAY });
+    expect(validateCenterSettings(full())).toEqual({ ok: true, settings: full() });
+  });
+
+  it('every empty value of today means «as today»', () => {
+    expect(CENTER_SETTINGS_TODAY).toEqual({
+      mode: 'RULES', manualSubMode: 'SUPERVISOR_ASSIGNS', pullOrder: null, noAnswerPlan: null, forced: { noAnswer: null, winback: null }, winback: null, numbers: null,
+    });
+  });
+
+  it.each(['mode', 'manualSubMode', 'pullOrder', 'noAnswerPlan', 'forced', 'winback', 'numbers'])('a value without «%s» is refused: leaving a field out never resets it', (key) => {
+    expect(refused(changed((s) => { delete s[key]; }))).toBe(key);
+  });
+
+  it('an unknown key is refused', () => {
+    expect(refused(changed((s) => { s.extra = 1; }))).toBe('settings');
+  });
+
+  it('«الجديد» is locked first, and the order holds the four buckets once each', () => {
+    expect(refused(changed((s) => { s.pullOrder = ['DEFERRED_DUE', 'NEW', 'NO_ANSWER_DUE', 'WINBACK']; }))).toBe('pullOrder');
+    expect(refused(changed((s) => { s.pullOrder = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE']; }))).toBe('pullOrder');
+    expect(refused(changed((s) => { s.pullOrder = ['NEW', 'NEW', 'NO_ANSWER_DUE', 'WINBACK']; }))).toBe('pullOrder');
+  });
+
+  it('a plan is 2 to 7 attempts with the first', () => {
+    const one = { day: 1, when: { kind: 'AFTER', minutes: 60 }, who: 'ANY' };
+    expect(refused(changed((s) => { s.noAnswerPlan.attempts = []; }))).toBe('noAnswerPlan.attempts');
+    expect(refused(changed((s) => { s.noAnswerPlan.attempts = Array(7).fill(one); }))).toBe('noAnswerPlan.attempts');
+    expect(validateCenterSettings(changed((s) => { s.noAnswerPlan.attempts = Array(6).fill(one); })).ok).toBe(true);
+  });
+
+  it('nothing in a store’s settings names a person: «مين بيتصل» is a turn, never a name or an id', () => {
+    expect(refused(changed((s) => { s.noAnswerPlan.attempts[0].who = 'user_123'; }))).toBe('noAnswerPlan.attempts.0.who');
+    expect(refused(changed((s) => { s.noAnswerPlan.attempts[0].userId = 'user_123'; }))).toBe('noAnswerPlan.attempts.0');
+    expect(refused(changed((s) => { s.forced.noAnswer.agentIds = ['user_123']; }))).toBe('forced.noAnswer');
+    expect(refused(changed((s) => { s.agents = ['user_123']; }))).toBe('settings');
+  });
+
+  it('a discount carries no price: the server computes it', () => {
+    expect(refused(changed((s) => { s.winback.discounts[0].price = 5; }))).toBe('winback.discounts.0');
+    expect(refused(changed((s) => { s.winback.discounts[0].value = 0; }))).toBe('winback.discounts.0.value');
+    expect(refused(changed((s) => { s.winback.discounts[0] = { offerId: 'o1', kind: 'PERCENT', value: 101 }; }))).toBe('winback.discounts.0.value');
+  });
+
+  it('bad hours, counts and repeats name their field', () => {
+    expect(refused(changed((s) => { s.forced.noAnswer.start = '25:00'; }))).toBe('forced.noAnswer.start');
+    expect(refused(changed((s) => { s.forced.noAnswer.agentsAtOnce = 0; }))).toBe('forced.noAnswer.agentsAtOnce');
+    expect(refused(changed((s) => { s.noAnswerPlan.attempts[0].day = 8; }))).toBe('noAnswerPlan.attempts.0.day');
+    expect(refused(changed((s) => { s.winback.reasons.push({ code: 'PRICE_TOO_HIGH', pricing: 'NORMAL' }); }))).toBe('winback.reasons');
+    expect(refused(changed((s) => { s.winback.discounts.push({ offerId: 'o1', kind: 'AMOUNT', value: 1 }); }))).toBe('winback.discounts');
+  });
+
+  it("a store's own numbers are judged by the base rule's own validator", () => {
+    expect(refused(changed((s) => { s.numbers.hand = 99; }))).toBe('numbers.hand');
+  });
+});
+
+/**
+ * STAGE 1 IS INERT. Nothing but the rules door reads a store's settings, so deploying it changes no pull, job or screen. The stage that wires the pull
+ * (stage 2) is the one that edits this list.
+ */
+describe('nothing acts on these settings yet', () => {
+  it('only the centre’s own files and its door name them', () => {
+    const root = join(process.cwd(), 'src');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const path = join(dir, entry);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry)) files.push(path);
+      }
+    };
+    walk(root);
+    const own = ['lib/confirmation-center/', 'app/api/settings/confirmation-center/'];
+    const outside = files
+      .map((f) => ({ path: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }))
+      .filter((f) => !own.some((o) => f.path.startsWith(o)))
+      .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context)['"]/.test(f.text))
+      .map((f) => f.path);
+    expect(outside).toEqual([]);
+  }, 60_000);
+});

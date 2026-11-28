@@ -81,8 +81,9 @@ export function OrderResponsibility({ order, currentUserId, onChanged }: Props) 
    * drawn — it used to be, and the door refused it.
    */
   const mayOverride = !heldByMe && userCan(currentUser, 'orders.unlock');
-  // The door asks `orders.release` as well, so the button is drawn only for whoever it will accept.
-  const mayRelease = heldByMe ? mayTransfer || userCan(currentUser, 'orders.release') : mayOverride && userCan(currentUser, 'orders.release');
+  // The door asks `orders.release` as well, so the button is drawn only for whoever it will accept. Not `mayTransfer`: a hand-over
+  // can be opened by `confirmation.reassign`, which the release door does not take.
+  const mayRelease = heldByMe ? userCan(currentUser, 'orders.release') : mayOverride && userCan(currentUser, 'orders.release');
 
   useEffect(() => {
     setOpen(null);

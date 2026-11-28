@@ -668,7 +668,8 @@ export async function lockRulesOf(tx: Prisma.TransactionClient, companyId: strin
 /** The company's ACTIVE rows, read fresh (never the thirty-second cache: a save is judged against what is stored NOW). */
 export async function activeRowsFresh(client: Client, companyId: string): Promise<ConfirmationRuleRow[]> {
   return (await client.confirmationRule.findMany({
-    where: { companyId, isActive: true },
+    // This engine's own kinds only: the desk's seats share the table (`confirmation-center/turn-seats.ts`).
+    where: { companyId, isActive: true, kind: { in: [...CONFIRMATION_RULE_KINDS] } },
     orderBy: { createdAt: 'asc' },
     take: 500,
     select: {

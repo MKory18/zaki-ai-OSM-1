@@ -1622,8 +1622,8 @@ export async function postponedNotDueCount(tx: Tx, scope: QueueScope, now = new 
  * cannot say three numbers. They are NOT in the pull's big number and the button never hands one out: they are said apart, under
  * «مش جاهزة للسحب».
  */
-export async function openIssuesCount(tx: Tx, scope: QueueScope) {
-  return tx.orderIssue.count({ where: { companyId: scope.companyId, status: 'OPEN', order: { storeId: scope.storeId } } });
+export async function openIssuesCount(tx: Tx, scope: QueueScope, own: Prisma.OrderIssueWhereInput = {}) {
+  return tx.orderIssue.count({ where: { companyId: scope.companyId, status: 'OPEN', order: { storeId: scope.storeId }, ...own } });
 }
 
 /**
@@ -1658,6 +1658,9 @@ function claimableWhere(scope: QueueScope) {
     shippingStatus: 'NOT_READY',
     // F12: a win-back list order is never in the general pull — NEW orders always come first; the list is opened by its holder.
     ...notAWinbackListOrder,
+    // An order with an OPEN entry issue waits for the correction: the door that raises one puts it back to NEW with no holder,
+    // so without this line the next pull handed it out with the same wrong data (the same line as `offeredBeforeWhere`).
+    issues: { none: { status: 'OPEN' } },
   };
 }
 

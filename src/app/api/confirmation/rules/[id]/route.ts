@@ -5,7 +5,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
 import { logAudit } from '@/lib/audit';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
-import { overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
+import { CONFIRMATION_RULE_KINDS, overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
 import { forgetConfirmationRules } from '@/lib/employee-numbers';
 import { activeRowsFresh, endAfter, lockRulesOf, startOf } from '@/lib/confirmation-own-rules';
 
@@ -42,7 +42,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!(ACTIONS as readonly unknown[]).includes(action)) return refuse(400, 'UNKNOWN_ACTION', 'الطلب لازم يكون «وقّف» أو «غيّر الاسم» أو «غيّر المدة».', { field: 'action' });
 
     const stored = await db.confirmationRule.findFirst({
-      where: { id, companyId },
+      where: { id, companyId, kind: { in: [...CONFIRMATION_RULE_KINDS] } },
       select: {
         id: true, companyId: true, storeId: true, name: true, kind: true, userIds: true, productId: true, channelKind: true, phase: true,
         hoursFrom: true, hoursTo: true, effectiveFrom: true, effectiveTo: true, isActive: true, payload: true, createdAt: true,

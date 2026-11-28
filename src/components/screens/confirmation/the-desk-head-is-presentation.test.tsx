@@ -11,7 +11,7 @@ import { join } from 'node:path';
  *   1. The new files under `src/components/screens/confirmation/` are PRESENTATION: no server call, no session, no permission —
  *      and none of them reaches the four big windows statically (the order window, «إنشاء طلب», the assistant, «مؤجّلة» stay lazy
  *      in the screen, `staff-confirmation-first-load.test.ts`).
- *   2. The conditions stayed in the screen, word for word: the return press for the holder of `orders.unlock` on a colleague's desk,
+ *   2. The conditions stayed in the screen, word for word: the return press for the holder of `confirmation.reassign` on a colleague's desk,
  *      the banner on her own desk only.
  *   3. `DeskHead` draws what it is handed and every press reaches its callback: the picker (`desk-watch`), «تحديث», the return press.
  *   4. At a phone's width (jsdom — nothing behind the sign-in can be opened in a browser here): every button of the head, the pull
@@ -88,7 +88,7 @@ describe('DeskHead is presentation: no server, no session, no permission', () =>
     const at = src.indexOf('<DeskHead');
     expect(at).toBeGreaterThan(-1);
     const props = src.slice(at, src.indexOf('/>', at));
-    expect(props).toContain("returnPile={data.viewing && data.returnPile && userCan(currentUser, 'orders.unlock') ? data.returnPile : null}");
+    expect(props).toContain("returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}");
     expect(props).toContain('due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}');
     expect(props).toContain('onRefresh={() => void refresh()}');
     expect(props).toContain('onReturnPile={() => void returnHerPile()}');

@@ -124,8 +124,11 @@ describe('one definition of «an open issue», read by the card, the work card a
   it('the work card (`ISSUES_OPEN` in /api/me/work) counts with the very same where', () => {
     const root = process.cwd();
     const work = stripComments(readFileSync(join(root, 'src/app/api/me/work/route.ts'), 'utf8'));
-    expect(work).toMatch(/db\.orderIssue\.count\(\{ where: \{ companyId, status: 'OPEN', order: \{ storeId \} \} \}\)/);
+    // CHANGED 28/11 (the owner: an agent sees her issues only): both counts spread the one narrowing, `ownIssuesFilter` — empty for whoever reads the whole list.
+    expect(work).toMatch(/db\.orderIssue\.count\(\{ where: \{ companyId, status: 'OPEN', order: \{ storeId \}, \.\.\.ownIssuesFilter\(user\) \} \}\)/);
     const lib = stripComments(readFileSync(join(root, 'src/lib/confirmation-queue.ts'), 'utf8'));
-    expect(lib).toMatch(/orderIssue\.count\(\{ where: \{ companyId: scope\.companyId, status: 'OPEN', order: \{ storeId: scope\.storeId \} \} \}\)/);
+    expect(lib).toMatch(/orderIssue\.count\(\{ where: \{ companyId: scope\.companyId, status: 'OPEN', order: \{ storeId: scope\.storeId \}, \.\.\.own \} \}\)/);
+    const card = stripComments(readFileSync(join(root, 'src/app/api/confirmation/queue/route.ts'), 'utf8'));
+    expect(card).toMatch(/openIssuesCount\(db, scope, ownIssuesFilter\(user\)\)/);
   });
 });

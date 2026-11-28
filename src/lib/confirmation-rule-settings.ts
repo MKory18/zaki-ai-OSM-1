@@ -5,6 +5,7 @@ import { CONFIRMATION_RULE } from './confirmation-rule';
 import type { db } from './db';
 import { cadenceWorkWindow } from './no-answer-cadence';
 import { hhmmToMinutes } from './work-hours';
+import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type PreviousOf, type VersionedDocument } from './versioned-settings';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -55,20 +56,9 @@ export interface ConfirmationRuleNumbers {
   postponeMax: number;
 }
 
-export interface PreviousVersion {
-  rule: ConfirmationRuleNumbers;
-  replacedAt: string;
-  byUserId: string | null;
-}
+export type PreviousVersion = PreviousOf<ConfirmationRuleNumbers>;
 
-export interface ConfirmationRuleDocument {
-  v: 1;
-  current: ConfirmationRuleNumbers;
-  effectiveAt: string;
-  savedAt: string;
-  byUserId: string | null;
-  previous: PreviousVersion[];
-}
+export type ConfirmationRuleDocument = VersionedDocument<ConfirmationRuleNumbers>;
 
 /** Today's rule, from the constant — so the two can never drift apart. */
 export const CONFIRMATION_RULE_DEFAULT: ConfirmationRuleNumbers = Object.freeze({
@@ -100,9 +90,6 @@ export const CONFIRMATION_RULE_RANGES = Object.freeze({
   freshMinutes: { min: 5, max: 60 },
   postponeMax: { min: 1, max: 5 },
 });
-
-/** How many previous versions a document keeps. */
-const KEEP_VERSIONS = 10;
 
 export function ruleAttempts(rule: ConfirmationRuleNumbers): number {
   return rule.steps.length + 1;
@@ -187,58 +174,31 @@ export function validateConfirmationRule(input: unknown): RuleValidation {
   };
 }
 
-const isMoment = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(new Date(v).getTime());
-const isAuthor = (v: unknown): v is string | null => v === null || typeof v === 'string';
-
 /** A stored value as a document — or null when it is not EXACTLY a valid one (a single bad version makes the whole value unreadable: nothing is half-read). */
 export function parseConfirmationRuleDocument(raw: unknown): ConfirmationRuleDocument | null {
-  if (!isObject(raw) || raw.v !== 1 || !isMoment(raw.effectiveAt) || !isMoment(raw.savedAt) || !isAuthor(raw.byUserId)) return null;
-  const current = validateConfirmationRule(raw.current);
-  if (!current.ok || !Array.isArray(raw.previous) || raw.previous.length > KEEP_VERSIONS) return null;
-  const previous: PreviousVersion[] = [];
-  for (const p of raw.previous) {
-    if (!isObject(p) || !isMoment(p.replacedAt) || !isAuthor(p.byUserId)) return null;
-    const rule = validateConfirmationRule(p.rule);
-    if (!rule.ok) return null;
-    previous.push({ rule: rule.rule, replacedAt: p.replacedAt, byUserId: p.byUserId });
-  }
-  return { v: 1, current: current.rule, effectiveAt: raw.effectiveAt, savedAt: raw.savedAt, byUserId: raw.byUserId, previous };
+  return parseVersionedDocument(raw, (value) => {
+    const checked = validateConfirmationRule(value);
+    return checked.ok ? checked.rule : null;
+  });
 }
 
 /** The rule in force at `nowMs`, and the pending change if one waits for its moment. No document = the default, nothing pending. */
 export function ruleAt(doc: ConfirmationRuleDocument | null, nowMs: number): { rule: ConfirmationRuleNumbers; pending: { rule: ConfirmationRuleNumbers; effectiveAt: string; byUserId: string | null } | null } {
-  if (!doc) return { rule: CONFIRMATION_RULE_DEFAULT, pending: null };
-  if (nowMs >= new Date(doc.effectiveAt).getTime()) return { rule: doc.current, pending: null };
-  return { rule: doc.previous[0]?.rule ?? CONFIRMATION_RULE_DEFAULT, pending: { rule: doc.current, effectiveAt: doc.effectiveAt, byUserId: doc.byUserId } };
+  return versionAt(doc, nowMs, CONFIRMATION_RULE_DEFAULT);
 }
 
-/**
- * THE DOCUMENT AFTER A SAVE of `rule` from `effectiveAt` by `byUserId`, decided at `nowMs` on the document as it is stored at that moment (the door calls it under
- * the row lock). A pending change is replaced; a rule in force becomes the newest previous version; the eleventh drops off.
- */
+/** THE DOCUMENT AFTER A SAVE (`versionedAfterSave`), the default being what was in force before the first one. */
 export function documentAfterSave(
   doc: ConfirmationRuleDocument | null,
   change: { rule: ConfirmationRuleNumbers; effectiveAt: Date; byUserId: string | null },
   nowMs: number
 ): ConfirmationRuleDocument {
-  const effectiveAt = change.effectiveAt.toISOString();
-  let previous: PreviousVersion[];
-  if (!doc) {
-    previous = [{ rule: CONFIRMATION_RULE_DEFAULT, replacedAt: effectiveAt, byUserId: null }];
-  } else if (nowMs < new Date(doc.effectiveAt).getTime()) {
-    previous = doc.previous.map((p, i) => (i === 0 ? { ...p, replacedAt: effectiveAt } : p));
-  } else {
-    previous = [{ rule: doc.current, replacedAt: effectiveAt, byUserId: doc.byUserId }, ...doc.previous].slice(0, KEEP_VERSIONS);
-  }
-  return { v: 1, current: change.rule, effectiveAt, savedAt: new Date(nowMs).toISOString(), byUserId: change.byUserId, previous };
+  return versionedAfterSave(doc, change, nowMs, CONFIRMATION_RULE_DEFAULT);
 }
 
 /** THE DOCUMENT AFTER «إلغاء التعديل المعلّق»: the rule in force stays, from now on, and the pending one is gone. Null when nothing is pending. */
 export function documentAfterCancel(doc: ConfirmationRuleDocument | null, nowMs: number): ConfirmationRuleDocument | null {
-  if (!doc || nowMs >= new Date(doc.effectiveAt).getTime()) return null;
-  const [inForce, ...older] = doc.previous;
-  const now = new Date(nowMs).toISOString();
-  return { v: 1, current: inForce?.rule ?? CONFIRMATION_RULE_DEFAULT, effectiveAt: now, savedAt: now, byUserId: inForce?.byUserId ?? null, previous: older };
+  return versionedAfterCancel(doc, nowMs, CONFIRMATION_RULE_DEFAULT);
 }
 
 /**
