@@ -3,6 +3,7 @@ import { STORE_LOGO_PREFIX } from './store-logo';
 import { barcodeSvg, codeScale, esc, FLOOR_PT, legacyScale, MAX_SCALE } from './label-ink';
 import { designCss, designOrder, type Parcel, type WaybillDesign } from './waybill-designs';
 import { CUSTOM_CSS, customOrder } from './waybill-custom';
+import { NOT_MEASURED_AR, WAYBILL_FIT_JS } from './waybill-fit';
 import type { WaybillLayout } from './waybill-layout';
 
 export { barcodeSvg, esc, FLOOR_PT, legacyScale, QUIET_MODULES } from './label-ink';
@@ -124,8 +125,9 @@ export interface SheetOptions {
    */
   design?: WaybillDesign;
   /**
-   * «تصميمي»: the store's own layout for this paper (`waybill-custom.ts`). An order one of whose parts cannot be
-   * printed whole on it prints design «أ» instead, and the page says which (on screen, never on paper).
+   * «تصميمي»: the store's own layout for this paper (`waybill-custom.ts`). The page is built with every order on design
+   * «أ»; the browser measures each order on this layout and swaps it in only when it holds whole (`waybill-fit.ts`).
+   * The page names the orders left on «أ» (on screen, never on paper).
    */
   custom?: WaybillLayout;
   /** A sentence said above the labels, never on paper: why this paper prints «التصميم الأساسي». */
@@ -785,15 +787,20 @@ export const LABEL_CSS = `  .label { overflow: hidden; display: grid; gap: calc(
 function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions) {
   const perPage = labelsPerPage(size);
   const runs: { sections: string[]; from: number; to: number }[] = [];
-  /** The orders «تصميمي» could not hold whole, drawn with «أ». */
-  const fellBack: string[] = [];
+  /** «تصميمي»: each order the server could lay out, waiting for the browser to measure it. */
+  const tries: string[] = [];
   let extra = 0;
   labels.forEach((l, i) => {
+    const drawn = designOrder(opts.design ?? 'a', l, size, opts.store, opts.show);
     const own = opts.custom ? customOrder(opts.custom, l, size, opts.store, opts.show) : null;
-    if (opts.custom && !own) fellBack.push(l.ref);
-    const drawn = own ?? designOrder(opts.design ?? 'a', l, size, opts.store, opts.show);
+    if (own) tries.push(`<template data-wbx-try="${i}">${own.main}${own.more.join('')}</template>`);
     extra += drawn.more.length;
-    const group = [drawn.main, ...drawn.more];
+    let group = [drawn.main, ...drawn.more];
+    if (opts.custom) {
+      // Which order each sheet belongs to, so the browser can put the measured ones in their places.
+      group = group.map((sheet, n) =>
+        sheet.replace('<section ', `<section data-wbx-slot="${i}"${n === 0 ? ` data-wbx-ref="${esc(l.ref)}"` : ''} `));
+    }
     let run = runs[runs.length - 1];
     if (!run || run.sections.length + group.length > PRINT_CHUNK) runs.push((run = { sections: [], from: i + 1, to: i + 1 }));
     run.sections.push(...group);
@@ -805,7 +812,7 @@ function designPages(labels: LabelView[], size: SheetSize, opts: SheetOptions) {
       (_, p) => `<div class="page" data-run="${r}">${run.sections.slice(p * perPage, (p + 1) * perPage).join('')}</div>`
     )
   );
-  return { sheets, ranges: runs.map((r) => ({ from: r.from, to: r.to })), extra, fellBack };
+  return { sheets, ranges: runs.map((r) => ({ from: r.from, to: r.to })), extra, tries };
 }
 
 export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: SheetOptions): string {
@@ -826,6 +833,9 @@ export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: She
     );
   }
 
+  /** «تصميمي»: the browser measures, swaps and pages again, so the toolbar's counts have marks it can write to. */
+  const measured = Boolean(opts.custom);
+
   // PDF mode is one file of everything; runs exist only to keep a printer honest.
   const runs = pdf ? 1 : designed ? designed.ranges.length : Math.ceil(labels.length / PRINT_CHUNK);
   const chunked = runs > 1;
@@ -845,13 +855,6 @@ export function renderLabelSheet(labels: LabelView[], size: SheetSize, opts: She
   const skipped = opts.skipped ?? [];
   const outside = opts.outsideTheRule ?? [];
   const title = opts.title ?? `بوالص الشحن — ${labels.length}`;
-  // Said above the labels in the toolbar's place, never on paper: the print rules hide `.outside`.
-  const notes = [
-    ...(opts.notice ? [opts.notice] : []),
-    ...(designed?.fellBack.length
-      ? [`انطبعت ${designed.fellBack.length} بتصميم «أ» لأنو كلامها ما وسع بمربّعات «تصميمي»: ${designed.fellBack.join('، ')}`]
-      : []),
-  ];
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title>
@@ -911,15 +914,19 @@ ${
 <body>
 <div class="bar">
   <strong>${labels.length} بوليصة</strong>
-  <span class="muted">${pages} ${pages === 1 ? 'صفحة' : 'صفحات'}</span>${
-    designed?.extra ? `\n  <span class="muted">منها أوراق محتويات إضافية: ${designed.extra}</span>` : ''
+  <span class="muted"${measured ? ' data-wbx-pages' : ''}>${pages} ${pages === 1 ? 'صفحة' : 'صفحات'}</span>${
+    measured
+      ? `\n  <span class="muted" data-wbx-extra${designed?.extra ? '' : ' hidden'}>منها أوراق محتويات إضافية: ${designed?.extra}</span>`
+      : designed?.extra ? `\n  <span class="muted">منها أوراق محتويات إضافية: ${designed.extra}</span>` : ''
   }
   ${
     pdf
       ? `<span class="muted">اختر «حفظ بصيغة PDF» في نافذة الطباعة — الحفظ لا يعلّم الطلبات مطبوعة.</span>`
-      : chunked
-        ? `<span class="muted">اطبعها على دفعات:</span><span class="runs">${runButtons}</span>`
-        : ''
+      : measured
+        ? `<span class="muted" data-wbx-hint${chunked ? '' : ' hidden'}>اطبعها على دفعات:</span><span class="runs" data-wbx-runs${chunked ? '' : ' hidden'}>${runButtons}</span>`
+        : chunked
+          ? `<span class="muted">اطبعها على دفعات:</span><span class="runs">${runButtons}</span>`
+          : ''
   }
   <button type="button" class="primary" data-print-run="all">${pdf ? 'حفظ PDF' : chunked ? 'اطبع الكل' : 'اطبع'}</button>
 </div>
@@ -963,7 +970,18 @@ ${
         .join('، ')} — نسخ ورقية فقط، ما بتنسجّل مطبوعة وما بتختم الطلب.</div>`
     : ''
 }
-${notes.map((n) => `<div class="outside">${esc(n)}</div>\n`).join('')}${sheets.join('\n')}
+${opts.notice ? `<div class="outside">${esc(opts.notice)}</div>\n` : ''}${
+  designed && measured
+    ? `<div class="outside" data-wbx-note>${NOT_MEASURED_AR}</div>
+<div data-wbx data-per-page="${perPage}" data-chunk="${PRINT_CHUNK}">
+${sheets.join('\n')}
+</div>
+${designed.tries.join('\n')}
+<script>${WAYBILL_FIT_JS}
+wbxPage(document);
+</script>`
+    : sheets.join('\n')
+}
 <script>
   (function () {
     var body = document.body;

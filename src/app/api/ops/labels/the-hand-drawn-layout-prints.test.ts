@@ -73,7 +73,13 @@ describe('«تصميمي» at the print door', () => {
     expect(html).toContain('JO7000000123');
     expect(html).not.toContain('<div class="outside">');
     expect(db.order.findMany.mock.calls.find((c) => c[0].select === PARCEL_SELECT)![0].where).toEqual({ id: { in: [A] }, companyId: 'c1', storeId: 's1' });
-    expect([...html.matchAll(/data-order="([^"]+)"/g)].map((m) => m[1])).toEqual([A]);
+    // As it stands the page prints «أ»; «تصميمي» waits in a template for the browser to measure. Printing reports the
+    // pages' orders alone.
+    const [onPaper, waiting] = [html.slice(0, html.indexOf('<template')), html.slice(html.indexOf('<template'))];
+    expect([...onPaper.matchAll(/data-order="([^"]+)"/g)].map((m) => m[1])).toEqual([A]);
+    expect(onPaper).not.toContain('wb wb-custom ');
+    expect(waiting).toContain('wb wb-custom ');
+    expect(html).toContain('wbxPage(document);');
     expect(db.order.updateMany).not.toHaveBeenCalled();
   });
 

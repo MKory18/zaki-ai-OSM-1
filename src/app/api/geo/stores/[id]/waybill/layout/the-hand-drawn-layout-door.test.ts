@@ -211,7 +211,11 @@ describe('the preview of a draft', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Waybill-Note')).toBeNull();
     const html = await res.text();
-    expect([...html.matchAll(/data-order="([^"]+)"/g)].map((m) => m[1])).toEqual(['preview-1', 'preview-2', 'preview-3']);
+    // The page holds each order as «أ», and beside it the draft, for the screen to measure in the frame.
+    const ids = (part: string) => [...part.matchAll(/data-order="([^"]+)"/g)].map((m) => m[1]);
+    const three = ['preview-1', 'preview-2', 'preview-3'];
+    expect(ids(html.slice(0, html.indexOf('<template')))).toEqual(three);
+    expect(ids(html.slice(html.indexOf('<template')))).toEqual(three);
     expect(html).toContain('wb-custom');
     expect(html).toContain('المنتج رقم 10');
     expect(document()).toEqual(OTHERS);

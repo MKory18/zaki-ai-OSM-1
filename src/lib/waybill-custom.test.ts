@@ -7,6 +7,7 @@ import {
   CUSTOM_CSS, MIN_QR_MM, REFERENCE_ORDERS, barcodeFloor, barcodeMinBox, boxOf, customOrder, drawLayout, innerOf, layoutProblems, pickLayout,
 } from './waybill-custom';
 import { CUSTOM_SAMPLES } from './waybill-design-samples';
+import { NOT_MEASURED_AR } from './waybill-fit';
 import { parseLayout, type BlockType, type LayoutBlock, type WaybillLayout } from './waybill-layout';
 import { TEMPLATES, designPaper, templateLayout } from './waybill-templates';
 
@@ -170,6 +171,11 @@ describe('NEGATIVE: a box that cannot hold a courier’s part at the floor', () 
   });
 });
 
+/** What the server's page prints as it stands, and what waits beside it for the browser to measure. */
+const pagesOf = (html: string) => html.slice(html.indexOf('<div data-wbx '), html.indexOf('<template'));
+const triesOf = (html: string) => [...html.matchAll(/<template data-wbx-try="(\d+)">([\s\S]*?)<\/template>/g)].map((m) => ({ slot: m[1], html: m[2] }));
+const designsOf = (html: string) => [...html.matchAll(/class="(label wb[^"]*)" data-order="([^"]+)"/g)].map((m) => [m[1].split(' ')[2], m[2]]);
+
 describe('long words', () => {
   const place = `دمشق — ${'شارع طويل جداً مقابل الصيدلية '.repeat(5)}آخر-العنوان`;
 
@@ -182,14 +188,15 @@ describe('long words', () => {
     expect(measured(long.main).address).toBeGreaterThanOrEqual(9 - ROUNDING_PT);
   });
 
-  it('one no box can hold at the floor: that order prints «أ», whole, and the page says which — the others stay «تصميمي»', () => {
+  it('one no box can hold at the floor is never offered to the browser: it stays «أ», whole — the others are offered', () => {
     const layout = base();
     expect(customOrder(layout, view({ place }), SIZE, store)).toBeNull();
     const html = renderLabelSheet([view(), view({ orderId: 'two', ref: 'ORD-LONG', place })], SIZE, { store, mode: 'print', token: 't', stampUrl: '/x', custom: layout });
-    const sections = [...html.matchAll(/<section class="([^"]+)" data-order="([^"]+)"/g)].map((m) => [m[1].split(' ')[2], m[2]]);
-    expect(sections).toEqual([['wb-custom', view().orderId], ['wb-a', 'two']]);
-    expect(html).toContain('آخر-العنوان');
-    expect(html).toMatch(/<div class="outside">انطبعت 1 بتصميم «أ»[^<]*ORD-LONG<\/div>/);
+    expect(designsOf(pagesOf(html))).toEqual([['wb-a', view().orderId], ['wb-a', 'two']]);
+    expect(triesOf(html).map((t) => [t.slot, designsOf(t.html)])).toEqual([['0', [['wb-custom', view().orderId]]]]);
+    expect(pagesOf(html)).toContain('آخر-العنوان');
+    expect(pagesOf(html)).toContain('data-wbx-slot="1" data-wbx-ref="ORD-LONG"');
+    expect(html).toContain(`<div class="outside" data-wbx-note>${NOT_MEASURED_AR}</div>`);
     // Said on screen only.
     expect(html).toContain('.bar, .skipped, .outside { display: none; }');
   });
@@ -212,8 +219,10 @@ describe('ten products and a note that do not fit their boxes', () => {
 
   it('the page reports each order once, however many labels it takes', () => {
     const html = renderLabelSheet([label], SIZE, { store, mode: 'print', token: 't', stampUrl: '/x', custom: layout });
-    expect([...html.matchAll(/data-order="/g)]).toHaveLength(1);
-    expect(html).toContain('منها أوراق محتويات إضافية: 1');
+    expect([...pagesOf(html).matchAll(/data-order="/g)]).toHaveLength(1);
+    const [offered] = triesOf(html);
+    expect([...offered.html.matchAll(/data-order="/g)]).toHaveLength(1);
+    expect(offered.html).toContain('ورقة 2 من 2');
   });
 
   it('a note that does not fit its box moves whole, and its box says where it went', () => {

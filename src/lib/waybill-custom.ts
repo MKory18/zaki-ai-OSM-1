@@ -2,12 +2,13 @@ import type { DesignShow, LabelView, SheetSize, SheetStore } from './label-sheet
 import { esc, todaysBarcode } from './label-ink';
 import { isTinyPaper } from './labels';
 import {
-  COURIER_FLOOR, LH, OUTLINE_MM, PT_MM, barHeight, barcode, clamp, cod, contentsPages, lines,
+  COURIER_FLOOR, LH, OUTLINE_MM, PT_MM, barHeight, barcode, clamp, cod, contentsPages, ems, lines,
   list, nameHtml, orderOf, packRows, paperOf, phoneEms, phonesHtml, pill, placeHtml, pointer, qrFigure, r2, refPart,
   single, sizesAt, splitPlace, supportPart, ticket, wrapRuns,
   type Block, type CourierKey, type DesignedOrder, type Order, type Paper, type Sizes, type TypeKey,
 } from './waybill-designs';
 import { BLOCK_INFO, GRID, orientationOf, ORIENTATION_AR, type BlockType, type LayoutBlock, type WaybillLayout } from './waybill-layout';
+import { roomFor } from './waybill-widths';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -21,8 +22,13 @@ import { BLOCK_INFO, GRID, orientationOf, ORIENTATION_AR, type BlockType, type L
  *   fit their box move to the contents labels («ورقة 2 من 2»), as the ready designs do.
  *
  *   WHAT CANNOT BE PRINTED WHOLE IS NOT PRINTED IN THIS LAYOUT. `drawLayout` names the parts that did not fit; the
- *   print then uses design «أ» for that order (said on the print page), and a layout whose boxes cannot hold the sample
- *   orders on a paper prints «التصميم الأساسي» there (said on the settings screen).
+ *   print then keeps design «أ» for that order, and a layout whose boxes cannot hold the sample orders on a paper prints
+ *   «التصميم الأساسي» there (said on the settings screen).
+ *
+ *   THE SUMS HERE ARE A GUESS, AND THE PAPER HAS THE LAST WORD. A server cannot know how wide a word is on the machine
+ *   that prints it. The print page measures every box with its own fonts and keeps design «أ» for any order that spills
+ *   (`waybill-fit.ts`). To keep that rare, a part takes the size that holds it counted letter by letter
+ *   (`waybill-widths.ts`); one no size holds that way goes to the browser at its floor if the plain count holds it.
  *
  *   THE BARCODE is never narrower or shorter than the current waybill draws it on the same paper, nor shorter than the
  *   ready designs'. Its quiet zones are inside the symbol, and no other box may overlap its box.
@@ -31,8 +37,10 @@ import { BLOCK_INFO, GRID, orientationOf, ORIENTATION_AR, type BlockType, type L
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-/** Millimetres kept free inside a box: browsers round line boxes up. */
+/** Millimetres of height kept free inside a box: browsers round line boxes up. */
 const SLACK = 0.3;
+/** The width a box of words is first filled to: the browser's look asks for a little room to spare. */
+const across = (w: number) => w - Math.max(0.8, w * 0.02);
 /** The smallest side a QR is printed at: under this a phone camera struggles. */
 export const MIN_QR_MM = 13;
 /** The barcode's own frame, left and right (`.wb-bc`: a 0.4 mm rule and 0.4 mm of padding each side). */
@@ -150,43 +158,68 @@ function range(c: Ctx, b: LayoutBlock, courier?: CourierKey): number[] {
 
 const courierZ = (c: Ctx, over: Partial<Record<TypeKey, number>> = {}) => sized(c.paper, clamp(c.paper.base, 0.72, 2.2), over);
 
-function firstFit(sizes: number[], draw: (s: number) => Block | null, box: BoxMm): string | null {
-  for (const s of sizes) {
-    const got = draw(s);
-    if (got && got.h <= box.h - SLACK) return got.html;
-  }
-  return null;
+/** The words of a part, for the careful count of their width. */
+interface Words {
+  text: string;
+  bold: boolean;
+  /** Millimetres of the part's own frame, which its words do not get. */
+  frame?: number;
 }
+
+/**
+ * The part at the largest size that holds it with no word broken in two, counting its words letter by letter in a width
+ * with room to spare. No size holds it that way: the smallest, if the plain count holds it — whether it really does is
+ * the browser's to measure.
+ */
+function firstFit(sizes: number[], draw: (s: number, room: number) => Block | null, box: BoxMm, words: Words): string | null {
+  const holds = (got: Block | null) => (got && got.h <= box.h - SLACK ? got.html : null);
+  const careful = roomFor(across(box.w), words.text, words.bold);
+  const longest = Math.max(0, ...words.text.split(/\s+/).map((w) => ems(w, words.bold)));
+  for (const s of sizes) {
+    const got = longest * s <= careful - (words.frame ?? 0) ? holds(draw(s, careful)) : null;
+    if (got !== null) return got;
+  }
+  return holds(draw(sizes[sizes.length - 1], box.w - SLACK));
+}
+
+const bold = (text: string, frame?: number): Words => ({ text, bold: true, frame });
+
+/**
+ * A part whose markup holds its own widest width (the courier's pill, the ticket, our reference): its height is the
+ * careful count's, and its markup keeps the whole box, so the narrower count never wraps it on paper.
+ */
+const asWide = <T extends Block>(box: BoxMm, room: number, part: (width: number) => T): T => ({ ...part(room), html: part(box.w - SLACK).html });
 
 const wrapped = (html: string, n: number, size: number, leading = LH): Block => ({ html, h: n * size * leading });
 
 function name(c: Ctx, b: LayoutBlock, box: BoxMm) {
-  return firstFit(range(c, b, 'name'), (s) => wrapped(nameHtml(c.o.l.name, s), lines(c.o.l.name, s, box.w - SLACK, true), s), box);
+  return firstFit(range(c, b, 'name'), (s, room) => wrapped(nameHtml(c.o.l.name, s), lines(c.o.l.name, s, room, true), s), box, bold(c.o.l.name));
 }
 
 function phones(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const all = c.o.l.phones.filter(Boolean);
   if (!all.length) return '';
-  const width = box.w - SLACK;
   const longest = Math.max(1, ...all.map(phoneEms));
   const floor = courierZ(c).floorOf('phone');
+  // Digits are counted wider than they are already: a phone's box needs no room to spare.
+  const width = box.w - SLACK;
   return firstFit(range(c, b, 'phone'), (s) => {
     // A phone stays on one line, whole: its size follows the width of its box, never under its floor.
     const size = Math.max(floor, r2(Math.min(s, width / (longest * 1.05))));
     const tooLong = (x: string) => phoneEms(x) * size > width;
     const rows = packRows(all.map((x) => phoneEms(x) * size), width, 4);
     return wrapped(phonesHtml(all, size, tooLong), rows, size, 1.2);
-  }, box);
+  }, box, bold(''));
 }
 
 function address(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const { gov, rest } = splitPlace(c.o.l.place);
   const floor = courierZ(c).floorOf('place');
-  return firstFit(range(c, b, 'place'), (s) => {
+  return firstFit(range(c, b, 'place'), (s, room) => {
     const placeS = Math.max(floor, r2(s * 0.87));
-    const n = wrapRuns([{ text: gov, size: s, bold: true }, { text: rest ? `— ${rest}` : '', size: placeS, bold: false }], box.w - SLACK);
+    const n = wrapRuns([{ text: gov, size: s, bold: true }, { text: rest ? `— ${rest}` : '', size: placeS, bold: false }], room);
     return wrapped(placeHtml(gov, rest, s, placeS), n, s);
-  }, box);
+  }, box, bold(c.o.l.place));
 }
 
 function amount(c: Ctx, b: LayoutBlock, box: BoxMm) {
@@ -230,42 +263,45 @@ function logo(c: Ctx, box: BoxMm) {
 function storeName(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const text = c.o.show.storeName ? c.o.store.name : '';
   if (!text) return '';
-  return firstFit(range(c, b), (s) =>
-    wrapped(`<strong class="wb-brand" style="font-size:${r2(s)}mm">${esc(text)}</strong>`, lines(text, s, box.w - SLACK, true), s), box);
+  return firstFit(range(c, b), (s, room) =>
+    wrapped(`<strong class="wb-brand" style="font-size:${r2(s)}mm">${esc(text)}</strong>`, lines(text, s, room, true), s), box, bold(text));
 }
 
 function courierName(c: Ctx, b: LayoutBlock, box: BoxMm) {
   if (!c.o.l.courier) return '';
-  return firstFit(range(c, b), (s) => pill(c.o.l.courier, s, box.w - SLACK), box);
+  // The pill's own sides: its rule and its padding.
+  return firstFit(range(c, b), (s, room) => asWide(box, room, (w) => pill(c.o.l.courier, s, w)), box, bold(c.o.l.courier, 7));
 }
 
 function reference(c: Ctx, b: LayoutBlock, box: BoxMm) {
-  return firstFit(range(c, b), (s) => refPart(c.o, courierZ(c, { ref: s }), box.w - SLACK), box);
+  return firstFit(range(c, b), (s, room) => asWide(box, room, (w) => refPart(c.o, courierZ(c, { ref: s }), w)), box, bold(c.o.l.ref));
 }
 
 function support(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const phone = c.o.store.supportPhone;
   if (!phone) return '';
-  return firstFit(range(c, b), (s) => {
+  const said = `للاستفسار ${phone}`;
+  return firstFit(range(c, b), (s, room) => {
     const part = supportPart(c.o, courierZ(c, { foot: s }));
-    return { html: part.html, h: lines(`للاستفسار ${phone}`, s, box.w - SLACK, true) * s * LH };
-  }, box);
+    return { html: part.html, h: lines(said, s, room, true) * s * LH };
+  }, box, bold(said));
 }
 
 function freeText(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const parts = (b.text ?? '').split('\n');
-  return firstFit(range(c, b), (s) => {
-    const n = parts.reduce((sum, p) => sum + lines(p, s, box.w - SLACK, true), 0);
+  return firstFit(range(c, b), (s, room) => {
+    const n = parts.reduce((sum, p) => sum + lines(p, s, room, true), 0);
     return wrapped(`<p class="wbx-words" dir="auto" style="font-size:${r2(s)}mm">${parts.map(esc).join('<br>')}</p>`, n, s);
-  }, box);
+  }, box, bold(parts.join(' ')));
 }
 
 function noteBlock(c: Ctx, b: LayoutBlock, box: BoxMm) {
   if (!c.o.note) return '';
-  return firstFit(range(c, b), (s) => ({
+  const said = `ملاحظة: ${c.o.note}`;
+  return firstFit(range(c, b), (s, room) => ({
     html: `<p class="wb-note" style="font-size:${r2(s)}mm"><b>ملاحظة:</b> ${esc(c.o.note!)}</p>`,
-    h: lines(`ملاحظة: ${c.o.note}`, s, box.w - SLACK, false) * s * LH + 0.9,
-  }), box);
+    h: lines(said, s, room, false) * s * LH + 0.9,
+  }), box, { text: said, bold: false });
 }
 
 /** The note moved to the contents labels: say so in its own box. */
@@ -285,10 +321,10 @@ function offerTicket(c: Ctx, b: LayoutBlock, box: BoxMm) {
   const { offer, ticketAt, list: all } = c.o;
   if (!offer) return '';
   const text = all.length > 1 ? `${offer} — ${all[ticketAt].name}` : offer;
-  return firstFit(range(c, b), (s) => {
-    const got = ticket(text, courierZ(c, { offer: s }), box.w - SLACK);
-    return got.w <= box.w - SLACK ? got : null;
-  }, box);
+  return firstFit(range(c, b), (s, room) => {
+    const got = asWide(box, room, (w) => ticket(text, courierZ(c, { offer: s }), w));
+    return got.w <= room ? got : null;
+  }, box, bold(text));
 }
 
 /** The paper as the contents' own pieces should see this box: they arrange themselves by its shape. */
@@ -296,6 +332,9 @@ const boxPaper = (paper: Paper, box: BoxMm): Paper => ({
   ...paper,
   orient: box.h >= box.w * 0.8 ? 'tall' : box.w >= box.h * 1.15 ? 'wide' : 'square',
 });
+
+/** The parcel's own words, to size its room by. */
+const wordsOf = (o: Order) => o.list.map((x) => `${x.name} ${x.variant ?? ''}`).join(' ');
 
 /** The scales the contents are tried at: from the chosen size down to the ready designs' floor. */
 function itemScales(c: Ctx, b: LayoutBlock): number[] {
@@ -309,14 +348,18 @@ function itemScales(c: Ctx, b: LayoutBlock): number[] {
 
 function contents(c: Ctx, b: LayoutBlock, box: BoxMm, o: Order): string | null {
   const paper = boxPaper(c.paper, box);
-  for (const s of itemScales(c, b)) {
+  const draw = (s: number, room: number) => {
     const z = sizesAt(c.paper, s, 1);
-    const got =
-      (o.list.length === 1 ? single(o, paper, z, box.w - SLACK, box.h - SLACK) : null) ??
-      list(o, paper, z, box.w - SLACK, box.h - SLACK);
+    return (o.list.length === 1 ? single(o, paper, z, room, box.h - SLACK) : null) ?? list(o, paper, z, room, box.h - SLACK);
+  };
+  const careful = roomFor(across(box.w), wordsOf(o), true);
+  const scales = itemScales(c, b);
+  for (const s of scales) {
+    const got = draw(s, careful);
     if (got) return got.html;
   }
-  return null;
+  // As for every part (`firstFit`): the plain count at the smallest scale, for the browser to measure.
+  return draw(scales[scales.length - 1], box.w - SLACK)?.html ?? null;
 }
 
 const SECTION_CLASS = 'label wb wb-custom';
@@ -361,7 +404,8 @@ export function drawLayout(
 
   // The contents labels, exactly as the ready designs make them; the ticket stands beside its product there.
   const sheetOrder: Order = listLeaves ? (offerAt ? o : noTicket) : { ...o, list: [], offer: null, ticketAt: -1 };
-  const more = listLeaves || noteLeaves ? contentsPages(sheetOrder, inner.paper, noteLeaves).map((p) => p.html) : [];
+  const narrower = { ...inner.paper, iw: roomFor(across(inner.paper.iw), `${wordsOf(sheetOrder)} ${noteLeaves ? o.note : ''}`, true) };
+  const more = listLeaves || noteLeaves ? contentsPages(sheetOrder, narrower, noteLeaves).map((p) => p.html) : [];
 
   if (itemsAt) {
     if (!listLeaves) put(itemsAt, itemsHtml);
@@ -425,7 +469,11 @@ export function customOrder(
 }
 
 /** The stylesheet «تصميمي» adds to the ready designs' (`designCss`). Black on white, like theirs. */
-export const CUSTOM_CSS = `  .label.wb.wb-custom { display: block; position: relative; }
+export const CUSTOM_CSS = `  /* The same widths on the screen that measures and on the paper that prints. */
+  .label.wb.wb-custom { display: block; position: relative; text-rendering: geometricPrecision; }
+  /* Where the browser draws a label to measure it, unseen. */
+  .wbx-probe { position: fixed; top: 0; left: 0; visibility: hidden; }
+  [data-wbx-runs][hidden] { display: none; }
   .wb-custom > .wbx { position: absolute; display: flex; flex-direction: column; justify-content: center; min-width: 0;
                       overflow-wrap: anywhere; text-align: right; }
   .wbx-to-center { text-align: center; }

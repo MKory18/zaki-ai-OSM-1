@@ -15,6 +15,7 @@ import type { DesignShow, SheetStore } from '@/lib/label-sheet';
 import { CUSTOM_CSS, blockHtml, drawLayout, innerOf, layoutProblems, pickLayout, problemsAr } from '@/lib/waybill-custom';
 import { OUTLINE_MM, designCss } from '@/lib/waybill-designs';
 import { CUSTOM_SAMPLES } from '@/lib/waybill-design-samples';
+import { fitWaybillPreview } from '@/lib/waybill-fit';
 import {
   ALIGNS, BLOCK_INFO, FREE_TEXT_MAX, ORIENTATIONS, ORIENTATION_AR, orientationOf, overlappingPairs, parseLayout,
   type Align, type BlockType, type Orientation, type WaybillLayout,
@@ -544,8 +545,15 @@ function Desk({ storeId, hide, logo, device, onClose, onSaved }: WaybillEditorPr
                 {preview.note && <p className={WRONG}>{preview.note}</p>}
                 <p className={MUTED}>هاد اللي رح تطبعو الصفحة لطلبات وهمية على {draft.paper.width}×{draft.paper.height} مم.</p>
                 <Card plain className="overflow-hidden">
-                  {/* No script runs in the frame (an empty sandbox list but same-origin, so the logo loads). */}
-                  <iframe title="معاينة تصميمي" sandbox="allow-same-origin" srcDoc={preview.html} className="block h-[60vh] w-full" />
+                  {/* No script runs in the frame (an empty sandbox list but same-origin, so the logo loads): the labels
+                      are measured from here, as the print page measures itself. */}
+                  <iframe
+                    title="معاينة تصميمي"
+                    sandbox="allow-same-origin"
+                    srcDoc={preview.html}
+                    onLoad={(e) => void fitWaybillPreview(e.currentTarget.contentDocument)}
+                    className="block h-[60vh] w-full"
+                  />
                 </Card>
               </>
             )}

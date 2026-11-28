@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { Segmented } from '@/components/ui/Segmented';
 import { useLabelSize } from '@/components/labels/LabelSize';
 import { isTinyPaper } from '@/lib/labels';
+import { fitWaybillPreview } from '@/lib/waybill-fit';
 import { StoreBrandField } from './StoreBrandField';
 
 /** The editor and the library under it are fetched only when «صمّم بإيدك» is pressed. */
@@ -280,9 +281,16 @@ export function WaybillPrintCard({ storeId, mayManage }: { storeId: string; mayM
           )}
           {previewError && <p className="text-note text-[var(--sys-destructive)]">{previewError}</p>}
           {preview && (
-            // No script runs in the frame (an empty sandbox list but same-origin, so the logo loads with the session).
+            // No script runs in the frame (an empty sandbox list but same-origin, so the logo loads with the session):
+            // «تصميمي» is measured from here, as the print page measures itself.
             <Card plain className="overflow-hidden">
-              <iframe title="معاينة البوليصة" sandbox="allow-same-origin" srcDoc={preview} className="block h-[60vh] w-full" />
+              <iframe
+                title="معاينة البوليصة"
+                sandbox="allow-same-origin"
+                srcDoc={preview}
+                onLoad={(e) => void fitWaybillPreview(e.currentTarget.contentDocument)}
+                className="block h-[60vh] w-full"
+              />
             </Card>
           )}
         </div>
