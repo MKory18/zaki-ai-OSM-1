@@ -1,4 +1,4 @@
-import type { Component, Editor, EditorConfig } from 'grapesjs';
+import type { Component, Editor, EditorConfig } from 'grapesjs/dist/grapes.mjs';
 import type { Px } from './editor-state';
 
 /**
@@ -113,7 +113,8 @@ function stylesheet(): () => void {
 }
 
 export async function mountCanvas(container: HTMLElement, events: CanvasEvents): Promise<Canvas> {
-  const { default: grapesjs } = await import('grapesjs');
+  // The module file by its path: see `grapesjs-surface.d.ts`.
+  const { default: grapesjs } = await import('grapesjs/dist/grapes.mjs');
   const unstyle = stylesheet();
   // An element of this mount's own: a mount abandoned half way must not empty its successor's.
   const home = document.createElement('div');
