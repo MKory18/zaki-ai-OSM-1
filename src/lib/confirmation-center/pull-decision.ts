@@ -3,7 +3,7 @@ import { PULL_BUCKETS, type CenterSettings, type PullBucket } from './settings-m
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * THE PULL DECISION OF A STORE (the centre's stage 2; the prompt's section 2.6). Pure: no database, no clock. INERT: no pull calls it yet.
+ * THE PULL DECISION OF A STORE (the centre's stage 2; the prompt's section 2.6). Pure: no database, no clock. The pull asks it through `center-pull.ts`.
  *
  * It answers ONE question: for this puller at this minute, in which order are the buckets asked? Whether a bucket has an order for her is the engine's question —
  * it takes the first bucket that answers, so «ساعتها الإجبارية، إذا فيها طلبات إلها» is that bucket asked first, with the rest of the order behind it.

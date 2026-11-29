@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { pullNextOrder } from '@/lib/confirmation-queue';
 import { routingWhereForPuller } from '@/lib/routing-staff';
+import { centerPickFor } from '@/lib/confirmation-center/center-pull';
 import { reserveReturningCustomers } from '@/lib/reserve-returning-customers';
 import { sweepIntakeForPull } from '@/lib/intake-filter';
 import { db } from '@/lib/db';
@@ -55,7 +56,9 @@ export async function POST() {
     // «هالطلبات بس لهالموظفات» (request Q5b): who may take which order, asked HERE (server only: it reads people and their grants) and handed to the pull.
     // null — no routing rule in force, every one names her, or a read failed — and the pull is today's.
     const routing = await routingWhereForPuller({ scope: { companyId, storeId }, userId: user.id, cal, now });
-    const result = await pullNextOrder({ companyId, storeId }, { id: user.id, role: user.role }, cal, now, routing ? { routing } : {});
+    // The store's own pull order and forced hours (the centre). null — nothing saved for this store, or a read failed — and the pull is today's.
+    const center = await centerPickFor({ companyId, storeId, userId: user.id, country: cal, now });
+    const result = await pullNextOrder({ companyId, storeId }, { id: user.id, role: user.role }, cal, now, { ...(routing ? { routing } : {}), ...(center ? { center } : {}) });
 
     if (!result.ok) {
       const refusal = result.refusal;
