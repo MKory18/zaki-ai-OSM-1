@@ -35,6 +35,10 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 ENV JWT_SECRET=build-time-placeholder-secret-value
+# `next build` type-checks the whole project, which outgrew Node's default
+# heap (about 4.1 GB). A ceiling for the build only: the runner stage below
+# starts from `base` and does not inherit it.
+ENV NODE_OPTIONS=--max-old-space-size=6144
 
 # ONE ID PER BUILD, read by `deploymentId` in next.config.ts. A tab still
 # running the build before a deploy sees a different id on its next press

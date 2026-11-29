@@ -2906,12 +2906,12 @@
     "checkboxes": 1
   },
   "src/components/settings/WaybillPrintCard.tsx": {
-    "buttons": 2,
+    "buttons": 3,
     "inputs": 0,
     "columns": 0,
     "cards": 4,
     "modals": 0,
-    "icons": 3,
+    "icons": 5,
     "links": 0,
     "tabs": 0,
     "checkboxes": 1
@@ -2958,6 +2958,17 @@
     "icons": 0,
     "links": 0,
     "tabs": 0
+  },
+  "src/components/settings/waybill-editor/WaybillEditor.tsx": {
+    "buttons": 8,
+    "inputs": 2,
+    "columns": 0,
+    "cards": 2,
+    "modals": 2,
+    "icons": 5,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
   },
   "src/components/shell/AccountScreens.tsx": {
     "buttons": 4,

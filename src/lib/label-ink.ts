@@ -25,6 +25,30 @@ export function legacyScale(size: { width: number; height: number }): number {
   return 1.3;
 }
 
+/** The most a label is ever scaled up; A4 sits under it. */
+export const MAX_SCALE = 2.2;
+
+/**
+ * The scale of the barcode, the QR and the padding — the millimetres
+ * themselves, as on 2/11: min(width / 100, height / 150), 0.7 to 2.2. The
+ * codes keep exactly the size they print at today; only the TYPE is no
+ * longer tied to it.
+ */
+export function codeScale(size: { width: number; height: number }): number {
+  return Math.round(Math.min(MAX_SCALE, Math.max(0.7, Math.min(size.width / 100, size.height / 150))) * 100) / 100;
+}
+
+/**
+ * The barcode the current waybill draws on this paper with its QR beside it: the height of its bars, and the width of
+ * the symbol — the label less its padding and dashed edge, the QR (22 mm at the codes' scale) and the gap between
+ * (2.5 mm). A layout drawn by hand may never print it smaller; `waybill-custom.test.ts` holds this against `fitFor`.
+ */
+export function todaysBarcode(size: { width: number; height: number }): { bar: number; width: number } {
+  const c = codeScale(size);
+  const mm = (v: number) => Math.round(v * c * 100) / 100;
+  return { bar: mm(14), width: size.width - 2 * mm(3.5) - 2 * (25.4 / 96) - mm(22) - 2.5 * c };
+}
+
 export function esc(value: string): string {
   return String(value ?? '').replace(
     /[&<>"']/g,

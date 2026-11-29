@@ -78,15 +78,15 @@ export function cleanOfferName(name: string | null | undefined): string | null {
 
 // ── measures ────────────────────────────────────────────────────────────
 
-const PT_MM = 25.4 / 72;
+export const PT_MM = 25.4 / 72;
 /** Every line of every text, in the CSS and in the sums. */
-const LH = 1.3;
+export const LH = 1.3;
 /** The courier-only label's line height (`.wb-tight`): closer lines before smaller type. */
-const TIGHT_LH = 1.15;
+export const TIGHT_LH = 1.15;
 /** The unit word under a big count never goes under 7 pt. */
-const MIN_WORD_MM = (7 * 25.4) / 72;
+export const MIN_WORD_MM = (7 * 25.4) / 72;
 /** The dashed outline of a label, one CSS pixel each side. */
-const OUTLINE_MM = 25.4 / 96;
+export const OUTLINE_MM = 25.4 / 96;
 /** Height kept back from the paper: browsers round line boxes and borders up. */
 const SLACK_MM = 1.2;
 
@@ -95,7 +95,7 @@ const SLACK_MM = 1.2;
  * current waybill's instead. A first label never goes under these floors; only a single contents line too tall for a
  * whole label is drawn smaller (`contentsPages`).
  */
-const TYPE = {
+export const TYPE = {
   brand: [15, 9],
   courier: [10, 8],
   ref: [10.5, 8],
@@ -117,27 +117,27 @@ const TYPE = {
   caption: [8.5, 7],
   title: [12, 8.5],
 } as const;
-type TypeKey = keyof typeof TYPE;
+export type TypeKey = keyof typeof TYPE;
 
 /**
  * The floors of the courier's type, in points at the paper's own floor scale: what the current waybill prints at its
  * smallest — name 13, phones 12, address 9, and the amount a point over its 14.
  */
-const COURIER_FLOOR = {
+export const COURIER_FLOOR = {
   name: FLOOR_PT.name,
   phone: FLOOR_PT.phones,
   gov: FLOOR_PT.body,
   place: FLOOR_PT.body,
   amount: FLOOR_PT.codAmount + 1,
 } as const;
-type CourierKey = keyof typeof COURIER_FLOOR;
+export type CourierKey = keyof typeof COURIER_FLOOR;
 const isCourier = (k: TypeKey): k is CourierKey => k in COURIER_FLOOR;
 
 /**
  * Width of one character as a share of the type size, on the generous side (Tahoma: bold Arabic 0.47–0.58 em,
  * regular 0.44–0.50, digits 0.64; Latin capitals wider still).
  */
-function ems(text: string, bold: boolean): number {
+export function ems(text: string, bold: boolean): number {
   let total = 0;
   for (const c of text) {
     if (c === ' ') total += 0.34;
@@ -150,8 +150,8 @@ function ems(text: string, bold: boolean): number {
   return total;
 }
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+export const r2 = (n: number) => Math.round(n * 100) / 100;
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** A run of text set in one size and weight. */
 interface Run {
@@ -164,7 +164,7 @@ interface Run {
  * Lines these runs take in `width`, filled word by word as a browser fills them; a word longer than a line breaks
  * anywhere (`overflow-wrap: anywhere`), losing a character at each break.
  */
-function wrapRuns(runs: Run[], width: number): number {
+export function wrapRuns(runs: Run[], width: number): number {
   const room = Math.max(0.1, width * 0.97);
   let count = 0;
   let used = 0;
@@ -185,13 +185,13 @@ function wrapRuns(runs: Run[], width: number): number {
   return count;
 }
 
-const lines = (text: string, size: number, width: number, bold: boolean): number => wrapRuns([{ text, size, bold }], width);
+export const lines = (text: string, size: number, width: number, bold: boolean): number => wrapRuns([{ text, size, bold }], width);
 
 /** The width a text takes on one line, never more than `max`. */
-const widthOf = (text: string, size: number, bold: boolean, max = Infinity) => Math.min(max, ems(text, bold) * size);
+export const widthOf = (text: string, size: number, bold: boolean, max = Infinity) => Math.min(max, ems(text, bold) * size);
 
 /** How many rows `items` of these widths take in a wrapping row. */
-function packRows(widths: number[], width: number, gap: number): number {
+export function packRows(widths: number[], width: number, gap: number): number {
   let rows = 0;
   let used = 0;
   for (const w of widths) {
@@ -204,12 +204,12 @@ function packRows(widths: number[], width: number, gap: number): number {
 }
 
 /** A piece of the label: its markup, and the height it takes. */
-interface Block {
+export interface Block {
   html: string;
   h: number;
 }
 
-interface Paper {
+export interface Paper {
   width: number;
   height: number;
   orient: 'wide' | 'tall' | 'square';
@@ -223,7 +223,7 @@ interface Paper {
   floor: number;
 }
 
-function paperOf(size: SheetSize): Paper {
+export function paperOf(size: SheetSize): Paper {
   const { width: w, height: h } = size;
   const orient = h >= w * 1.15 ? 'tall' : w >= h * 1.15 ? 'wide' : 'square';
   const pad = r2(clamp(Math.min(w, h) * 0.027, 1.2, 5));
@@ -244,7 +244,7 @@ function paperOf(size: SheetSize): Paper {
  * The sizes of one attempt: scale `s`, and `m` under 1 only for a contents line no label can hold at the floors
  * (`contentsPages`). `m` never touches the courier's type.
  */
-interface Sizes {
+export interface Sizes {
   s: number;
   m: number;
   /** A type size in millimetres. */
@@ -259,7 +259,7 @@ interface Sizes {
  * `under` is for a text no layout can hold at the floor (see `courierOnly`): the one case where a courier's type goes
  * smaller, because the other choice is to cut it.
  */
-function sizesAt(paper: Paper, s: number, m: number, under: { address: number; all: number } = { address: 1, all: 1 }): Sizes {
+export function sizesAt(paper: Paper, s: number, m: number, under: { address: number; all: number } = { address: 1, all: 1 }): Sizes {
   const shrink = (k: CourierKey) => under.all * (k === 'gov' || k === 'place' ? under.address : 1);
   const floorOf = (k: CourierKey) => r2(COURIER_FLOOR[k] * paper.floor * PT_MM * shrink(k));
   return {
@@ -276,7 +276,7 @@ function sizesAt(paper: Paper, s: number, m: number, under: { address: number; a
 
 // ── small pieces ────────────────────────────────────────────────────────
 
-const fs = (v: number) => `font-size:${r2(v)}mm`;
+export const fs = (v: number) => `font-size:${r2(v)}mm`;
 
 const svgLine = (d: string, size: number, cls: string, stroke = 1.7) =>
   `<svg class="${cls}" viewBox="0 0 24 24" style="width:${r2(size)}mm;height:${r2(size)}mm" aria-hidden="true">` +
@@ -287,7 +287,7 @@ const shapeSvg = (shape: ProductShape, size: number) => svgLine((SHAPE_INFO[shap
 const GIFT_PATH = 'M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C9 9 6.5 7.8 7 5.5 7.6 3 11 3.5 12 9zM12 9c3 0 5.5-1.2 5-3.5C16.4 3 13 3.5 12 9z';
 
 /** The offer ticket: a double frame (solid inside, dashed outside) and the gift mark. `width` is the room it may take. */
-function ticket(name: string, z: Sizes, width: number): Block & { w: number } {
+export function ticket(name: string, z: Sizes, width: number): Block & { w: number } {
   const size = z.of('offer');
   const icon = size * 1.4;
   const chrome = icon + 1.2 + 2 * 2.2 + 2 * 0.5 + 2 * 1;
@@ -320,7 +320,7 @@ const productsPhrase = (n: number) =>
 
 // ── what one order says ─────────────────────────────────────────────────
 
-interface Order {
+export interface Order {
   l: LabelView;
   show: DesignShow;
   store: SheetStore;
@@ -333,7 +333,7 @@ interface Order {
 
 const EVERY_PART: DesignShow = { storeName: true, courierName: true, ref: true, items: true, note: true, qr: true, supportPhone: true };
 
-function orderOf(l: LabelView, store: SheetStore, show?: DesignShow): Order {
+export function orderOf(l: LabelView, store: SheetStore, show?: DesignShow): Order {
   const s = show ?? EVERY_PART;
   const list: ParcelLine[] = !s.items
     ? []
@@ -352,7 +352,7 @@ function orderOf(l: LabelView, store: SheetStore, show?: DesignShow): Order {
 }
 
 /** What a level of the layout keeps. Each step down gives up one optional part. */
-interface Plan {
+export interface Plan {
   support: boolean;
   noteHere: boolean;
   qr: boolean;
@@ -361,7 +361,7 @@ interface Plan {
   total: boolean;
 }
 
-const ALL_PARTS: Plan = { support: true, noteHere: true, qr: true, brand: true, head: true, total: true };
+export const ALL_PARTS: Plan = { support: true, noteHere: true, qr: true, brand: true, head: true, total: true };
 const PLANS: readonly Plan[] = (() => {
   const steps: Partial<Plan>[] = [{}, { support: false }, { brand: false }, { qr: false }, { head: false }, { noteHere: false }, { total: false }];
   let p = ALL_PARTS;
@@ -387,13 +387,13 @@ function brandParts(o: Order, p: Plan, z: Sizes, maxW: number) {
   return parts;
 }
 
-function pill(text: string, size: number, maxW: number) {
+export function pill(text: string, size: number, maxW: number) {
   const w = Math.min(maxW, widthOf(text, size, true) + 2 * 3 + 1);
   const n = lines(text, size, Math.max(size * 2, w - 7), true);
   return { html: `<span class="wb-pill" style="${fs(size)};max-width:${r2(maxW)}mm">${esc(text)}</span>`, w, h: n * size * LH + 1.4 };
 }
 
-function refPart(o: Order, z: Sizes, maxW: number) {
+export function refPart(o: Order, z: Sizes, maxW: number) {
   const size = z.of('ref');
   const w = widthOf(o.l.ref, size, true, maxW) + 0.5;
   return { html: `<b class="wb-ref" dir="ltr" style="${fs(size)};max-width:${r2(maxW)}mm">${esc(o.l.ref)}</b>`, w, h: lines(o.l.ref, size, maxW, true) * size * LH };
@@ -401,7 +401,7 @@ function refPart(o: Order, z: Sizes, maxW: number) {
 
 const supportText = (o: Order) => o.store.supportPhone ?? '';
 
-function supportPart(o: Order, z: Sizes) {
+export function supportPart(o: Order, z: Sizes) {
   const size = z.of('foot');
   return {
     html: `<span class="wb-support" style="${fs(size)}">للاستفسار <b dir="ltr">${esc(supportText(o))}</b></span>`,
@@ -438,7 +438,7 @@ function headA(o: Order, p: Plan, z: Sizes, width: number): Block | null {
   return rowOf('wb-head', parts, width, true);
 }
 
-const splitPlace = (place: string) => {
+export const splitPlace = (place: string) => {
   const at = place.indexOf(' — ');
   return at > 0 ? { gov: place.slice(0, at), rest: place.slice(at + 3) } : { gov: place, rest: '' };
 };
@@ -450,10 +450,19 @@ const mark = (d: string, size: number) =>
   `<svg class="wb-mark" viewBox="0 0 24 24" style="width:${r2(size)}mm;height:${r2(size)}mm" aria-hidden="true"><path d="${d}" fill="#000" fill-rule="evenodd"/></svg>`;
 
 /** A phone's width as a share of its type size, with its letter spacing. */
-const phoneEms = (x: string) => ems(x, true) + x.length * 0.03;
+export const phoneEms = (x: string) => ems(x, true) + x.length * 0.03;
 
 /** The width the longest phone needs on one line at the smallest size it may print at. */
 const phoneFloorWidth = (o: Order, z: Sizes) => Math.max(0, ...o.l.phones.filter(Boolean).map(phoneEms)) * z.floorOf('phone') * 1.05;
+
+/** The recipient's three parts, each drawn once: the ready designs and «تصميمي» print the very same markup. */
+export const nameHtml = (name: string, size: number) => `<p class="wb-name" dir="auto" style="${fs(size)}">${esc(name)}</p>`;
+
+export const phonesHtml = (phones: string[], size: number, tooLong: (x: string) => boolean) =>
+  `<p class="wb-phones" dir="ltr" style="${fs(size)}">${phones.map((x) => `<span${tooLong(x) ? ' class="wb-long"' : ''}>${esc(x)}</span>`).join('')}</p>`;
+
+export const placeHtml = (gov: string, rest: string, govS: number, placeS: number) =>
+  `<p class="wb-place" style="${fs(govS)}"><b>${esc(gov)}</b>${rest ? `<span style="${fs(placeS)}"> — ${esc(rest)}</span>` : ''}</p>`;
 
 /** Name, every phone, the whole address, and the note when this plan keeps it here. Nothing is clamped. */
 function who(o: Order, p: Plan, z: Sizes, width: number, marks = false, lh = LH): Block {
@@ -485,13 +494,13 @@ function who(o: Order, p: Plan, z: Sizes, width: number, marks = false, lh = LH)
   return {
     html:
       `<div class="wb-who" style="gap:${gap}mm">` +
-      `<p class="wb-name" dir="auto" style="${fs(nameS)}">${esc(o.l.name)}</p>` +
+      nameHtml(o.l.name, nameS) +
       (phones.length
         ? `<div class="wb-line">${markS ? mark(PHONE_PATH, markS) : ''}` +
-          `<p class="wb-phones" dir="ltr" style="${fs(phoneS)}">${phones.map((x) => `<span${tooLong(x) ? ' class="wb-long"' : ''}>${esc(x)}</span>`).join('')}</p></div>`
+          `${phonesHtml(phones, phoneS, tooLong)}</div>`
         : '') +
       `<div class="wb-line">${markS ? mark(PIN_PATH, markS) : ''}` +
-      `<p class="wb-place" style="${fs(govS)}"><b>${esc(gov)}</b>${rest ? `<span style="${fs(placeS)}"> — ${esc(rest)}</span>` : ''}</p></div>` +
+      `${placeHtml(gov, rest, govS, placeS)}</div>` +
       note +
       `</div>`,
     h,
@@ -499,17 +508,17 @@ function who(o: Order, p: Plan, z: Sizes, width: number, marks = false, lh = LH)
 }
 
 /** The formatted amount in two parts, for the two sizes: «32.500» and «JOD». The text itself is never touched. */
-function amountParts(cod: string) {
+export function amountParts(cod: string) {
   const at = cod.lastIndexOf(' ');
   return at > 0 ? { amount: cod.slice(0, at), currency: cod.slice(at + 1) } : { amount: cod, currency: '' };
 }
 
-const COD_LABEL = 'المبلغ عند الاستلام';
+export const COD_LABEL = 'المبلغ عند الاستلام';
 const COD_SHORT = 'المبلغ';
-const COD_FRAME = 1.1;
+export const COD_FRAME = 1.1;
 
 /** The amount the driver collects: a thick black frame. Stacked beside the recipient, or a full-width bar. */
-function cod(o: Order, z: Sizes, width: number, shape: 'stack' | 'bar'): Block {
+export function cod(o: Order, z: Sizes, width: number, shape: 'stack' | 'bar'): Block {
   const { amount, currency } = amountParts(o.l.cod);
   const labelS = z.of('codLabel');
   const curS = z.of('currency');
@@ -570,7 +579,7 @@ function codTight(o: Order, z: Sizes, width: number): Block {
 }
 
 /** The millimetres of the barcode's bars: never less than the current waybill draws on the same paper. */
-const barHeight = (paper: Paper) => r2(clamp(14 * Math.min(paper.width / 100, paper.height / 110), 9.8, 31));
+export const barHeight = (paper: Paper) => r2(clamp(14 * Math.min(paper.width / 100, paper.height / 110), 9.8, 31));
 
 const qrSide = (paper: Paper, z: Sizes) => {
   const base = paper.orient === 'tall' ? 21 : 17;
@@ -579,9 +588,8 @@ const qrSide = (paper: Paper, z: Sizes) => {
 };
 
 /** The courier's barcode in its frame — the frame sits outside the symbol, whose own quiet zones stay as they were. */
-function barcode(o: Order, paper: Paper, z: Sizes, width: number): Block {
+export function barcode(o: Order, paper: Paper, z: Sizes, width: number, bar = barHeight(paper)): Block {
   const code = encodableCode128(o.l.courierCode);
-  const bar = barHeight(paper);
   const inner = width - 2 * 0.4 - 2 * 0.4;
   const size = r2(Math.min(z.of('caption'), inner / (code.length * 0.72)));
   const spacing = r2(clamp((inner - code.length * size * 0.72) / code.length, 0, size * 0.28));
@@ -593,7 +601,7 @@ function barcode(o: Order, paper: Paper, z: Sizes, width: number): Block {
   };
 }
 
-function qrFigure(o: Order, paper: Paper, z: Sizes, side: number, caption: boolean): Block {
+export function qrFigure(o: Order, paper: Paper, z: Sizes, side: number, caption: boolean): Block {
   const size = r2(Math.min(z.of('caption') * 0.85, side / (Math.max(1, o.l.ref.length) * 0.68)));
   return {
     html:
@@ -670,7 +678,7 @@ function shapesBlock(line: ParcelLine, mode: Shapes, z: Sizes, width: number, ce
 }
 
 /** One product: the big count, its name, and a drawing per piece. */
-function single(o: Order, paper: Paper, z: Sizes, width: number, height: number): Block | null {
+export function single(o: Order, paper: Paper, z: Sizes, width: number, height: number): Block | null {
   const line = o.list[0];
   const arrangements: ('column' | 'row')[] = paper.orient === 'tall' ? ['column', 'row'] : ['row'];
   const ways: [Shapes, number][] = [['all', 1], ['all', 0.78], ['all', 0.62], ['times', 1], ['times', 0.62], ['beside', 0.62], ['none', 1]];
@@ -784,7 +792,7 @@ function listHtml(columns: Block[][]): string {
 }
 
 /** Every line of the parcel in `width` × `height`, or null when they do not all fit. */
-function list(o: Order, paper: Paper, z: Sizes, width: number, height: number): Block | null {
+export function list(o: Order, paper: Paper, z: Sizes, width: number, height: number): Block | null {
   const few = o.list.length <= 3;
   for (const k of [1, 0.9, 0.8]) {
     // Tighter steps for a long list, never under the rows' floor.
@@ -802,7 +810,7 @@ function list(o: Order, paper: Paper, z: Sizes, width: number, height: number): 
 }
 
 /** What the first label says when the contents are on the labels after it: the count, big, and where the list is. */
-function pointer(o: Order, z: Sizes, width: number, height: number, sheets: number): Block | null {
+export function pointer(o: Order, z: Sizes, width: number, height: number, sheets: number): Block | null {
   const one = o.list.length === 1;
   const big = one ? unitsPhrase(o.list) : `${productsPhrase(o.list.length)} · ${unitsPhrase(o.list)}`;
   const where = sheets > 1 ? 'بالأوراق التالية' : 'بالورقة الثانية';
@@ -854,7 +862,7 @@ function moreHead(o: Order, z: Sizes, width: number, page: number, of: number, c
   return rowOf('wb-head', parts, width, true)!;
 }
 
-interface MoreBody {
+export interface MoreBody {
   html: string;
 }
 
@@ -862,7 +870,7 @@ interface MoreBody {
  * The contents labels of one order: every line of the parcel (and the note, when the first label had no room for it),
  * on one label when the type can carry it there, else on as many as it takes. A line is never split or dropped.
  */
-function contentsPages(o: Order, paper: Paper, withNote: boolean): MoreBody[] {
+export function contentsPages(o: Order, paper: Paper, withNote: boolean): MoreBody[] {
   const note = withNote && o.note ? o.note : null;
   const start = clamp(paper.base, 0.72, 1.8);
   const scales: [number, number][] = [];
