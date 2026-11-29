@@ -167,6 +167,22 @@ describe.each(Object.entries(MODES))('draining the pool %s', (_name, returns) =>
   });
 });
 
+/*
+ * KNOWN, AND NOT THE LIVE STATE (found when the live settings were added to the gate: they run queue priority v2). The three-mode equality above is without it. A SAVED
+ * order — the migrated one too — replaces v2, so v2's own jumps (the promise, the aged retry, the backlog's share) are gone for that store. The live site has no store
+ * with anything saved here, so its pull is not this one (`the-pull-deals-the-same-under-the-live-rules.test.ts`).
+ */
+describe('a saved order beside queue priority v2', () => {
+  it('even the migrated order deals another sequence — the same orders', async () => {
+    const returns = MODES['with the no-answer plan'];
+    const priority = { mode: 'NORMAL' as const, backlogTurn: true };
+    const today = await drain({ returns, priority });
+    const saved = await drain({ returns, priority, center: ordered([...PULL_BUCKETS]) });
+    expect(ids(saved)).toEqual(ids(today));
+    expect(saved).not.toEqual(today);
+  });
+});
+
 describe('a saved order really reorders', () => {
   it('«لا رد» before «المؤجل» takes the retry whose due is oldest first, once nothing new waits', async () => {
     const out = await drain({ returns: MODES['with the no-answer plan'], center: ordered(['NEW', 'NO_ANSWER_DUE', 'DEFERRED_DUE', 'WINBACK']) });
@@ -232,6 +248,13 @@ describe('the door’s question: does this store deal by its own order?', () => 
     stored({ mode: 'MANUAL', pullOrder: [...PULL_BUCKETS] });
     expect(await ask()).toBeNull();
     stored('{"confirmationCenter":{"v":99}}');
+    expect(await ask()).toBeNull();
+    expect(readDeskAgents).not.toHaveBeenCalled();
+    expect(findMarks).not.toHaveBeenCalled();
+  });
+
+  it('the live site’s state — the company’s other settings saved, nothing of the centre — hands the pull nothing', async () => {
+    findCompany.mockResolvedValue({ settings: JSON.stringify({ queueModes: { nightFrom: 10, nightTo: 12, peakFrom: 12, peakTo: 16 }, queuePriority: { enabled: true } }) });
     expect(await ask()).toBeNull();
     expect(readDeskAgents).not.toHaveBeenCalled();
     expect(findMarks).not.toHaveBeenCalled();
