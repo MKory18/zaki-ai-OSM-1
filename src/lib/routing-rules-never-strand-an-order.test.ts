@@ -599,7 +599,8 @@ describe('4 · the pick: her routed pick is main\'s pick over the pool without w
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'confirmation-queue.ts'), 'utf8');
     // The pull asks what is held for her with no routing, and hands the filter only to the pick.
     expect(src).toMatch(/const hers = await pickHeldForHer\(tx, scope, user\.id, now\);/);
-    expect(src).toMatch(/pickNextCandidate\(tx, scope, now, user\.id, \{ heldForHerAsked: true, returns, priority, \.\.\.\(routing \? \{ routing \} : \{\}\) \}\)/);
+    // CHANGED 29/11 (the centre's stage 2): the call also carries `told`, which the pick only writes to (`every-pull-says-why.test.ts`).
+    expect(src).toMatch(/pickNextCandidate\(tx, scope, now, user\.id, \{ heldForHerAsked: true, returns, priority, told, \.\.\.\(routing \? \{ routing \} : \{\}\) \}\)/);
     expect(src).toMatch(/const routing = opts\.routing \?\? null;/);
     // The DOOR asks the filter (server only) and hands it to the pull.
     const door = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'api', 'confirmation', 'pull', 'route.ts'), 'utf8');
