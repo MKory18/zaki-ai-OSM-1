@@ -6,6 +6,7 @@ import {
   type RuleStep,
 } from './confirmation-rule-settings';
 import { CHANNEL_KINDS } from './order-channel-kinds';
+import { membersOf, onShiftAt, type RoleBook } from './store-roles';
 import { hhmmToMinutes } from './work-hours';
 
 /**
@@ -42,7 +43,12 @@ import { hhmmToMinutes } from './work-hours';
  * The amount of an order is NOT a condition (the owner, 20/11): there is no column for it, and a payload or a scope with any key not listed here is refused.
  *
  * ── MOST SPECIFIC WINS ──
- *   named employees (3) → a product or a channel (2) → a store (1) → the whole company (0) → the base rule.
+ *   named employees or job roles (3) → a product or a channel (2) → a store (1) → the whole company (0) → the base rule.
+ *
+ * ── JOB ROLES AND SHIFTS (the owner, 29/11: no mechanism tied to a person by name) ──
+ * An EMPLOYEE_NUMBERS or ROUTING rule of one store may be FOR job roles (`jobRoleIds`) and may LEAVE OUT whoever is on a shift of some roles at the moment asked
+ * (`excludeShiftRoleIds`) — `store-roles.ts`. `ruleAudience` is the one answer to «whom is this rule about now»; the resolver and the routing filter both ask it. A
+ * rule with job roles does not read its stored names (they stay for an older release); a rule with only an exclusion keeps its names, or is about everyone.
  * Within one level: the rule naming more conditions, then the later `effectiveFrom`, then the later `createdAt`, then the smaller id — so the answer never depends on the
  * order the rows were read in. Each number is resolved on its own: a rule that sets only the proof seconds leaves the postpone limit to the next rule down.
  *
@@ -138,13 +144,20 @@ export interface ConfirmationRuleRow {
   isActive: boolean;
   payload: unknown;
   createdAt: Date;
+  /** JSON arrays of job role ids (`store-roles.ts`) — for / left out while on shift. Absent or null = no role. */
+  jobRoleIds?: unknown;
+  excludeShiftRoleIds?: unknown;
+  /** The company's roles, put on a row that names one by its reader (`withRoleBook`). Absent on such a row = nobody holds them. */
+  roleBook?: RoleBook;
 }
 
 /** A rule that passed validation: the same fields, with its people and payload read. */
-export interface ValidRule extends Omit<ConfirmationRuleRow, 'kind' | 'userIds' | 'payload' | 'phase'> {
+export interface ValidRule extends Omit<ConfirmationRuleRow, 'kind' | 'userIds' | 'payload' | 'phase' | 'jobRoleIds' | 'excludeShiftRoleIds'> {
   kind: ConfirmationRuleKind;
   /** null = everyone. */
   userIds: string[] | null;
+  jobRoleIds?: string[] | null;
+  excludeShiftRoleIds?: string[] | null;
   phase: OrderPhase | null;
   payload: RulePayload;
 }
@@ -152,6 +165,7 @@ export interface ValidRule extends Omit<ConfirmationRuleRow, 'kind' | 'userIds' 
 export type RuleCheck = { ok: true; rule: ValidRule } | { ok: false; code: string; field: string; errorAr: string };
 
 const MAX_PEOPLE = 50;
+const MAX_ROLES_IN_RULE = 20;
 const MAX_NAME = 80;
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.getTime());
@@ -164,8 +178,20 @@ function peopleOf(raw: unknown, field: string): { ok: true; ids: string[] } | { 
   return { ok: true, ids: [...(raw as string[])] };
 }
 
-/** The payload of one kind — its numbers checked by the BASE rule's validator, on top of the default (see the header). */
-export function validateRulePayload(kind: ConfirmationRuleKind, raw: unknown): { ok: true; payload: RulePayload } | { ok: false; field: string; errorAr: string } {
+/** The job roles a column names: nothing stored (or an empty list) is «no role»; anything else must be a clean list of ids. */
+function rolesOf(raw: unknown, field: string): { ok: true; ids: string[] | null } | { ok: false; field: string; errorAr: string } {
+  if (raw === null || raw === undefined || (Array.isArray(raw) && raw.length === 0)) return { ok: true, ids: null };
+  const bad = { ok: false as const, field, errorAr: 'في دور مش مفهوم بالقاعدة — اختاره من القايمة.' };
+  if (!Array.isArray(raw) || raw.length > MAX_ROLES_IN_RULE) return bad;
+  if (!raw.every((r) => typeof r === 'string' && r.trim().length > 0 && r === r.trim()) || new Set(raw).size !== raw.length) return bad;
+  return { ok: true, ids: [...(raw as string[])] };
+}
+
+/**
+ * The payload of one kind — its numbers checked by the BASE rule's validator, on top of the default (see the header). `forRoles`: the rule names job roles, so a
+ * ROUTING payload needs no people of its own (the roles say who).
+ */
+export function validateRulePayload(kind: ConfirmationRuleKind, raw: unknown, forRoles = false): { ok: true; payload: RulePayload } | { ok: false; field: string; errorAr: string } {
   const fail = (field: string, errorAr: string) => ({ ok: false as const, field: `payload.${field}`, errorAr });
   if (!isObject(raw)) return fail('payload', 'القاعدة لازم تقول شو بتغيّر.');
   const allowed: Record<ConfirmationRuleKind, readonly string[]> = {
@@ -175,7 +201,7 @@ export function validateRulePayload(kind: ConfirmationRuleKind, raw: unknown): {
     ROUTING: ['toUserIds', 'fallbackMinutes'],
   };
   const keys = Object.keys(raw);
-  if (keys.length === 0) return fail('payload', 'القاعدة لازم تغيّر رقم واحد على الأقل.');
+  if (keys.length === 0 && !(kind === 'ROUTING' && forRoles)) return fail('payload', 'القاعدة لازم تغيّر رقم واحد على الأقل.');
   const stranger = keys.find((k) => !allowed[kind].includes(k));
   if (stranger) return fail(stranger, `«${CONFIRMATION_RULE_KIND_AR[kind]}» ما بتغيّر هالخانة — كل قاعدة بتغيّر أرقام نوعها بس.`);
 
@@ -184,15 +210,17 @@ export function validateRulePayload(kind: ConfirmationRuleKind, raw: unknown): {
     return { ok: true, payload: { first: true } };
   }
   if (kind === 'ROUTING') {
-    const people = peopleOf(raw.toUserIds, 'payload.toUserIds');
-    if (!people.ok) return people;
-    if (!('fallbackMinutes' in raw)) return { ok: true, payload: { toUserIds: people.ids } };
+    const noNames = forRoles && (raw.toUserIds === undefined || (Array.isArray(raw.toUserIds) && raw.toUserIds.length === 0));
+    const people = noNames ? null : peopleOf(raw.toUserIds, 'payload.toUserIds');
+    if (people && !people.ok) return people;
+    const named: RulePayload = people?.ok ? { toUserIds: people.ids } : {};
+    if (!('fallbackMinutes' in raw)) return { ok: true, payload: named };
     const m = raw.fallbackMinutes;
     const R = ROUTING_FALLBACK;
     if (typeof m !== 'number' || !Number.isInteger(m) || m < R.min || m > R.max) {
       return fail('fallbackMinutes', `مهلة «طلبات بلا موظفة» لازم تكون رقم صحيح من ${R.min} لـ${R.max} دقيقة دوام.`);
     }
-    return { ok: true, payload: { toUserIds: people.ids, fallbackMinutes: m } };
+    return { ok: true, payload: { ...named, fallbackMinutes: m } };
   }
   if (kind === 'ORDER_NUMBERS' && ('steps' in raw) !== ('minDays' in raw)) {
     return fail('steps', 'جدول المحاولات بينكتب كامل: الخطوات وعلى كم يوم مختلف سوا.');
@@ -224,8 +252,19 @@ export function validateConfirmationRuleRow(row: ConfirmationRuleRow): RuleCheck
   const name = typeof row.name === 'string' ? row.name.trim() : '';
   if (name.length === 0 || name.length > MAX_NAME) return fail('RULE_NAME', 'name', `اسم القاعدة لازم يكون من حرف لـ${MAX_NAME} حرف.`);
 
+  const jobRoles = rolesOf(row.jobRoleIds, 'jobRoleIds');
+  if (!jobRoles.ok) return fail('RULE_PEOPLE', jobRoles.field, jobRoles.errorAr);
+  const offShift = rolesOf(row.excludeShiftRoleIds, 'excludeShiftRoleIds');
+  if (!offShift.ok) return fail('RULE_PEOPLE', offShift.field, offShift.errorAr);
+  const forRoles = jobRoles.ids !== null || offShift.ids !== null;
+  if (forRoles && kind !== 'EMPLOYEE_NUMBERS' && kind !== 'ROUTING') {
+    return fail('RULE_SCOPE', 'jobRoleIds', 'بس «أرقام الموظفة» و«هالطلبات بس لهالموظفات» بتنكتب لأدوار.');
+  }
+  if (forRoles && !row.storeId) return fail('RULE_SCOPE', 'storeId', 'القاعدة على دور لازم تكون لمتجر واحد — الأدوار لكل متجر.');
+
   let userIds: string[] | null = null;
-  if (row.userIds !== null && row.userIds !== undefined) {
+  // A rule written for roles only stores an EMPTY list of names: an older release refuses such a row, so it never reads it as «everyone».
+  if (row.userIds !== null && row.userIds !== undefined && !(forRoles && Array.isArray(row.userIds) && row.userIds.length === 0)) {
     const people = peopleOf(row.userIds, 'userIds');
     if (!people.ok) return fail('RULE_PEOPLE', people.field, people.errorAr);
     userIds = people.ids;
@@ -257,27 +296,37 @@ export function validateConfirmationRuleRow(row: ConfirmationRuleRow): RuleCheck
     return fail('RULE_DATES', 'effectiveTo', 'تاريخ النهاية لازم يكون بعد تاريخ البداية.');
   }
 
-  const payload = validateRulePayload(kind, row.payload);
+  const payload = validateRulePayload(kind, row.payload, forRoles);
   if (!payload.ok) return fail('RULE_PAYLOAD', payload.field, payload.errorAr);
 
   return {
     ok: true,
-    rule: { ...row, name, kind, userIds, phase: row.phase as OrderPhase | null, payload: payload.payload },
+    rule: {
+      ...row,
+      name,
+      kind,
+      userIds,
+      jobRoleIds: jobRoles.ids,
+      excludeShiftRoleIds: offShift.ids,
+      phase: row.phase as OrderPhase | null,
+      payload: payload.payload,
+    },
   };
 }
 
 /* ─────────────────────────── matching ─────────────────────────── */
 
 /** The level of a rule: who it is most specifically about (see the header). */
-export function ruleLevel(rule: Pick<ValidRule, 'userIds' | 'productId' | 'channelKind' | 'storeId'>): 0 | 1 | 2 | 3 {
-  if (rule.userIds) return 3;
+export function ruleLevel(rule: Pick<ValidRule, 'userIds' | 'productId' | 'channelKind' | 'storeId' | 'jobRoleIds'>): 0 | 1 | 2 | 3 {
+  if (rule.userIds || rule.jobRoleIds) return 3;
   if (rule.productId || rule.channelKind) return 2;
   if (rule.storeId) return 1;
   return 0;
 }
 
 function conditionCount(rule: ValidRule): number {
-  return [rule.userIds, rule.storeId, rule.productId, rule.channelKind, rule.phase, rule.hoursFrom].filter((v) => v !== null).length;
+  const who = rule.userIds ?? rule.jobRoleIds ?? null;
+  return [who, rule.storeId, rule.productId, rule.channelKind, rule.phase, rule.hoursFrom, rule.excludeShiftRoleIds ?? null].filter((v) => v !== null).length;
 }
 
 /** The minutes of the day a window covers, as [from, to) pieces; null = the whole day. A window whose end is before its start runs through midnight. */
@@ -311,10 +360,30 @@ export interface RuleOrder {
   phase: OrderPhase | null;
 }
 
-function appliesToPerson(rule: ValidRule, person: RulePerson): boolean {
+/** Whom a rule is about at one moment. `people` null = everyone but `excluded`. */
+export interface RuleAudience {
+  people: string[] | null;
+  /** On a shift the rule leaves out, now. Never in `people`. */
+  excluded: ReadonlySet<string>;
+}
+
+/**
+ * THE ONE ANSWER TO «WHOM IS THIS RULE ABOUT NOW» (employee numbers: whom it binds · routing: who takes its orders). Job roles first — with them the stored names are
+ * not read; without them the names, or everyone. Then whoever is on an excluded shift at `now` (the store's timezone; unreadable = nobody) is taken out.
+ */
+export function ruleAudience(rule: ValidRule, now: Date, timezone: string | null | undefined): RuleAudience {
+  const named = rule.kind === 'ROUTING' ? rule.payload.toUserIds ?? null : rule.userIds;
+  const base = rule.jobRoleIds ? membersOf(rule.roleBook, rule.jobRoleIds) : named;
+  const excluded = onShiftAt(rule.roleBook, rule.excludeShiftRoleIds ?? [], now, timezone);
+  return { people: base === null ? null : base.filter((u) => !excluded.has(u)), excluded };
+}
+
+export const audienceHas = (a: RuleAudience, userId: string): boolean => (a.people === null ? !a.excluded.has(userId) : a.people.includes(userId));
+
+function appliesToPerson(rule: ValidRule, person: RulePerson, now: Date, timezone: string): boolean {
   if (rule.kind !== 'EMPLOYEE_NUMBERS') return false;
-  if (rule.userIds && !rule.userIds.includes(person.id)) return false;
-  return rule.storeId === null || rule.storeId === person.storeId;
+  if (rule.storeId !== null && rule.storeId !== person.storeId) return false;
+  return audienceHas(ruleAudience(rule, now, timezone), person.id);
 }
 
 function appliesToOrder(rule: ValidRule, order: RuleOrder): boolean {
@@ -350,7 +419,8 @@ function setsNumber(rule: ValidRule, n: RuleNumber): boolean {
     case 'proofSeconds': return p.proofSeconds !== undefined;
     case 'postponeMax': return p.postponeMax !== undefined;
     case 'first': return p.first === true;
-    case 'onlyFor': return p.toUserIds !== undefined;
+    // A routing rule always says who takes its orders — by names, by roles, or as «everyone but who is on shift».
+    case 'onlyFor': return rule.kind === 'ROUTING';
   }
 }
 
@@ -406,7 +476,7 @@ export function ruleFor(ask: { person: RulePerson; order?: RuleOrder | null; now
     }
     const r = checked.rule;
     if (!inForce(r, now, ctx.timezone)) continue;
-    if (appliesToPerson(r, person) || (order && appliesToOrder(r, order))) live.push(r);
+    if (appliesToPerson(r, person, now, ctx.timezone) || (order && appliesToOrder(r, order))) live.push(r);
   }
 
   const pick = (n: RuleNumber): ValidRule | null => live.filter((r) => setsNumber(r, n)).reduce<ValidRule | null>((best, r) => (best ? better(best, r) : r), null);
@@ -433,7 +503,7 @@ export function ruleFor(ask: { person: RulePerson; order?: RuleOrder | null; now
     proofSeconds: { value: proof ? proof.payload.proofSeconds! : base.proofSeconds, source: source(proof) },
     postponeMax: { value: postpone ? postpone.payload.postponeMax! : base.postponeMax, source: source(postpone) },
     first: { value: first !== null, source: source(first) },
-    onlyFor: { value: onlyFor ? [...onlyFor.payload.toUserIds!] : null, source: source(onlyFor) },
+    onlyFor: { value: onlyFor ? ruleAudience(onlyFor, now, ctx.timezone).people : null, source: source(onlyFor) },
   };
   const numbers: ConfirmationRuleNumbers = {
     ...base,
@@ -466,7 +536,13 @@ export function overlapRefusal(candidate: ValidRule, existing: readonly Confirma
     if (other.kind !== candidate.kind || ruleLevel(other) !== ruleLevel(candidate)) continue;
     if (!numbers.some((n) => setsNumber(other, n))) continue;
     if (other.storeId !== candidate.storeId || other.productId !== candidate.productId || other.channelKind !== candidate.channelKind || other.phase !== candidate.phase) continue;
-    if (candidate.userIds && other.userIds && !candidate.userIds.some((u) => other.userIds!.includes(u))) continue;
+    // «Whom»: the names, or the holders of the roles. Two rules of different people never meet; a side nobody can be named for (a role nobody holds) is taken to meet.
+    if (candidate.kind === 'EMPLOYEE_NUMBERS') {
+      const who = (r: ValidRule) => (r.jobRoleIds ? membersOf(r.roleBook, r.jobRoleIds) : r.userIds);
+      const mine = who(candidate);
+      const theirs = who(other);
+      if (mine?.length && theirs?.length && !mine.some((u) => theirs.includes(u))) continue;
+    }
     if (!intersects(windowPieces(candidate.hoursFrom, candidate.hoursTo), windowPieces(other.hoursFrom, other.hoursTo))) continue;
     const aEnd = candidate.effectiveTo?.getTime() ?? Infinity;
     const bEnd = other.effectiveTo?.getTime() ?? Infinity;

@@ -4,6 +4,7 @@ import { CONFIRMATION_RULE_DEFAULT } from './confirmation-rule-settings';
 import {
   ROUTING_FALLBACK,
   better,
+  ruleAudience,
   ruleFor,
   validateConfirmationRuleRow,
   type ConfirmationRuleRow,
@@ -73,7 +74,11 @@ const or = (...cs: Cond[]): Cond => {
 /** A ROUTING rule in force for one store, ranked: its people, its wait, and its orders as a filter and as the filter of the rest. */
 export interface RoutingRuleInForce {
   id: string;
+  /** Who takes its orders NOW — names, or the holders of its job roles, without whoever is on a shift it leaves out. */
   toUserIds: readonly string[];
+  /** «Everyone but who is on shift»: no list of people, only `excluded`. */
+  anyone?: boolean;
+  excluded?: ReadonlySet<string>;
   fallbackMinutes: number;
   /** The orders it names. */
   match: Cond;
@@ -128,17 +133,28 @@ export function routingRulesInForce(
     if (on) live.push(checked.rule);
   }
   live.sort((a, b) => (a.id === b.id ? 0 : better(a, b) === a ? -1 : 1));
-  return live.map((r) => ({
-    id: r.id,
-    toUserIds: r.payload.toUserIds ?? [],
-    fallbackMinutes: r.payload.fallbackMinutes ?? ROUTING_FALLBACK.defaultMinutes,
-    ...conditionsOf(r),
-  }));
+  return live.map((r) => {
+    // Roles and shifts are asked at THIS moment, in the store's own clock.
+    const who = ruleAudience(r, ctx.now, ctx.timezone);
+    return {
+      id: r.id,
+      toUserIds: who.people ?? [],
+      ...(who.people === null ? { anyone: true, excluded: who.excluded } : {}),
+      fallbackMinutes: r.payload.fallbackMinutes ?? ROUTING_FALLBACK.defaultMinutes,
+      ...conditionsOf(r),
+    };
+  });
 }
 
+type Takers = Pick<RoutingRuleInForce, 'toUserIds' | 'anyone' | 'excluded'>;
+
+/** May she take this rule's orders now? */
+export const routingAllows = (rule: Takers, userId: string): boolean => (rule.anyone ? !rule.excluded?.has(userId) : rule.toUserIds.includes(userId));
+
 /** A rule some of whose people can pull now. `staff` null = the roster could not be read: nobody counts. */
-export function isStaffed(rule: Pick<RoutingRuleInForce, 'toUserIds'>, staff: ReadonlySet<string> | null): boolean {
-  return !!staff && rule.toUserIds.some((u) => staff.has(u));
+export function isStaffed(rule: Takers, staff: ReadonlySet<string> | null): boolean {
+  if (!staff) return false;
+  return rule.anyone ? [...staff].some((u) => !rule.excluded?.has(u)) : rule.toUserIds.some((u) => staff.has(u));
 }
 
 /**
@@ -183,7 +199,7 @@ export function routingWhereFor(
   // No rule in force, or every one names her: nothing is kept from her (the general form below would say the same, as a longer filter).
   if (inForce.length === 0 || !routingNeedsStaff(inForce, ctx.userId)) return null;
   const lets = (r: RoutingRuleInForce): Cond =>
-    r.toUserIds.includes(ctx.userId) ? true : isStaffed(r, ctx.staff) ? false : { createdAt: { lte: ctx.cutOf(r.fallbackMinutes) } };
+    routingAllows(r, ctx.userId) ? true : isStaffed(r, ctx.staff) ? false : { createdAt: { lte: ctx.cutOf(r.fallbackMinutes) } };
   const eligible = or(
     and(...inForce.map((r) => r.notMatch)),
     ...inForce.map((r, i) => and(r.match, lets(r), ...inForce.slice(0, i).map((above) => above.notMatch)))
@@ -195,7 +211,7 @@ export function routingWhereFor(
 
 /** Does any rule in force leave her out (so the roster is worth reading)? */
 export function routingNeedsStaff(inForce: readonly RoutingRuleInForce[], userId: string): boolean {
-  return inForce.some((r) => !r.toUserIds.includes(userId));
+  return inForce.some((r) => !routingAllows(r, userId));
 }
 
 /**
