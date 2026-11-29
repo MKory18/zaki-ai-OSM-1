@@ -671,6 +671,7 @@ function deadLibExports(): string[] {
  * work is not allowed to touch.
  */
 const PLANNED_BUT_UNUSED: Record<string, string> = {
+  'src/lib/confirmation-center/pull-decision.ts:decidePull': 'مركز التأكيد، المرحلة 2-ب: دالة قرار السحب نقية وما حدا بيستدعيها لسا — الجزء اللي بيوصلها بالمحرك بيشيلها من هالقايمة',
   'src/lib/no-answer-rounds-switch.ts:saveRoundsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns-switch.ts:saveReturnsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns.ts:firstRetryByDue': 'مواصفة ترتيب الإعادات التي تثبّتها فحوص no-answer-retry-order؛ الإنتاج يقرأ نفس الترتيب عبر firstRetryWithDue (الخطوة D1) — تبقى الدالة المرجع',
