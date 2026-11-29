@@ -8,6 +8,8 @@ import {
   CONFIRMATION_RULE_TEMPLATES,
   NUMBERS_OF_KIND,
   PULL_PACE_RANGE,
+  audienceHas,
+  ruleAudience,
   ruleFor,
   ruleLevel,
   validateConfirmationRuleRow,
@@ -28,6 +30,7 @@ import { DESK_KEYS, deskReadiness, type DeskReadiness } from './desk-readiness';
 import { resolveAudience } from './notification-audience';
 import { can, hasFullAccess } from './authorization';
 import { hhmmToMinutes } from './work-hours';
+import { everyoneInRoles, usesRoles, withRoleBook } from './store-roles';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -163,20 +166,49 @@ export function payloadWords(p: RulePayload, nameOf: (id: string) => string | nu
 }
 
 export interface ScopeNames {
+  /** A job role's name; absent or null = a role that is stopped or gone. */
+  role?: (id: string) => string | null;
   person: (id: string) => string | null;
   store: (id: string) => string | null;
   product: (id: string) => string | null;
 }
 
 /** On whom and on which orders, in words: who · store · product · channel · new or retry · hours. */
-export function scopeWords(r: Pick<ValidRule, 'userIds' | 'storeId' | 'productId' | 'channelKind' | 'phase' | 'hoursFrom' | 'hoursTo'>, names: ScopeNames): string[] {
+export const rolesWords = (ids: readonly string[], nameOf: ((id: string) => string | null) | undefined) =>
+  ids.map((id) => `«${nameOf?.(id) ?? 'دور موقوف'}»`).join(' و');
+export const OFF_SHIFT_WORDS = (roles: string) => `ما عدا اللي على مناوبة ${roles} وقتها`;
+
+/**
+ * WHAT A RULE CHANGES, IN WORDS, for a whole rule: as `payloadWords`, except that a routing rule for job roles says its roles (its stored names are not read) and one
+ * that leaves out a shift says so.
+ */
+export function whatWords(r: Pick<ValidRule, 'kind' | 'payload' | 'jobRoleIds' | 'excludeShiftRoleIds'>, names: Pick<ScopeNames, 'person' | 'role'>): string[] {
+  if (r.kind !== 'ROUTING' || (!r.jobRoleIds && !r.excludeShiftRoleIds)) return payloadWords(r.payload, names.person);
+  const named = r.payload.toUserIds?.map(names.person);
+  const base = r.jobRoleIds
+    ? `بس لأصحاب دور ${rolesWords(r.jobRoleIds, names.role)}`
+    : named?.length
+      ? named.every((n) => n) ? `بس لـ${named.join('، ')}` : `بس لـ${named.length} موظفات`
+      : 'لكل الموظفات';
+  const off = r.excludeShiftRoleIds ? ` ${OFF_SHIFT_WORDS(rolesWords(r.excludeShiftRoleIds, names.role))}` : '';
+  return [`${base}${off}`, `وإذا ما في حدا منهن بيقدر يسحب: للكل بعد ${r.payload.fallbackMinutes ?? ROUTING_FALLBACK.defaultMinutes} دقيقة دوام`];
+}
+
+export function scopeWords(
+  r: Pick<ValidRule, 'userIds' | 'storeId' | 'productId' | 'channelKind' | 'phase' | 'hoursFrom' | 'hoursTo' | 'jobRoleIds' | 'excludeShiftRoleIds'> & { kind?: string },
+  names: ScopeNames
+): string[] {
   const out: string[] = [];
-  if (r.userIds) {
+  const peopleKind = r.kind !== 'ROUTING';
+  if (r.jobRoleIds && peopleKind) {
+    out.push(`على أصحاب دور ${rolesWords(r.jobRoleIds, names.role)}`);
+  } else if (r.userIds) {
     const n = r.userIds.map(names.person);
     out.push(n.every((x) => x) ? `على: ${n.join('، ')}` : `على ${r.userIds.length} موظفات بالاسم`);
   } else {
     out.push('على كل الموظفات');
   }
+  if (r.excludeShiftRoleIds && peopleKind) out.push(OFF_SHIFT_WORDS(rolesWords(r.excludeShiftRoleIds, names.role)));
   out.push(r.storeId ? `بمتجر ${names.store(r.storeId) ?? 'محذوف'}` : 'بكل المتاجر');
   if (r.productId) out.push(`منتج ${names.product(r.productId) ?? 'محذوف'}`);
   if (r.channelKind) out.push(`مصدر ${CHANNEL_KIND_AR[r.channelKind] ?? r.channelKind}`);
@@ -261,7 +293,7 @@ export function candidateFromBody(
     if (need === 'productId' && !fields.productId) return refuse('RULE_TEMPLATE_BLANK', 'productId', 'هالقالب بدّو تختار المنتج.');
     if (need === 'storeId' && !fields.storeId) return refuse('RULE_TEMPLATE_BLANK', 'storeId', 'هالقالب بدّو تختار المتجر.');
     // Q5c: «متجر: طلباته بس لموظفاته» ships with nobody — the owner picks them.
-    if (need === 'toUserIds') {
+    if (need === 'toUserIds' && !(Array.isArray(body.jobRoleIds) && body.jobRoleIds.length > 0)) {
       const ids = isObject(payloadIn) ? payloadIn.toUserIds : undefined;
       if (!Array.isArray(ids) || ids.length === 0) return refuse('RULE_TEMPLATE_BLANK', 'payload.toUserIds', 'هالقالب بدّو تختار الموظفات اللي إلهن الطلبات.');
     }
@@ -271,13 +303,22 @@ export function candidateFromBody(
   const end = endAfter(start.from, body.days);
   if (!end.ok) return end;
 
+  const roles = (v: unknown) => (Array.isArray(v) && v.length === 0 ? null : v ?? null);
+  const jobRoleIds = roles(body.jobRoleIds);
+  const excludeShiftRoleIds = roles(body.excludeShiftRoleIds);
+  // For roles only, an employee rule stores an EMPTY list of names: an older release refuses the row instead of reading it as «everyone» (`store-roles.ts`).
+  const noNames = body.userIds === undefined || body.userIds === null || (Array.isArray(body.userIds) && body.userIds.length === 0);
+  const emptyForRoles = noNames && body.kind === 'EMPLOYEE_NUMBERS' && (jobRoleIds !== null || excludeShiftRoleIds !== null);
+
   const row: ConfirmationRuleRow & { createdById: string } = {
     id: ctx.id ?? '',
     companyId: ctx.companyId,
     storeId: fields.storeId,
     name: typeof body.name === 'string' ? body.name : '',
     kind: body.kind,
-    userIds: body.userIds === undefined ? null : body.userIds,
+    userIds: emptyForRoles ? [] : body.userIds === undefined ? null : body.userIds,
+    jobRoleIds,
+    excludeShiftRoleIds,
     productId: fields.productId,
     channelKind: fields.channelKind,
     phase: fields.phase,
@@ -445,6 +486,8 @@ export function previewOwnRule(
     priorityOn?: boolean;
     /** The own hours of the people a routing rule names (Q5c, `employee-shift.ts`); absent or null fields = the store's hours. */
     shifts?: ReadonlyMap<string, { shiftStart: string | null; shiftEnd: string | null }>;
+    /** The store's clock, in which a rule's shifts are read. Absent = unknown: nobody is on shift. */
+    timezone?: string | null;
   }
 ): OwnRulePreview {
   const notes: string[] = [];
@@ -468,15 +511,19 @@ export function previewOwnRule(
   const me: ConfirmationRuleRow = noHours({ ...rule, id: CANDIDATE_ID, isActive: true, userIds: rule.userIds, payload: rule.payload, createdAt: new Date(moment.getTime()) });
   const rows = [...ctx.others.filter((o) => o.id !== rule.id && o.isActive).map(noHours), me];
   const hadHours = new Set(ctx.others.filter((o) => o.hoursFrom).map((o) => o.id));
+  // Roles and shifts as they are at that moment.
+  const who = ruleAudience(rule, moment, ctx.timezone);
+  if (usesRoles(rule)) notes.unshift(audienceNote(rule, moment, ctx));
 
   const bound: OwnRulePreview['bound'] = [];
   const notBound: OwnRulePreview['notBound'] = [];
   for (const p of ctx.people) {
-    if (rule.userIds && !rule.userIds.includes(p.id)) {
-      notBound.push({ id: p.id, name: p.name, reason: 'مش مكتوبة بالقاعدة' });
+    if (!audienceHas(who, p.id)) {
+      notBound.push({ id: p.id, name: p.name, reason: who.excluded.has(p.id) ? ON_EXCLUDED_SHIFT_AR : rule.jobRoleIds ? NOT_IN_ROLE_AR : 'مش مكتوبة بالقاعدة' });
       continue;
     }
-    const eff = ruleFor({ person: { id: p.id, storeId: rule.storeId ?? ctx.storeId }, now: moment }, { companyId: rule.companyId, base: ctx.base, timezone: 'UTC', rules: rows });
+    // The rules' hours are left out (two rules with hours are said to meet), so the clock only places the shifts.
+    const eff = ruleFor({ person: { id: p.id, storeId: rule.storeId ?? ctx.storeId }, now: moment }, { companyId: rule.companyId, base: ctx.base, timezone: ctx.timezone ?? 'UTC', rules: rows });
     const got: string[] = [];
     const why: string[] = [];
     for (const n of numbers) {
@@ -498,6 +545,20 @@ export function previewOwnRule(
     if (!here.has(n.id)) notBound.push({ id: n.id, name: n.name, reason: 'مش على مكتب التأكيد بهالمتجر (موقوفة، أو ما بتوصل للمتجر، أو ما معها مفاتيح المكتب)' });
   }
   return { bound, notBound, notes, bindsNobody: bound.length === 0 };
+}
+
+export const ON_EXCLUDED_SHIFT_AR = 'على مناوبة القاعدة بتستثنيها — ما بتمسكها وقت مناوبتها';
+export const NOT_IN_ROLE_AR = 'مش حاملة دور القاعدة';
+
+/** «Who is that right now»: the roles of a rule resolved to people at one moment, said first in its preview. */
+function audienceNote(rule: ValidRule, moment: Date, ctx: Parameters<typeof previewOwnRule>[1]): string {
+  const nameOf = new Map([...ctx.people, ...ctx.named].map((p) => [p.id, p.name]));
+  const say = (ids: Iterable<string>) => [...ids].map((id) => nameOf.get(id) ?? 'موظفة مش على المكتب').join('، ');
+  const who = ruleAudience(rule, moment, ctx.timezone);
+  const parts: string[] = [];
+  if (rule.jobRoleIds) parts.push(who.people!.length ? `أصحاب الدور بهاللحظة: ${say(who.people!)}.` : 'ما في حدا من أصحاب الدور بهاللحظة.');
+  if (rule.excludeShiftRoleIds) parts.push(who.excluded.size ? `مستثناة لأنها على المناوبة: ${say(who.excluded)}.` : 'ما في حدا على المناوبة المستثناة بهاللحظة.');
+  return parts.join(' ');
 }
 
 type OrderKey = keyof OrderNumbersInForce;
@@ -617,25 +678,30 @@ const meets = (x: [number, number][], y: [number, number][]) => x.some(([a0, a1]
  */
 function previewRoutingRule(rule: ValidRule, ctx: Parameters<typeof previewOwnRule>[1]): OwnRulePreview {
   const minutes = rule.payload.fallbackMinutes ?? ROUTING_FALLBACK.defaultMinutes;
-  const named = new Set(rule.payload.toUserIds ?? []);
-  const notes = [routingEffect(minutes), ...orderWideNotes(rule, ctx.nowMs)];
+  // Roles and shifts as they are at that moment — the very answer the pull's filter asks.
+  const moment = new Date(Math.max(ctx.nowMs, rule.effectiveFrom.getTime()) + 1);
+  const who = ruleAudience(rule, moment, ctx.timezone);
+  const takes = (id: string) => audienceHas(who, id);
+  const notes = [routingEffect(minutes), ...(usesRoles(rule) ? [audienceNote(rule, moment, ctx)] : []), ...orderWideNotes(rule, ctx.nowMs)];
   const bound: OwnRulePreview['bound'] = [];
   const notBound: OwnRulePreview['notBound'] = [];
-  const staffed = ctx.people.filter((p) => named.has(p.id) && pullsOf(p.readiness));
+  const staffed = ctx.people.filter((p) => takes(p.id) && pullsOf(p.readiness));
   const unstaffed = staffed.length === 0;
+  const kept = rule.jobRoleIds ? NOT_IN_ROLE_AR : 'مش مكتوبة بالقاعدة';
   for (const p of ctx.people) {
     const pulls = pullsOf(p.readiness);
-    if (named.has(p.id)) {
+    if (takes(p.id)) {
       if (!pulls) notBound.push({ id: p.id, name: p.name, reason: 'مكتوبة بالقاعدة بس ما بتسحب — ما بتنعدّ من موظفاتها' });
       else if (p.readiness.owner) notBound.push({ id: p.id, name: p.name, reason: OWNER_REASON });
       else bound.push({ id: p.id, name: p.name, numbers: ['طلبات هالقاعدة إلها ولزميلاتها بالقاعدة بس'] });
     } else if (pulls) {
-      notBound.push({ id: p.id, name: p.name, reason: unstaffed ? `مش مكتوبة بالقاعدة — طلباتها بتوصلها بس بعد ${minutes} دقيقة دوام` : 'مش مكتوبة بالقاعدة — طلباتها ما بتوصلها' });
+      const why = who.excluded.has(p.id) ? ON_EXCLUDED_SHIFT_AR : kept;
+      notBound.push({ id: p.id, name: p.name, reason: unstaffed ? `${why} — طلباتها بتوصلها بس بعد ${minutes} دقيقة دوام` : `${why} — طلباتها ما بتوصلها` });
     }
   }
   const here = new Set(ctx.people.map((p) => p.id));
   for (const n of ctx.named) {
-    if (named.has(n.id) && !here.has(n.id)) notBound.push({ id: n.id, name: n.name, reason: 'مش على مكتب التأكيد بهالمتجر (موقوفة، أو ما بتوصل للمتجر، أو ما معها مفاتيح المكتب)' });
+    if (who.people?.includes(n.id) && !here.has(n.id)) notBound.push({ id: n.id, name: n.name, reason: 'مش على مكتب التأكيد بهالمتجر (موقوفة، أو ما بتوصل للمتجر، أو ما معها مفاتيح المكتب)' });
   }
 
   const warnings: string[] = [];
@@ -675,8 +741,23 @@ export async function activeRowsFresh(client: Client, companyId: string): Promis
     select: {
       id: true, companyId: true, storeId: true, name: true, kind: true, userIds: true, productId: true, channelKind: true, phase: true,
       hoursFrom: true, hoursTo: true, effectiveFrom: true, effectiveTo: true, isActive: true, payload: true, createdAt: true,
+      jobRoleIds: true, excludeShiftRoleIds: true,
     },
   })) as ConfirmationRuleRow[];
+}
+
+/** The running rules with the roles each names — what «أدوار المتجر» shows beside a role, and what refuses to stop one in use. */
+export async function activeRuleRoleUse(client: Client, companyId: string): Promise<{ name: string; jobRoleIds: unknown; excludeShiftRoleIds: unknown }[]> {
+  return client.confirmationRule.findMany({
+    where: { companyId, isActive: true, kind: { in: [...CONFIRMATION_RULE_KINDS] } },
+    take: 500,
+    select: { name: true, jobRoleIds: true, excludeShiftRoleIds: true },
+  });
+}
+
+/** The same rows with the company's roles on those that name one — what the overlap check and the preview read. */
+export async function activeRowsWithRoles(client: Client, companyId: string): Promise<ConfirmationRuleRow[]> {
+  return [...(await withRoleBook(client, companyId, await activeRowsFresh(client, companyId)))];
 }
 
 /**
@@ -687,15 +768,18 @@ export async function previewAtTheDoor(
   client: Client,
   ask: { companyId: string; storeId: string; country: Parameters<typeof calendarOf>[0]; rule: ValidRule; nowMs: number; others?: readonly ConfirmationRuleRow[] }
 ): Promise<OwnRulePreview> {
-  const { companyId, rule, nowMs } = ask;
+  const { companyId, nowMs } = ask;
+  const [rule] = await withRoleBook(client, companyId, [ask.rule]);
   const storeId = rule.storeId ?? ask.storeId;
   const audience = await resolveAudience({ companyId, storeId, audience: { anyPermission: DESK_KEYS } });
   const people = audience.map((p) => {
     const holds = (k: string) => can(p, k);
     return { id: p.id, name: p.name, readiness: deskReadiness(holds, { fullAccess: hasFullAccess(p) }), claimsByNumber: holds('orders.claim') && !mustHoldToWork(holds) };
   });
-  // The people a rule names: its «who» (employee numbers), or the people a routing rule gives its orders to (Q5c).
-  const namedIds = rule.kind === 'ROUTING' ? rule.payload.toUserIds ?? [] : rule.userIds ?? [];
+  // The people a rule is about: whom its roles hold or may leave out, else its «who» (employee numbers) or the people a routing rule gives its orders to (Q5c).
+  const namedIds = rule.jobRoleIds
+    ? everyoneInRoles(rule.roleBook, rule.jobRoleIds, rule.excludeShiftRoleIds ?? [])
+    : [...new Set([...(rule.kind === 'ROUTING' ? rule.payload.toUserIds ?? [] : rule.userIds ?? []), ...everyoneInRoles(rule.roleBook, [], rule.excludeShiftRoleIds ?? [])])];
   const missing = namedIds.filter((id) => !people.some((p) => p.id === id));
   const named = missing.length ? await client.user.findMany({ where: { id: { in: missing }, companyId }, select: { id: true, name: true } }) : [];
   // Their own hours (Q5c): a routing rule whose hours none of them works is warned of.
@@ -708,14 +792,14 @@ export async function previewAtTheDoor(
           ])
         )
       : undefined;
-  const others = ask.others ?? (await activeRowsFresh(client, companyId));
+  const others = ask.others ?? (await activeRowsWithRoles(client, companyId));
   const ruleNow = confirmationRuleOnce(client, companyId, nowMs);
   const base = await ruleNow();
   const inForce = await numbersInForce(client, companyId, new Date(nowMs), calendarOf(ask.country), ruleNow);
   const orderInForce = rule.kind === 'ORDER_NUMBERS' ? await orderNumbersInForce(client, companyId, new Date(nowMs)) : undefined;
   // «هالطلبات أول» acts only inside the v2 pick — «أولوية الطابور» on (Q5a).
   const priorityOn = rule.kind === 'PRIORITY' ? (await queuePrioritySwitch(client, companyId, nowMs)).enabled : undefined;
-  return previewOwnRule(rule, { people, named, others, base, storeId, nowMs, inForce, orderInForce, priorityOn, shifts });
+  return previewOwnRule(rule, { people, named, others, base, storeId, nowMs, inForce, orderInForce, priorityOn, shifts, timezone: ask.country.timezone });
 }
 
 /* ─────────────────────────── the ready templates ─────────────────────────── */

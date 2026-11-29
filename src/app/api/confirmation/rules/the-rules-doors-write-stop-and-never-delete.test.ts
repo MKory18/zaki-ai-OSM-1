@@ -29,6 +29,7 @@ const { state, db, audit } = vi.hoisted(() => {
     templates: {} as Record<string, string[]>,
     overrides: [] as Override[],
     rules: [] as Rule[],
+    jobRoles: [] as Rule[],
     audits: [] as { entityId: string; newData: string }[],
     returnsOn: true,
     planOn: true,
@@ -76,8 +77,45 @@ const { state, db, audit } = vi.hoisted(() => {
       }),
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, any>; data: Rule }) => {
         const hit = state.rules.filter((r) => matches(r, where));
+        // As the database reads back: a column set to `Prisma.DbNull` is null.
+        const stored = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, (v as object | null)?.constructor?.name === 'DbNull' ? null : v]));
+        for (const r of hit) Object.assign(r, stored);
+        return { count: hit.length };
+      }),
+    },
+    // The job roles of a store, each carrying its holders and weekly shifts (29/11).
+    confirmationJobRole: {
+      findMany: vi.fn(async ({ where }: { where: Record<string, any> }) => state.jobRoles.filter((r) => matches(r, where)).map((r) => ({ ...r }))),
+      findFirst: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+        const { id, ...rest } = where;
+        const r = state.jobRoles.find((x) => matches(x, rest) && (typeof id === 'string' ? x.id === id : id?.not ? x.id !== id.not : true));
+        return r ? { ...r } : null;
+      }),
+      create: vi.fn(async ({ data }: { data: Rule }) => {
+        const r = { id: `job-${++state.seq}`, isActive: true, members: [], shifts: [], ...data };
+        state.jobRoles.push(r);
+        return { id: r.id };
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: Record<string, any>; data: Rule }) => {
+        const hit = state.jobRoles.filter((r) => matches(r, where));
         for (const r of hit) Object.assign(r, data);
         return { count: hit.length };
+      }),
+    },
+    confirmationJobRoleMember: {
+      deleteMany: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+        for (const r of state.jobRoles) if (r.id === where.jobRoleId) r.members = [];
+      }),
+      createMany: vi.fn(async ({ data }: { data: Rule[] }) => {
+        for (const m of data) state.jobRoles.find((r) => r.id === m.jobRoleId)!.members.push({ userId: m.userId });
+      }),
+    },
+    confirmationShift: {
+      deleteMany: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+        for (const r of state.jobRoles) if (r.id === where.jobRoleId) r.shifts = [];
+      }),
+      createMany: vi.fn(async ({ data }: { data: Rule[] }) => {
+        for (const x of data) state.jobRoles.find((r) => r.id === x.jobRoleId)!.shifts.push({ userId: x.userId, weekday: x.weekday, hoursFrom: x.hoursFrom, hoursTo: x.hoursTo });
       }),
     },
     store: {
@@ -139,6 +177,8 @@ import { numbersInForce } from '@/lib/confirmation-own-rules';
 import * as listDoor from './route';
 import * as oneDoor from './[id]/route';
 import * as previewDoor from './preview/route';
+import * as rolesDoor from '../job-roles/route';
+import * as roleDoor from '../job-roles/[id]/route';
 
 const AGENT = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'orders.release'];
 const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release'];
@@ -174,6 +214,7 @@ beforeEach(async () => {
   state.planOn = true;
   state.qpOn = false;
   state.rules = [];
+  state.jobRoles = [];
   state.audits = [];
   state.roles = { 'r-agent': { name: 'موظفة تأكيد', keys: AGENT }, 'r-mod': { name: 'موديريتور', keys: MODERATOR } };
   state.templates = { FOLLOW_UP_AGENT: AGENT };
@@ -472,5 +513,103 @@ describe('Q4d · an order rule through the doors', () => {
     expect(status).toBe(201);
     expect((state.rules[0].payload as any).steps).toHaveLength(6);
     expect((state.rules[0].payload as any).minDays).toBe(2);
+  });
+});
+
+describe('7 · job roles and shifts (the owner, 29/11): a rule for a role instead of names', () => {
+  const body = (res: Response) => res.json() as Promise<any>;
+  const newRole = async (name: string) => {
+    const res = await rolesDoor.POST(json({ name }));
+    return { status: res.status, body: await body(res) };
+  };
+  const rolePatch = async (id: string, b: unknown) => {
+    const res = await roleDoor.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify(b) }), { params: Promise.resolve({ id }) });
+    return { status: res.status, body: await body(res) };
+  };
+  /** A role «مرتجعات» of s1 held by «ليلى», and a routing rule that gives the store's orders to «سارة» by name. */
+  async function seed() {
+    const role = (await newRole('مرتجعات')).body.id as string;
+    await rolePatch(role, { action: 'save', name: 'مرتجعات', memberIds: ['legacy'], shifts: [] });
+    const rule = (await create({ kind: 'ROUTING', name: 'مكتب الاسترجاع', storeId: 's1', start: 'NOW', payload: { toUserIds: ['sara'], fallbackMinutes: 45 } })).body.id as string;
+    return { role, rule };
+  }
+
+  it('a role is created, given holders and a weekly schedule, and read back with who is on shift', async () => {
+    const role = (await newRole('مرتجعات')).body.id as string;
+    const saved = await rolePatch(role, { action: 'save', name: 'مرتجعات', memberIds: ['legacy', 'sara'], shifts: [{ weekday: 0, from: '14:00', to: '19:00', userId: 'legacy' }] });
+    expect(saved.status).toBe(200);
+    const read = await body(await rolesDoor.GET());
+    expect(read.roles).toHaveLength(1);
+    expect(read.roles[0]).toMatchObject({ name: 'مرتجعات', members: [{ id: 'legacy', name: 'ليلى' }, { id: 'sara', name: 'سارة' }], shifts: [{ weekday: 0, from: '14:00', to: '19:00', userId: 'legacy', userName: 'ليلى' }] });
+    for (const call of audit.mock.calls) expect(describeAction(call[0].action as string, 'ConfirmationJobRole')).toMatch(/دور/);
+  });
+
+  it('NEGATIVE: somebody outside the store’s desk, a bad shift line, a second role of the same name', async () => {
+    const role = (await newRole('تأكيد')).body.id as string;
+    expect((await rolePatch(role, { action: 'save', name: 'تأكيد', memberIds: ['other'], shifts: [] })).body.code).toBe('ROLE_MEMBERS');
+    expect((await rolePatch(role, { action: 'save', name: 'تأكيد', memberIds: [], shifts: [{ weekday: 9, from: '14:00', to: '19:00', userId: 'sara' }] })).body.code).toBe('ROLE_SHIFTS');
+    expect((await rolePatch(role, { action: 'save', name: 'تأكيد', memberIds: [], shifts: [{ weekday: 0, from: '14:00', to: '14:00', userId: 'sara' }] })).body.code).toBe('ROLE_SHIFTS');
+    expect((await newRole('تأكيد')).body.code).toBe('ROLE_EXISTS');
+    expect(db.confirmationJobRoleMember.createMany).not.toHaveBeenCalled();
+  });
+
+  it('«حوّل لأدوار»: the preview writes nothing; the move writes the two role columns only, and the pull’s read follows the role', async () => {
+    const { role, rule } = await seed();
+    const dry = await patch(rule, { action: 'roles', jobRoleIds: [role], excludeShiftRoleIds: [], preview: true });
+    expect(dry.status).toBe(200);
+    expect(dry.body.preview.bound.map((b: any) => b.id)).toEqual(['legacy']);
+    expect(db.confirmationRule.updateMany).not.toHaveBeenCalled();
+
+    audit.mockClear();
+    expect((await patch(rule, { action: 'roles', jobRoleIds: [role], excludeShiftRoleIds: [] })).status).toBe(200);
+    const data = db.confirmationRule.updateMany.mock.calls[0][0].data as Record<string, unknown>;
+    expect(Object.keys(data).sort()).toEqual(['excludeShiftRoleIds', 'jobRoleIds']);
+    // The names stay on the row: an older release binds exactly whom it bound.
+    expect(state.rules[0].payload).toEqual({ toUserIds: ['sara'], fallbackMinutes: 45 });
+    expect(state.rules[0].jobRoleIds).toEqual([role]);
+    expect(describeAction(audit.mock.calls[0][0].action as string, 'ConfirmationRule')).toBe('تغيير أدوار قاعدة خاصة لمركز التأكيد');
+    const [read] = await readConfirmationRules(db as never, 'c1');
+    expect((read as any).roleBook.members.get(role)).toEqual(['legacy']);
+    const shown = (await list()).body.rules[0];
+    expect(shown.whatAr).toContain('بس لأصحاب دور «مرتجعات»');
+    expect(shown.byNameAr).toBeNull();
+  });
+
+  it('a stopped rule can be moved too (nothing that runs changes); a role in use by a running rule is not stopped', async () => {
+    const { role, rule } = await seed();
+    await patch(rule, { action: 'roles', jobRoleIds: [role] });
+    expect((await rolePatch(role, { action: 'stop' })).body.code).toBe('ROLE_IN_USE');
+    await patch(rule, { action: 'stop' });
+    expect((await patch(rule, { action: 'roles', jobRoleIds: [role] })).status).toBe(200);
+    expect((await rolePatch(role, { action: 'stop' })).status).toBe(200);
+  });
+
+  it('NEGATIVE: a role of another store is refused, on a move and on a save', async () => {
+    const { rule } = await seed();
+    state.jobRoles.push({ id: 'job-s2', companyId: 'c1', storeId: 's2', name: 'x', isActive: true, members: [], shifts: [] });
+    expect((await patch(rule, { action: 'roles', jobRoleIds: ['job-s2'] })).body.code).toBe('RULE_PEOPLE');
+    expect((await create({ kind: 'ROUTING', name: 'y', storeId: 's1', start: 'NOW', payload: {}, jobRoleIds: ['job-s2'] })).body.code).toBe('RULE_PEOPLE');
+  });
+
+  it('a rule written for roles only keeps no names, and cannot be moved back to names it never had', async () => {
+    const { role } = await seed();
+    const made = await create({ kind: 'EMPLOYEE_NUMBERS', name: 'حد الدور', storeId: 's1', start: 'NOW', payload: { hand: 2 }, jobRoleIds: [role] });
+    expect(made.status).toBe(201);
+    const stored = state.rules.find((r) => r.id === made.body.id)!;
+    expect([stored.userIds, stored.jobRoleIds]).toEqual([[], [role]]);
+    expect((await patch(made.body.id, { action: 'roles', jobRoleIds: [], excludeShiftRoleIds: [] })).body.code).toBe('RULE_NO_NAMES');
+  });
+
+  it('NEGATIVE: without the edit key nobody writes a role or moves a rule; without «عرض الموظفين» nobody sees the people', async () => {
+    const { role, rule } = await seed();
+    state.viewer = await viewer(['settings.view', 'users.view']);
+    const writes = db.confirmationJobRole.create.mock.calls.length + db.confirmationJobRole.updateMany.mock.calls.length + db.confirmationRule.updateMany.mock.calls.length;
+    expect((await newRole('z')).status).toBe(403);
+    expect((await rolePatch(role, { action: 'stop' })).status).toBe(403);
+    expect((await patch(rule, { action: 'roles', jobRoleIds: [role] })).status).toBe(403);
+    expect(db.confirmationJobRole.create.mock.calls.length + db.confirmationJobRole.updateMany.mock.calls.length + db.confirmationRule.updateMany.mock.calls.length).toBe(writes);
+    state.viewer = await viewer(['settings.view', 'settings.manage']);
+    expect((await rolesDoor.GET()).status).toBe(403);
+    expect((await patch(rule, { action: 'roles', jobRoleIds: [role] })).status).toBe(403);
   });
 });

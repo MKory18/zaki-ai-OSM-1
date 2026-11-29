@@ -162,16 +162,27 @@
     "links": 0,
     "tabs": 0
   },
-  "src/components/confirmation/OwnRulesCard.tsx": {
-    "buttons": 7,
-    "inputs": 10,
+  "src/components/confirmation/JobRolesSection.tsx": {
+    "buttons": 6,
+    "inputs": 5,
     "columns": 0,
-    "cards": 2,
+    "cards": 0,
     "modals": 1,
     "icons": 0,
     "links": 0,
     "tabs": 0,
-    "checkboxes": 3
+    "checkboxes": 1
+  },
+  "src/components/confirmation/OwnRulesCard.tsx": {
+    "buttons": 10,
+    "inputs": 10,
+    "columns": 0,
+    "cards": 2,
+    "modals": 2,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 4
   },
   "src/components/confirmation/PullPanel.tsx": {
     "buttons": 1,

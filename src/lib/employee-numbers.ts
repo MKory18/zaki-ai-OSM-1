@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import type { ConfirmationRuleNumbers } from './confirmation-rule-settings';
 import { CONFIRMATION_RULE_KINDS, PULL_PACE, ruleFor, type ConfirmationRuleRow, type RulePerson, type RuleSource, type Sourced } from './confirmation-rules';
+import { everyoneInRoles, usesRoles, withRoleBook } from './store-roles';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -51,9 +52,11 @@ export async function readConfirmationRules(client: Client, companyId: string, n
       select: {
         id: true, companyId: true, storeId: true, name: true, kind: true, userIds: true, productId: true, channelKind: true, phase: true,
         hoursFrom: true, hoursTo: true, effectiveFrom: true, effectiveTo: true, isActive: true, payload: true, createdAt: true,
+        jobRoleIds: true, excludeShiftRoleIds: true,
       },
     });
-    rows = read.length ? Object.freeze(read as ConfirmationRuleRow[]) : NONE;
+    // Job roles and shifts: read only when a rule names one (`store-roles.ts`); who is on shift is asked later, at each caller's own moment.
+    rows = read.length ? Object.freeze([...(await withRoleBook(client, companyId, read as ConfirmationRuleRow[]))]) : NONE;
     lastGood.set(companyId, rows);
   } catch {
     rows = lastGood.get(companyId) ?? NONE;
@@ -87,6 +90,8 @@ export interface EmployeeNumbers {
 
 const BASE: RuleSource = Object.freeze({ from: 'BASE' }) as RuleSource;
 
+const leavesOutAShift = (r: ConfirmationRuleRow) => Array.isArray(r.excludeShiftRoleIds) && r.excludeShiftRoleIds.length > 0;
+
 /** The rows that can change an employee number — the only ones this file resolves. */
 const employeeRows = (rows: readonly ConfirmationRuleRow[], companyId: string) => rows.filter((r) => r.kind === 'EMPLOYEE_NUMBERS' && r.companyId === companyId);
 
@@ -112,7 +117,8 @@ export function employeeNumbersOf(
     if (!ctx.timezone) throw new RangeError('no timezone');
     eff = resolve(ctx.timezone, rows);
   } catch {
-    eff = resolve('UTC', rows.filter((r) => r.hoursFrom === null && r.hoursTo === null));
+    // A rule that needs the store's clock — its hours, or a shift it leaves out — does not act without it.
+    eff = resolve('UTC', rows.filter((r) => r.hoursFrom === null && r.hoursTo === null && !leavesOutAShift(r)));
   }
   return { hand: eff.hand, idleMinutes: eff.idleMinutes, pullPerHour: eff.pullPerHour };
 }
@@ -122,6 +128,11 @@ export function namedByRules(rules: readonly ConfirmationRuleRow[], companyId: s
   const named = new Set<string>();
   for (const r of employeeRows(rules, companyId)) {
     if (Array.isArray(r.userIds)) for (const u of r.userIds) if (typeof u === 'string' && u.trim()) named.add(u);
+    // A rule for roles is about whoever holds them — and whoever has a shift it leaves out gets other numbers than the rest.
+    if (usesRoles(r)) {
+      const ids = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+      for (const u of everyoneInRoles(r.roleBook, ids(r.jobRoleIds), ids(r.excludeShiftRoleIds))) named.add(u);
+    }
   }
   return [...named].sort();
 }
@@ -154,7 +165,7 @@ export interface HerAsk {
 export async function employeeNumbers(client: Client, companyId: string, nowMs: number, base: ConfirmationRuleNumbers, her: HerAsk): Promise<EmployeeNumbers> {
   const rules = await (her.rules ?? confirmationRulesOnce(client, companyId, nowMs))();
   const rows = employeeRows(rules, companyId);
-  const needsClock = rows.some((r) => r.hoursFrom !== null);
+  const needsClock = rows.some((r) => r.hoursFrom !== null || leavesOutAShift(r));
   const timezone = her.timezone ?? (needsClock ? await storeTimezone(client, her.storeId) : null);
   return employeeNumbersOf({ person: { id: her.userId, storeId: her.storeId }, now: new Date(nowMs) }, { companyId, base, timezone, rules });
 }

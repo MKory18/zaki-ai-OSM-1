@@ -70,6 +70,9 @@ model Company {
   customConversions     CustomConversion[]
   penaltyRules          PenaltyRule[]
   confirmationRules     ConfirmationRule[]
+  confirmationJobRoles  ConfirmationJobRole[]
+  confirmationJobRoleMembers ConfirmationJobRoleMember[]
+  confirmationShifts    ConfirmationShift[]
   payslips              Payslip[]
   penalties             Penalty[]
   productReviews        ProductReview[]
@@ -4121,6 +4124,11 @@ model ConfirmationRule {
   isActive      Boolean   @default(true) @map("is_active")
   /// What it changes — its shape depends on `kind` (validated in the lib, never stored unvalidated).
   payload       Json
+  /// Job roles it is for (JSON array of `ConfirmationJobRole` ids of the rule's store). When set, the stored names
+  /// (`userIds`, `payload.toUserIds`) are the legacy form and are not read — they stay for a rollback.
+  jobRoleIds    Json?     @map("job_role_ids")
+  /// Leave out whoever is on a shift of one of these roles at the moment asked (JSON array of role ids).
+  excludeShiftRoleIds Json? @map("exclude_shift_role_ids")
   createdById   String    @map("created_by_id")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -4130,6 +4138,63 @@ model ConfirmationRule {
   @@index([companyId, isActive])
   @@index([companyId, storeId])
   @@map("confirmation_rules")
+}
+
+/// A JOB AT ONE STORE'S CONFIRMATION DESK («تأكيد»، «مرتجعات»، «مشرفة») — what a rule is for instead of names.
+/// Not a permission role (`Role`): it grants nothing and opens no screen or store. Stopped, never deleted.
+model ConfirmationJobRole {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  storeId     String   @map("store_id")
+  name        String
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  members ConfirmationJobRoleMember[]
+  shifts  ConfirmationShift[]
+
+  @@unique([storeId, name])
+  @@index([companyId, storeId])
+  @@map("confirmation_job_roles")
+}
+
+/// Who holds a job role now.
+model ConfirmationJobRoleMember {
+  id        String   @id @default(uuid())
+  companyId String   @map("company_id")
+  jobRoleId String   @map("job_role_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobRole ConfirmationJobRole @relation(fields: [jobRoleId], references: [id], onDelete: Cascade)
+
+  @@unique([jobRoleId, userId])
+  @@index([companyId])
+  @@map("confirmation_job_role_members")
+}
+
+/// One line of the weekly schedule: on this weekday, between these hours of the store's day, this person works the
+/// shift of this job role. `weekday` 0 = Sunday. `hoursFrom` after `hoursTo` runs through midnight.
+model ConfirmationShift {
+  id        String   @id @default(uuid())
+  companyId String   @map("company_id")
+  jobRoleId String   @map("job_role_id")
+  userId    String   @map("user_id")
+  weekday   Int
+  hoursFrom String   @map("hours_from")
+  hoursTo   String   @map("hours_to")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobRole ConfirmationJobRole @relation(fields: [jobRoleId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([jobRoleId])
+  @@map("confirmation_shifts")
 }
 
 /**

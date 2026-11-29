@@ -6,7 +6,9 @@ import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
 import { overlapRefusal } from '@/lib/confirmation-rules';
-import { activeRowsFresh, candidateFromBody, previewAtTheDoor } from '@/lib/confirmation-own-rules';
+import { activeRowsWithRoles, candidateFromBody, previewAtTheDoor } from '@/lib/confirmation-own-rules';
+import { ROLE_NOT_OF_STORE_AR, rolesBelongToStore } from '@/lib/confirmation-job-roles';
+import { withRoleBook } from '@/lib/store-roles';
 
 /**
  * POST /api/confirmation/rules/preview — «مين بتمسك ومين لا، وليش» BEFORE a rule is saved (request Q4c, 21/11).
@@ -39,9 +41,13 @@ export async function POST(req: Request) {
     if (!candidate.ok) {
       return NextResponse.json({ error: candidate.errorAr, errorAr: candidate.errorAr, code: candidate.code, field: candidate.field }, { status: 400 });
     }
-    const others = await activeRowsFresh(db, companyId);
-    const overlap = overlapRefusal(candidate.rule, others);
-    const preview = await previewAtTheDoor(db, { companyId, storeId, country, rule: candidate.rule, nowMs: now, others });
+    const [rule] = await withRoleBook(db, companyId, [candidate.rule]);
+    if (!(await rolesBelongToStore(companyId, rule.storeId ?? '', [...(rule.jobRoleIds ?? []), ...(rule.excludeShiftRoleIds ?? [])]))) {
+      return NextResponse.json({ error: ROLE_NOT_OF_STORE_AR, errorAr: ROLE_NOT_OF_STORE_AR, code: 'RULE_PEOPLE', field: 'jobRoleIds' }, { status: 400 });
+    }
+    const others = await activeRowsWithRoles(db, companyId);
+    const overlap = overlapRefusal(rule, others);
+    const preview = await previewAtTheDoor(db, { companyId, storeId, country, rule, nowMs: now, others });
     return NextResponse.json({
       preview,
       overlap: overlap ? { errorAr: overlap.errorAr, otherRuleId: overlap.otherRuleId } : null,
