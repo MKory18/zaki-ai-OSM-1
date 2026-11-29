@@ -8,7 +8,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { updateCompanySettings } from '@/lib/company-settings';
 import { detectImageType, saveProductImage, validateImageFile } from '@/lib/storage';
 import {
-  WAYBILL_LOGO_MAX_BYTES, WAYBILL_PRINT_SETTINGS_KEY, readDocument, storeEntry, type WaybillPrintDocument,
+  WAYBILL_LOGO_MAX_BYTES, WAYBILL_PRINT_SETTINGS_KEY, keptOf, readDocument, storeEntry, type WaybillPrintDocument,
 } from '@/lib/waybill-print-settings';
 
 /**
@@ -79,8 +79,8 @@ export async function POST(req: Request, { params }: Ctx) {
       previous = entry?.ownLogo;
       return {
         v: 1,
-        // The rest of the choice stays as it was — a new logo never changes the design.
-        stores: { ...doc.stores, [store.id]: { hide: entry?.hide ?? [], logo: 'own', ownLogo: stored.url, ...(entry?.design ? { design: entry.design } : {}) } },
+        // The rest of the choice stays as it was — a new logo never changes the design or drops a saved layout.
+        stores: { ...doc.stores, [store.id]: { ...keptOf(doc, store.id), hide: entry?.hide ?? [], logo: 'own', ownLogo: stored.url, ...(entry?.design ? { design: entry.design } : {}) } },
       };
     });
     await logAudit({
@@ -112,9 +112,14 @@ export async function DELETE(_req: Request, { params }: Ctx) {
       const entry = storeEntry(doc, store.id);
       previous = entry?.ownLogo;
       if (!entry) return current === undefined ? undefined : doc;
+      // The logo is what is removed here; a saved layout stays.
+      const { custom } = keptOf(doc, store.id);
       return {
         v: 1,
-        stores: { ...doc.stores, [store.id]: { hide: entry.hide, logo: entry.logo === 'own' ? 'store' : entry.logo, ...(entry.design ? { design: entry.design } : {}) } },
+        stores: {
+          ...doc.stores,
+          [store.id]: { ...(custom !== undefined ? { custom } : {}), hide: entry.hide, logo: entry.logo === 'own' ? 'store' : entry.logo, ...(entry.design ? { design: entry.design } : {}) },
+        },
       };
     });
     await logAudit({

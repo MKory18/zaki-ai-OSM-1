@@ -6,14 +6,15 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { updateCompanySettings } from '@/lib/company-settings';
 import {
-  DESIGN_CHOICES, DESIGN_ELEMENTS, LOCKED_REASON, WAYBILL_ELEMENTS, WAYBILL_PRINT_DEFAULT, WAYBILL_PRINT_SETTINGS_KEY, isOwnWaybillLogo, readDocument,
-  readWaybillPrint, storeEntry, validateWaybillPrint, type WaybillPrintDocument,
+  CUSTOM_CHOICE, DESIGN_CHOICES, DESIGN_ELEMENTS, LOCKED_REASON, WAYBILL_ELEMENTS, WAYBILL_PRINT_DEFAULT, WAYBILL_PRINT_SETTINGS_KEY, isOwnWaybillLogo,
+  keptOf, readDocument, readWaybillPrint, storeEntry, validateWaybillPrint, type WaybillPrintDocument,
 } from '@/lib/waybill-print-settings';
 
 /**
  * «البوليصة المطبوعة» of ONE store (25/11, F15) — see `src/lib/waybill-print-settings.ts`.
  *
  *   GET  → { settings: { hide, logo, design? }, ownLogo, storeLogo, elements, designElements, designs, lockedReason }   key `geo.view`
+ *          («تصميمي» joins `designs` once the store has saved a layout — its own door is `./layout`)
  *   PUT  { hide, logo, design? } → the saved choice                                   key `geo.manage`
  *
  * The same keys as the store's identity beside it (the logo door asks `geo.manage`). The store must be this
@@ -50,7 +51,7 @@ export async function GET(_req: Request, { params }: Ctx) {
       storeLogo: store.logo ?? null,
       elements: WAYBILL_ELEMENTS,
       designElements: DESIGN_ELEMENTS,
-      designs: DESIGN_CHOICES,
+      designs: entry?.custom ? [...DESIGN_CHOICES, CUSTOM_CHOICE] : DESIGN_CHOICES,
       lockedReason: LOCKED_REASON,
     });
   } catch (error) {
@@ -69,16 +70,16 @@ export async function PUT(req: Request, { params }: Ctx) {
     const body = await req.json().catch(() => null);
     const before = storeEntry(await readWaybillPrint(db, companyId), store.id);
     const ownLogo = isOwnWaybillLogo(before?.ownLogo, companyId, store.id) ? before!.ownLogo! : undefined;
-    const check = validateWaybillPrint(body, { ownLogo: Boolean(ownLogo) });
+    const check = validateWaybillPrint(body, { ownLogo: Boolean(ownLogo), custom: Boolean(before?.custom) });
     if (!check.ok) return refuse(400, check.code, check.errorAr);
 
     await updateCompanySettings<WaybillPrintDocument>(companyId, WAYBILL_PRINT_SETTINGS_KEY, (current) => {
       const doc = readDocument(current) ?? { v: 1, stores: {} };
-      // Re-read inside the lock: the own logo is the upload door's, and a save never drops one it wrote meanwhile.
-      const kept = storeEntry(doc, store.id)?.ownLogo;
+      // Re-read inside the lock: the own logo and the layouts have doors of their own, and a save never drops one
+      // they wrote meanwhile.
       return {
         v: 1,
-        stores: { ...doc.stores, [store.id]: { ...check.value, ...(kept ? { ownLogo: kept } : {}) } },
+        stores: { ...doc.stores, [store.id]: { ...check.value, ...keptOf(doc, store.id) } },
       };
     });
     await logAudit({
