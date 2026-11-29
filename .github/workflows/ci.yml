@@ -38,8 +38,14 @@ jobs:
       # is a green CI over different code.
       - run: npm ci
 
+      # The type check outgrew Node's default heap (about 4.1 GB) on 29/11:
+      # `main` was already at the limit (BACKLOG_P2 RV2733). The ceiling is
+      # raised here, for Build below and in the Dockerfile's builder stage.
+      # Nothing is checked less.
       - name: Typecheck
         run: npm run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Lint
         run: npm run lint
@@ -72,6 +78,7 @@ jobs:
         env:
           NODE_ENV: production
           JWT_SECRET: build-time-placeholder-secret-value
+          NODE_OPTIONS: --max-old-space-size=6144
 
       # ── The payload budget, measured on the build that just happened ──
       #
