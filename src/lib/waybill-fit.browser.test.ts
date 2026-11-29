@@ -326,6 +326,16 @@ describe.runIf(Boolean(BROWSER) || Boolean(process.env.CI))('«تصميمي» in
     expect(await said()).not.toContain('وراجع');
   }, SLOW);
 
+  it('letters that stand high in their box are set in its middle, not refused and not left over the box above', async () => {
+    const size = { width: 100, height: 150 };
+    // As a font whose letters sit high would draw it: the name pushed up inside its box.
+    const html = sheet([order('أم محمد')], size, layout('a', size)).replace('</style>', '.wbx-name .wb-name { transform: translateY(-4px); }</style>');
+    await open(html);
+    expect((await designs()).map((d) => d[1])).toEqual(['custom']);
+    expect(await run<string>(`document.querySelector('.page .wbx-name .wb-name').style.top`)).toMatch(/px$/);
+    expect((await spills()).found).toEqual([]);
+  }, SLOW);
+
   it('a browser that runs nothing prints «أ» for every order, and says «تصميمي» was not measured', async () => {
     const size = { width: 100, height: 150 };
     const labels = [...ordinary(), order(NAMES[0])];
