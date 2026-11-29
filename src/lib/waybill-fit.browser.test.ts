@@ -274,7 +274,8 @@ describe.runIf(Boolean(BROWSER) || Boolean(process.env.CI))('«تصميمي» in
     expect(found).toEqual([]);
     const on = new Map(await designs());
     expect([...on.keys()]).toEqual([...usual, ...hard].map((l) => l.orderId));
-    for (const l of usual) expect(on.get(l.orderId), l.name).toBe('custom');
+    const refused = await run<string[]>(`[...document.querySelectorAll('template[data-wbx-refused]')].map((t) => t.dataset.wbxTry + ' ' + t.dataset.wbxRefused)`);
+    for (const l of usual) expect(on.get(l.orderId), `${l.name} — refused: ${refused.join(' · ')}`).toBe('custom');
     const note = await said();
     for (const l of [...usual, ...hard]) expect(note.includes(l.ref), `${l.name} ${on.get(l.orderId)}`).toBe(on.get(l.orderId) === 'ready');
     // A pile of marks on one letter is never trusted to a box.

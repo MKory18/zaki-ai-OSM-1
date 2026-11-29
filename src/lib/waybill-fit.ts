@@ -33,29 +33,55 @@ function wbxFit(doc) {
      «تصميمي» nothing does. */
   var DOTTED = '.wb:not(.wb-custom) .wb-brand';
   var pen = doc.createElement('canvas').getContext('2d');
+  var refused = '';
 
-  /* The ink of a run of text: across, the room the browser gave it; down, the glyphs its font really draws. */
+  /*
+   * Where the first or the last line of a run of text stands: an empty mark set beside it rests on that line. A font's
+   * own measures cannot say it — they differ between the machine's fonts, and between a font and its stand-in.
+   */
+  function baseline(node, after) {
+    var parent = node.parentNode;
+    if (/flex|grid/.test(win.getComputedStyle(parent).display)) return null;
+    var mark = doc.createElement('i');
+    mark.setAttribute('style', 'display:inline-block;width:0;height:0;margin:0;padding:0;border:0;vertical-align:baseline');
+    parent.insertBefore(mark, after ? node.nextSibling : node);
+    var y = mark.getBoundingClientRect().bottom;
+    parent.removeChild(mark);
+    return y;
+  }
+
+  /* The ink of a run of text: across, the room the browser gave it; down, how far its letters and marks really reach. */
   function inkHolds(node, box) {
     var range = doc.createRange();
     range.selectNodeContents(node);
     var rects = Array.prototype.filter.call(range.getClientRects(), function (r) { return r.width > 0; });
     if (!rects.length) return true;
-    if (!pen) return false;
+    var across = rects.every(function (r) { return r.left >= box.left - TOL && r.right <= box.right + TOL; });
+    if (!across || !pen) return false;
+    var first = baseline(node, false);
+    var last = baseline(node, true);
+    /* No line to stand a mark on: the whole rectangle the browser gave the letters has to be inside. */
+    if (first === null) return rects.every(function (r) { return r.top >= box.top - TOL && r.bottom <= box.bottom + TOL; });
     var style = win.getComputedStyle(node.parentElement);
     pen.font = style.fontStyle + ' ' + style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
     var m = pen.measureText(node.textContent);
-    var first = Infinity;
-    var last = -Infinity;
-    for (var i = 0; i < rects.length; i++) {
-      if (rects[i].left < box.left - TOL || rects[i].right > box.right + TOL) return false;
-      first = Math.min(first, rects[i].top);
-      last = Math.max(last, rects[i].top);
-    }
-    var base = m.fontBoundingBoxAscent;
-    return first + base - m.actualBoundingBoxAscent >= box.top - TOL && last + base + m.actualBoundingBoxDescent <= box.bottom + TOL;
+    return first - m.actualBoundingBoxAscent >= box.top - TOL && last + m.actualBoundingBoxDescent <= box.bottom + TOL;
   }
 
-  /* Every element and every letter under \`frame\` stays inside \`box\`. */
+  function ruled(style, side) {
+    return style['border' + side + 'Style'] !== 'none' && parseFloat(style['border' + side + 'Width']) > 0;
+  }
+
+  /* The framed part inside \`frame\` that holds \`el\`, if one does. */
+  function frameOf(frame, el) {
+    var found = el.closest(FRAMED);
+    return found && found !== frame && frame.contains(found) ? found.getBoundingClientRect() : null;
+  }
+
+  /*
+   * Everything drawn under \`frame\` — every rule, outline and picture, and the ink of every letter — stays inside \`box\`,
+   * and inside its own framed part. An element's own rectangle without a rule is not ink: only its sides are held to.
+   */
   function holds(frame, box) {
     var all = frame.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
@@ -66,21 +92,30 @@ function wbxFit(doc) {
       var style = win.getComputedStyle(el);
       /* An outline is drawn outside its element's rectangle (the offer ticket's dashed one). */
       var ring = style.outlineStyle === 'none' ? 0 : (parseFloat(style.outlineWidth) || 0) + (parseFloat(style.outlineOffset) || 0);
-      if (r.left - ring < box.left - TOL || r.right + ring > box.right + TOL) return false;
-      /* An inline element's rectangle is its font's, not its line's: its letters are looked at below. */
-      if (style.display !== 'inline' && (r.top - ring < box.top - TOL || r.bottom + ring > box.bottom + TOL)) return false;
+      var picture = /^(svg|img)$/i.test(el.tagName);
+      var limits = [box, frameOf(frame, el.parentElement)];
+      for (var k = 0; k < limits.length; k++) {
+        var limit = limits[k];
+        if (!limit) continue;
+        if (r.left - ring < limit.left - TOL || r.right + ring > limit.right + TOL) return false;
+        if ((picture || ring || ruled(style, 'Top')) && r.top - ring < limit.top - TOL) return false;
+        if ((picture || ring || ruled(style, 'Bottom')) && r.bottom + ring > limit.bottom + TOL) return false;
+      }
       if (el.clientWidth && !el.matches(DOTTED)) {
         if (el.scrollWidth - el.clientWidth > 1) return false;
-        if (el.scrollHeight - el.clientHeight > 1 && (style.overflowY !== 'visible' || el.matches(FRAMED))) return false;
+        if (style.overflowY !== 'visible' && el.scrollHeight - el.clientHeight > 1) return false;
       }
     }
     var walker = doc.createTreeWalker(frame, 4);
+    var nodes = [];
     var node;
-    while ((node = walker.nextNode())) {
-      if (!node.textContent.trim() || node.parentElement.closest('svg') || node.parentElement.closest(DOTTED)) continue;
-      if (!inkHolds(node, box)) return false;
-    }
-    return true;
+    /* Gathered first: the marks set beside them come and go while they are looked at. */
+    while ((node = walker.nextNode())) nodes.push(node);
+    return nodes.every(function (n) {
+      if (!n.textContent.trim() || n.parentElement.closest('svg') || n.parentElement.closest(DOTTED)) return true;
+      var own = frameOf(frame, n.parentElement);
+      return inkHolds(n, box) && (!own || inkHolds(n, own));
+    });
   }
 
   /* One box of «تصميمي»: its words are looked at in a box a little narrower than it is, so the printer has room. */
@@ -101,9 +136,12 @@ function wbxFit(doc) {
     var outer = section.getBoundingClientRect();
     if (!outer.width || !outer.height || STACKED.test(section.textContent)) return false;
     if (section.classList.contains('wb-custom')) {
-      return Array.prototype.every.call(section.querySelectorAll(':scope > .wbx'), boxHolds);
+      return Array.prototype.every.call(section.querySelectorAll(':scope > .wbx'), function (box) {
+        var ok = boxHolds(box);
+        if (!ok) refused = box.className;
+        return ok;
+      });
     }
-    if (section.scrollWidth - section.clientWidth > 1 || section.scrollHeight - section.clientHeight > 1) return false;
     return holds(section, outer);
   }
 
@@ -125,7 +163,10 @@ function wbxFit(doc) {
     probe.appendChild(doc.importNode(t.content, true));
     var sheets = Array.prototype.slice.call(probe.children);
     var ok = false;
-    try { ok = Boolean(slot) && sheets.length > 0 && sheets.every(sectionHolds); } catch (e) { ok = false; }
+    refused = '';
+    try { ok = Boolean(slot) && sheets.length > 0 && sheets.every(sectionHolds); } catch (e) { ok = false; refused = String(e); }
+    /* Which part refused it, for whoever opens the page to find out why. */
+    if (!ok) t.setAttribute('data-wbx-refused', refused || 'sheet');
     if (!ok) return;
     sheets.forEach(function (s) { probe.removeChild(s); });
     slot.sections = sheets;
