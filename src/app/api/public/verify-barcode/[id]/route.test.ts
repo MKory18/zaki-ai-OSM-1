@@ -31,9 +31,12 @@ const scan = (code: unknown, storeId = STORE_ID) =>
     { params: Promise.resolve({ id: storeId }) }
   );
 
+let address = 0;
+
 beforeEach(() => {
   vi.clearAllMocks();
-  ip.value = `198.51.100.${Math.floor(Math.random() * 250) + 1}`; // a fresh address each test, so buckets don't bleed across tests
+  // A fresh address each test, so buckets don't bleed across tests — counted, never drawn: two random draws could be the same address, and the second test then met the first one's count.
+  ip.value = `198.51.100.${++address}`;
   db.store.findFirst.mockImplementation(async () => ({ companyId: 'company-1' }));
   db.authenticityCode.update.mockResolvedValue({});
 });
