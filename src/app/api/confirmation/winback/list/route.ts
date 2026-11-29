@@ -42,6 +42,7 @@ export async function GET(req: Request) {
           currency: true,
           confirmationStatus: true,
           winbackListAt: true,
+          version: true,
           customer: { select: { rawPhone: true } },
           _count: { select: { contactAttempts: true } },
           replaces: { select: { orderNumber: true, quantity: true, freeQuantity: true, items: { select: { quantity: true, freeQuantity: true } } } },
@@ -65,6 +66,8 @@ export async function GET(req: Request) {
           total: o.totalAmount,
           currency: o.currency,
           status: o.confirmationStatus,
+          // the confirmation door's optimistic lock — «تأكيد» and «إلغاء نهائي» send it back as `expectedVersion`
+          version: o.version,
           phone: o.customer?.rawPhone ?? null,
           attempts: o._count.contactAttempts,
           touched: o._count.contactAttempts > 0 || o.confirmationStatus !== 'NEW',

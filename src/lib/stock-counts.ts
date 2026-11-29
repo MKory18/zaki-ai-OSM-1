@@ -6,8 +6,7 @@ import { drawDownStock, onHandTotal, receiveStock } from './receiving';
 import { resolveUnitCost } from './unit-cost';
 import { roundMinor } from './money';
 import { lockWarehouseForStop, storeIsPlaced, type WarehouseRef } from './warehouse-intake';
-import { expectedInWarehouse } from './warehouse-count';
-import { withCourierWhere } from './warehouse-placement';
+import { expectedInWarehouse, offShelfHoldingWhere } from './warehouse-count';
 import { OPEN_COUNT_STATUSES } from './stock-count-freeze';
 import {
   VARIANT_LINE_AR,
@@ -29,7 +28,8 @@ type Tx = Prisma.TransactionClient | typeof prismaDb;
  *
  * The count is of what is PHYSICALLY in the warehouse: the parcels that left with the courier (a waybill exists, not
  * delivered and not received back) are not on the keeper's shelf; the confirmed orders still on the shelf without a
- * waybill are. The expected figure is the quick count's own (`warehouse-count.expectedInWarehouse` — one formula, not a
+ * waybill are — «جاهز للاستلام» in a shipment still being gathered too (the owner, 29/11: an order leaves the shelf the
+ * moment its waybill is printed). The expected figure is the quick count's own (`warehouse-count.expectedInWarehouse` — one formula, not a
  * second one): Σ remaining of the product's rows in the warehouse − the units of the store's orders that left THAT
  * warehouse with the courier.
  *
@@ -448,7 +448,7 @@ export interface PressInput {
  * are in some warehouse's rows and the expected figure subtracts them from none (shown to the approver; never applied).
  */
 async function unsourcedWithCourier(tx: Tx, p: { companyId: string; storeId: string; productId: string }): Promise<number> {
-  const left = withCourierWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
+  const left = offShelfHoldingWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
   const where = { ...left, order: { ...left.order, sourceWarehouseId: null } };
   const [lines, addOns] = await Promise.all([
     tx.orderItem.aggregate({ where, _sum: { reservedQty: true } }),
@@ -460,7 +460,7 @@ async function unsourcedWithCourier(tx: Tx, p: { companyId: string; storeId: str
 /**
  * A COMBINATION'S EXPECTED PIECES in the warehouse — the product's formula, per combination: its pieces in that
  * warehouse's place (never a road) − the pieces of order lines that left THAT warehouse with the courier (the same
- * «still held and has left» rule, `withCourierWhere`, with the order's `sourceWarehouseId`).
+ * «still held and off the shelf» rule, `offShelfHoldingWhere`, with the order's `sourceWarehouseId`).
  */
 async function expectedPieces(
   tx: Tx,
@@ -473,7 +473,7 @@ async function expectedPieces(
     select: { variantId: true, onHand: true },
   });
   for (const r of shelf) out.set(r.variantId, (out.get(r.variantId) ?? 0) + r.onHand);
-  const left = withCourierWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
+  const left = offShelfHoldingWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
   const items = await tx.orderItem.findMany({
     where: { ...left, order: { ...left.order, sourceWarehouseId: p.warehouseId } },
     select: { id: true },

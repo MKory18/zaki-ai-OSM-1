@@ -1,8 +1,19 @@
 import type { Prisma } from '@prisma/client';
 import type { db as prismaDb } from './db';
-import { withCourierWhere } from './warehouse-placement';
+import { holdingWhere } from './reservation';
+import { offTheShelfWhere } from './order-state';
 
 type Tx = Prisma.TransactionClient | typeof prismaDb;
+
+/**
+ * The units a COUNT takes off the shelf: «still held» (the reservation's rule) AND «off the shelf» (the counts' own line
+ * of the order states, `order-state.offTheShelfWhere`: shipped, or the waybill printed). One `where` for the quick count
+ * and for every figure of the count sheet — a product's, a combination's, and the parcels that name no warehouse.
+ */
+export function offShelfHoldingWhere(p: { companyId: string; storeId: string; productIds: string[] }) {
+  const held = holdingWhere({ companyId: p.companyId, productId: { in: [...new Set(p.productIds)] }, storeId: p.storeId });
+  return { ...held, order: { ...held.order, ...offTheShelfWhere() } };
+}
 
 /**
  * THE QUICK COUNT OF ONE WAREHOUSE (the warehouse plan, W2b — the owner's decision 4, his «نفّذ» of 20/11).
@@ -13,11 +24,12 @@ type Tx = Prisma.TransactionClient | typeof prismaDb;
  *   expected = Σ remaining of the product's rows IN that warehouse (rows on the road have no warehouse, so none is here)
  *            − units of this store's orders that LEFT that warehouse with the courier and still hold their reservation
  *
- *   · «left with the courier» is the placement's own rule (`warehouse-placement.withCourierWhere`: the reservation's
- *     «still held» AND the order states' «has left» — a waybill printed, waiting for pickup, shipped, or past it);
+ *   · «left with the courier» is `offShelfHoldingWhere` below: the reservation's «still held» AND, since the owner's
+ *     29/11 ruling («الطلب بيطلع من الرف لحظة طباعة البوليصة»), a waybill printed, shipped, or past it. «جاهز للاستلام»
+ *     alone is NOT it: an order gets that status when it joins a shipment, before any paper exists;
  *   · «that warehouse» is the order's `sourceWarehouseId`, stamped when it joined a shipment (W4a);
- *   · a confirmed order whose parcel has NOT left (no waybill) is still on the shelf, so it IS counted — its units are in
- *     the rows and nothing takes them off.
+ *   · a confirmed order whose waybill is not printed is still on the shelf, so it IS counted — its units are in the rows
+ *     and nothing takes them off.
  *
  * Pure reads. Nothing here writes; the door decides what a difference does.
  */
@@ -39,7 +51,7 @@ export async function expectedInWarehouse(
     where: { companyId: p.companyId, storeId: p.storeId, productId: p.productId, warehouseId: p.warehouseId, inTransitTransferId: null },
     _sum: { quantityRemaining: true },
   });
-  const left = withCourierWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
+  const left = offShelfHoldingWhere({ companyId: p.companyId, storeId: p.storeId, productIds: [p.productId] });
   const where = { ...left, order: { ...left.order, sourceWarehouseId: p.warehouseId } };
   const [lines, addOns] = await Promise.all([
     tx.orderItem.aggregate({ where, _sum: { reservedQty: true } }),

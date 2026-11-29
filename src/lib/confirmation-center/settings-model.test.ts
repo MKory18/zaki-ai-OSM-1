@@ -87,11 +87,11 @@ describe('the shape of a store’s settings', () => {
 });
 
 /**
- * STAGE 1 IS INERT. Nothing but the rules door reads a store's settings, so deploying it changes no pull, job or screen. The stage that wires the pull
- * (stage 2) is the one that edits this list.
+ * WHO ACTS ON THE SETTINGS. Stage 1 was inert: only the centre's own files and its settings door named them. Stage 2 wired the pull, so exactly one thing outside
+ * acts on them — the pull's door — and only through `center-pull`, which answers null for a store that saved neither a pull order nor a forced hour.
  */
-describe('nothing acts on these settings yet', () => {
-  it('only the centre’s own files and its door name them', () => {
+describe('who acts on these settings', () => {
+  it('only the pull’s door, beside the centre’s own files and its settings door', () => {
     const root = join(process.cwd(), 'src');
     const files: string[] = [];
     const walk = (dir: string) => {
@@ -106,8 +106,8 @@ describe('nothing acts on these settings yet', () => {
     const outside = files
       .map((f) => ({ path: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }))
       .filter((f) => !own.some((o) => f.path.startsWith(o)))
-      .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context)['"]/.test(f.text))
+      .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context|pull-decision|center-pull)['"]/.test(f.text))
       .map((f) => f.path);
-    expect(outside).toEqual([]);
+    expect(outside).toEqual(['app/api/confirmation/pull/route.ts']);
   }, 60_000);
 });

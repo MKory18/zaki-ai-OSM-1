@@ -37,6 +37,8 @@ interface Row {
   oldPieces: number | null;
   options: { one: number; three: number } | null;
   leavesAt: string | null;
+  /** The order's version as loaded: the confirmation door refuses a decision without it (`expectedVersion`). */
+  version?: number;
   /** The customer's number, for «اتصال» (absent from an older answer). */
   phone?: string | null;
   /** Contact attempts on the order: without one, the reasons that need a word with him are shut in «إلغاء نهائي». */
@@ -84,7 +86,7 @@ export function WinbackListScreen() {
     }
   };
 
-  const confirm = (r: Row) => void press(r, `/api/orders/${r.id}/confirmation`, { action: 'confirm' }, `انأكّد ${r.orderNumber}`);
+  const confirm = (r: Row) => void press(r, `/api/orders/${r.id}/confirmation`, { action: 'confirm', expectedVersion: r.version }, `انأكّد ${r.orderNumber}`);
   const whatsapp = (r: Row) =>
     void press(r, '/api/confirmation/whatsapp-template', { orderId: r.id, purpose: 'winback' }, 'انبعتت من رقم الشركة — ردّ الزبون بيوصل لصندوق الواتس');
 
@@ -95,7 +97,7 @@ export function WinbackListScreen() {
     const ended = await press(
       r,
       `/api/orders/${r.id}/confirmation`,
-      { action: 'reject', rejectionReason: value.rejectionReason, note: value.note, rejectionNote: value.note },
+      { action: 'reject', expectedVersion: r.version, rejectionReason: value.rejectionReason, note: value.note, rejectionNote: value.note },
       `انلغى ${r.orderNumber} نهائياً`
     );
     if (ended) setEnding(null);

@@ -318,7 +318,8 @@ describe('the two time-of-day modes are the plain base order', () => {
 });
 
 describe('the pull records the lane it dealt, only under the key', () => {
-  it('on: the history line says {role, lane}; the backlog\'s turn deals the retry and records BACKLOG; a new order records NEW', async () => {
+  // CHANGED 29/11 (the centre's stage 2, «why» on every assignment): the pull's line also names the step that dealt it (`why`, see `every-pull-says-why.test.ts`).
+  it('on: the history line says {role, lane, why}; the backlog\'s turn deals the retry and records BACKLOG; a new order records NEW', async () => {
     d.on = true;
     d.lanes = ['NEW', 'NEW']; // two new pulls so far: 1/3 ≤ 37% → the backlog's turn
     const newOrder = order({ createdAt: hoursAgo(3) });
@@ -326,21 +327,21 @@ describe('the pull records the lane it dealt, only under the key', () => {
 
     const first = await pullNextOrder(scope, agent('sara'), CAL, NOW);
     expect(first.orderId).toBe(due.id);
-    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT', lane: 'BACKLOG' });
+    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT', lane: 'BACKLOG', why: 'PRIORITY' });
 
     d.lanes = ['BACKLOG', 'NEW', 'NEW'];
     const second = await pullNextOrder(scope, agent('huda'), CAL, NOW);
     expect(second.orderId).toBe(newOrder.id);
-    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT', lane: 'NEW' });
+    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT', lane: 'NEW', why: 'PRIORITY' });
   });
 
-  it('off: the line is {role} exactly as before — no lane, and the order is the old one', async () => {
+  it('off: no lane — only {role, why}, and the order is the old one', async () => {
     d.on = false;
     const newOrder = order({ createdAt: hoursAgo(3) });
     retry(-600, { createdAt: hoursAgo(40) });
     const out = await pullNextOrder(scope, agent('sara'), CAL, NOW);
     expect(out.orderId).toBe(newOrder.id);
-    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT' });
+    expect(JSON.parse(world.history.at(-1)!.metadata)).toEqual({ role: 'CONFIRMATION_AGENT', why: 'NEW' });
   });
 
   it('the pull keeps going when the share cannot be read: no plan, the old order', async () => {

@@ -1967,6 +1967,18 @@ async function pickByPriority(
   return (await oldestNewBoosted()) ?? oldestNew();
 }
 
+/** Which step of the pick dealt an order — written on the pull's history line as `why` (the centre's stage 2: «why» on every assignment). */
+export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPONED_DUE' | 'RETRY_DUE' | 'OLDEST';
+
+/**
+ * A STORE'S OWN ORDER (the centre, stage 2): handed to the pull by its door when the store saved a pull order or forced hours (`confirmation-center/center-pull.ts`,
+ * server only — this file reaches client components). It REPLACES the order below, never runs beside it; what is held for her stays first.
+ */
+export type CenterPick = (
+  tx: Tx,
+  ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost }
+) => Promise<{ id: string; step: PullStep; forced: boolean } | null>;
+
 /**
  * The next order to work on, in this order (the owner, 7/11: «الأولوية دائما للطلبات الجديدة لما يسحبو الطلبات»):
  *
@@ -2001,15 +2013,30 @@ export async function pickNextCandidate(
      * for her. Absent or null = main's statements, byte for byte.
      */
     routing?: Prisma.OrderWhereInput | null;
+    /** Filled with the step that dealt the order. It is only written to: no query asks it anything. */
+    told?: { step?: PullStep; forced?: boolean };
+    /** The store's own order (`CenterPick`). Absent or null = the order below, statement for statement. */
+    center?: CenterPick | null;
   } = {}
 ) {
+  const says = (step: PullStep, id: string) => {
+    if (opts.told) opts.told.step = step;
+    return id;
+  };
   const returns = opts.returns ?? undefined;
   const only = opts.routing ?? undefined;
   const routed = <W extends object>(w: W) => (only ? { AND: [w, only] } : w);
   // THE ORDER HELD FOR HER COMES FIRST: the customer is a returning one and she is the person he spoke to.
   if (forUserId && !opts.heldForHerAsked) {
     const mine = await pickHeldForHer(tx, scope, forUserId, now);
-    if (mine) return mine;
+    if (mine) return says('HELD_FOR_HER', mine);
+  }
+
+  if (opts.center) {
+    const dealt = await opts.center(tx, { scope, now, forUserId, returns, only, boost: opts.priority?.boost });
+    if (!dealt) return null;
+    if (dealt.forced && opts.told) opts.told.forced = true;
+    return says(dealt.step, dealt.id);
   }
 
   // QUEUE PRIORITY v2 (step D1) — only with the owner's key on (`opts.priority` is null otherwise, and then none of this runs). It answers an order or nothing; nothing falls
@@ -2017,7 +2044,7 @@ export async function pickNextCandidate(
   const memo: ScanMemo = {};
   if (opts.priority) {
     const dealt = await pickByPriority(tx, scope, now, forUserId, returns, opts.priority, memo, only);
-    if (dealt) return dealt;
+    if (dealt) return says('PRIORITY', dealt);
   }
 
   // A NEW ORDER BEFORE ANY OTHER: nobody has rung the customer yet. A due postponed order waits behind it.
@@ -2026,14 +2053,14 @@ export async function pickNextCandidate(
     orderBy: { createdAt: 'asc' },
     select: { id: true },
   });
-  if (neverRung) return neverRung.id;
+  if (neverRung) return says('NEW', neverRung.id);
 
   // THE CUSTOMER'S PROMISE, ANY STATUS (the planner 15/11, ruling 13) — with the cadence on, a pullable order whose customer-asked date has arrived with nothing logged since goes before every retry,
   // whatever its status (POSTPONED, FOLLOW_UP_REQUIRED, a returned retry the customer asked about…): the pull-side face of the tag on the desk (`promiseArrived`). One read, only under the plan —
   // the legacy mode and OFF never reach it, so their four queries are the old ones. The POSTPONED orders it leaves (a line was logged after their date: they are retries now) are still step 3's, below.
   if (returns?.cadence) {
     const promised = memo.promise !== undefined ? memo.promise : await pickPromiseArrived(tx, scope, now, forUserId, returns, only);
-    if (promised) return promised;
+    if (promised) return says('PROMISE', promised);
   }
 
   // The same two predicates the counter uses — kept as separate queries only
@@ -2044,13 +2071,13 @@ export async function pickNextCandidate(
     orderBy: [{ postponedUntil: 'asc' }, { nextFollowUpAt: 'asc' }],
     select: { id: true },
   });
-  if (duePostponed) return duePostponed.id;
+  if (duePostponed) return says('POSTPONED_DUE', duePostponed.id);
 
   // THE RETRIES BY THEIR DUE (the planner's ruling 2) — with the cadence on, a ready retry is ranked by the instant its last counted press made it due, not by its age. A new order and a
   // promise still come before it; an order with no due on a line (legacy returns, an idle release) falls through to the oldest-first query below, exactly as before.
   if (returns?.cadence) {
     const retry = memo.retry !== undefined ? memo.retry?.id ?? null : await pickMostOverdueRetry(tx, scope, now, forUserId, returns, only);
-    if (retry) return retry;
+    if (retry) return says('RETRY_DUE', retry);
   }
 
   const oldest = await tx.order.findFirst({
@@ -2058,7 +2085,7 @@ export async function pickNextCandidate(
     orderBy: { createdAt: 'asc' },
     select: { id: true },
   });
-  return oldest?.id ?? null;
+  return oldest ? says('OLDEST', oldest.id) : null;
 }
 
 /**
@@ -2106,7 +2133,7 @@ export async function pullNextOrder(
    * «هالطلبات بس لهالموظفات» (request Q5b): the puller's routing filter, asked by the DOOR before the pull (`routingWhereForPuller` in `routing-staff.ts`, server only —
    * this file is reached by client components, so it never imports what reads people). Absent or null = main's pick, statement for statement.
    */
-  opts: { routing?: Prisma.OrderWhereInput | null } = {}
+  opts: { routing?: Prisma.OrderWhereInput | null; center?: CenterPick | null } = {}
 ): Promise<PullResult> {
   // «نظام الجولات»: read before the transaction (a cached read), so the pull never waits on a second connection for it.
   const rounds = await roundsSwitch(db, scope.companyId);
@@ -2150,7 +2177,8 @@ export async function pullNextOrder(
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const hers = await pickHeldForHer(tx, scope, user.id, now);
-      const candidate = hers ?? (atCap ? null : await pickNextCandidate(tx, scope, now, user.id, { heldForHerAsked: true, returns, priority, ...(routing ? { routing } : {}) }));
+      const told: { step?: PullStep; forced?: boolean } = {};
+      const candidate = hers ?? (atCap ? null : await pickNextCandidate(tx, scope, now, user.id, { heldForHerAsked: true, returns, priority, told, center: opts.center, ...(routing ? { routing } : {}) }));
       if (!candidate) {
         // At the cap and nothing held for her is left to take (a hold let go between the count and here): the cap's sentence.
         if (atCap) return { ok: false, released, refusal: capRefusal(counts, false, hand)! };
@@ -2200,7 +2228,9 @@ export async function pullNextOrder(
           action: 'CLAIMED',
           reason: PULL_NEXT_REASON,
           // Under v2 the line also says which lane the pull was dealt from (`queue-priority.ts`), so the next pull of hers keeps the ratio; off, the line is what it always was.
-          metadata: JSON.stringify(priority ? { role: user.role, lane: await laneOfOrder(tx, candidate) } : { role: user.role }),
+          // `why`: the step of the pick that dealt it (`PullStep`).
+          // `forced`: her forced hour of the store's own order dealt it.
+          metadata: JSON.stringify({ role: user.role, ...(priority ? { lane: await laneOfOrder(tx, candidate) } : {}), why: hers ? 'HELD_FOR_HER' : told.step, ...(told.forced ? { forced: true } : {}) }),
         },
       });
       await tx.orderStatusLog.create({
