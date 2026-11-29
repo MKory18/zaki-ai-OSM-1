@@ -256,6 +256,29 @@ export function leftWarehouseWhere(): {
 }
 
 /**
+ * IS THE PARCEL STILL ON THE KEEPER'S SHELF? — the line a COUNT draws, as a `where`.
+ *
+ * The owner, 29/11: «الطلب بيطلع من الرف لحظة طباعة البوليصة». It is `leftWarehouseWhere` WITHOUT its third fact.
+ * «جاهز للاستلام» is written the moment an order JOINS a shipment (the trolley that is still being gathered), before
+ * any paper exists: the units are in front of the keeper, and a count that took them off expected too little and read
+ * her honest figure as a surplus. A parcel waiting for pickup WITH its waybill is off the shelf — by the waybill.
+ *
+ * Asked by the counts only (`warehouse-count.ts`: the quick count and the count sheet). The other readers of
+ * `leftWarehouseWhere` — VOID, the statement matcher, the opening placement — are not this question and keep theirs.
+ */
+export function offTheShelfWhere(): {
+  OR: ({ shippedAt: { not: null } } | { shippingStatus: { in: string[] } } | { labelPrintedAt: { not: null } })[];
+} {
+  return {
+    OR: [
+      { shippedAt: { not: null } },
+      { shippingStatus: { in: [...SHIPPING_GONE] } },
+      { labelPrintedAt: { not: null } },
+    ],
+  };
+}
+
+/**
  * THE STRICT, 28/09 READING OF «MAY IT BE CANCELLED» — and no cancel door asks it any more.
  *
  * ── M6 (28/10): THE OWNER MOVED THE LINE FOR CANCEL AND POSTPONE ──
