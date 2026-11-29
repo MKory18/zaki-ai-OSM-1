@@ -163,6 +163,24 @@ describe('the expected figure is the quick count’s, frozen at submit', () => {
     expect(m.data.inventoryMovement).toEqual([]);
   });
 
+  it('a shipment being gathered («جاهز للاستلام», no waybill) is still on the shelf: the sheet expects it, and names none of it as unsourced', async () => {
+    const m = world();
+    // The same warehouse, one parcel that joined a shipment from wA and one that names no warehouse; no paper for either.
+    m.data.order.push(
+      { id: 'o-gather', companyId: C1, storeId: S1, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', labelPrintedAt: null, shippedAt: null, sourceWarehouseId: 'wA' },
+      { id: 'o-gather-nowhere', companyId: C1, storeId: S1, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', labelPrintedAt: null, shippedAt: null, sourceWarehouseId: null }
+    );
+    m.data.orderItem.push(
+      { id: 'i-gather', companyId: C1, orderId: 'o-gather', productId: 'p1', reservedQty: 4 },
+      { id: 'i-gather-nowhere', companyId: C1, orderId: 'o-gather-nowhere', productId: 'p1', reservedQty: 5 }
+    );
+    // The keeper finds 13: the 16 on the book less the 3 that left with a waybill. Before 29/11 the sheet expected 9 and
+    // read this honest count as a surplus of 4.
+    const id = await submitted(m, 13);
+    const line = m.data.stockCountLine.find((l) => l.countId === id && l.productId === 'p1')!;
+    expect([line.book, line.withCourier, line.expected, line.unsourcedWithCourier]).toEqual([16, 3, 13, 1]);
+  });
+
   it('NEGATIVE: a sheet with an unanswered line is not submitted', async () => {
     const m = world();
     const { id } = await open(m, { productIds: ['p1', 'p2'] });
@@ -461,6 +479,20 @@ describe('combinations are counted one by one and moved by the one writer', () =
     const { id } = await open(m, { productIds: ['p1'] });
     await refusedWith(answer(m, id, [{ productId: 'p1', counted: 13 }]), 'VARIANTS_REQUIRED');
     await refusedWith(answer(m, id, [{ productId: 'p1', counted: 13, variants: [{ variantId: 'v-red', quantity: 5 }, { variantId: 'v-blue', quantity: 3 }] }]), 'VARIANTS_SUM');
+  });
+
+  it('a combination’s pieces in a shipment with no waybill yet are still on the shelf', async () => {
+    const m = withVariants();
+    m.data.order.push({ id: 'o-gather', companyId: C1, storeId: S1, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', labelPrintedAt: null, shippedAt: null, sourceWarehouseId: 'wA' });
+    m.data.orderItem.push({ id: 'i-gather', companyId: C1, orderId: 'o-gather', productId: 'p1', reservedQty: 2 });
+    m.data.orderItemVariant.push({ id: 'iv-gather', orderItemId: 'i-gather', variantId: 'v-red', quantity: 2, freeQuantity: 0 });
+    const { id } = await open(m, { productIds: ['p1'] });
+    await answer(m, id, [{ productId: 'p1', counted: 13, variants: [{ variantId: 'v-red', quantity: 10 }, { variantId: 'v-blue', quantity: 3 }] }]);
+    await submit(m, id);
+    expect(m.data.stockCountLineVariant.map((v) => [v.variantId, v.counted, v.expected])).toEqual([
+      ['v-red', 10, 10],
+      ['v-blue', 3, 3],
+    ]);
   });
 
   it('each combination’s expected is frozen (its pieces in wA − its pieces with the courier from wA) and its difference moves its place', async () => {
