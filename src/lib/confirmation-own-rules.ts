@@ -746,6 +746,15 @@ export async function activeRowsFresh(client: Client, companyId: string): Promis
   })) as ConfirmationRuleRow[];
 }
 
+/** The running rules with the roles each names — what «أدوار المتجر» shows beside a role, and what refuses to stop one in use. */
+export async function activeRuleRoleUse(client: Client, companyId: string): Promise<{ name: string; jobRoleIds: unknown; excludeShiftRoleIds: unknown }[]> {
+  return client.confirmationRule.findMany({
+    where: { companyId, isActive: true, kind: { in: [...CONFIRMATION_RULE_KINDS] } },
+    take: 500,
+    select: { name: true, jobRoleIds: true, excludeShiftRoleIds: true },
+  });
+}
+
 /** The same rows with the company's roles on those that name one — what the overlap check and the preview read. */
 export async function activeRowsWithRoles(client: Client, companyId: string): Promise<ConfirmationRuleRow[]> {
   return [...(await withRoleBook(client, companyId, await activeRowsFresh(client, companyId)))];

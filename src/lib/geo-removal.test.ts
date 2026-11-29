@@ -255,7 +255,9 @@ describe('asking about many stores at once', () => {
     // they are a stopper too: a record of what a partner took from the store, never deleted.
     // 23/11 (landing key per store): 40 → 42 — a system key bound to the store (`system_tokens`, RESTRICT) and the landing
     // chat threads such a key opened (`landing_chat_threads`, no foreign key) are stoppers too.
-    expect(one.asked.length).toBe(42);
+    // 29/11: 42 → 43 — the job roles of a store's confirmation desk (`confirmation_job_roles`) have a storeId and no foreign key
+    // to the store, so they are a stopper too: stopped, never deleted.
+    expect(one.asked.length).toBe(43);
   });
 
   it('and no stores asks nothing at all', async () => {

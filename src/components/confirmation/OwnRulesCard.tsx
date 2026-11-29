@@ -9,6 +9,7 @@ import { Segmented } from '@/components/ui/Segmented';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { useAsk, useConfirm } from '@/components/ui/Confirm';
+import { JobRolesSection } from '@/components/confirmation/JobRolesSection';
 import { apiJson } from '@/lib/api-client';
 import { arDateTime } from '@/lib/format';
 
@@ -46,6 +47,11 @@ export interface OwnRuleRow {
   createdAt: string;
   createdBy: string | null;
   broken: boolean;
+  storeId?: string | null;
+  jobRoleIds?: string[];
+  excludeShiftRoleIds?: string[];
+  /** Set while the rule still names people — the legacy form. */
+  byNameAr?: string | null;
 }
 export interface OwnRuleTemplate {
   key: string;
@@ -79,6 +85,8 @@ export interface OwnRulesAnswer {
   notActingYetAr: string | null;
   days: { min: number; max: number };
   stores: { id: string; name: string }[];
+  /** The running job roles of every store (the owner, 29/11). Absent from an older answer: no roles on the screen. */
+  jobRoles?: { id: string; name: string; storeId: string }[];
   /** The company's products and the channel kinds — «على أي طلبات» of an order rule (Q4d). Absent from an older answer: no such lists. */
   products?: { id: string; name: string }[];
   channels?: { value: string; label: string }[];
@@ -101,8 +109,11 @@ export interface OwnRulePreview {
 interface Draft {
   templateKey: string | null;
   name: string;
-  who: 'ALL' | 'NAMED';
+  who: 'ALL' | 'ROLES' | 'NAMED';
   userIds: string[];
+  /** The job roles the rule is for, and the roles whose shift holder it leaves out while the shift runs. */
+  jobRoleIds: string[];
+  excludeShiftRoleIds: string[];
   storeId: string;
   productId: string;
   channelKind: string;
@@ -135,6 +146,10 @@ const ROUTING_KIND = 'ROUTING';
 const ORDER_WIDE = [ORDER_KIND, PRIORITY_KIND, ROUTING_KIND];
 export const ORDER_WIDE_NAMES_NOBODY = 'بتمشي على الطلبات اللي بتختارها تحت، مش على موظفات.';
 export const ROUTING_PEOPLE_BELOW = 'مين بياخد طلباتها بتختارهن بالسؤال الرابع.';
+export const BY_NAME_LEGACY = 'بالاسم (طريقة قديمة)';
+export const PICK_STORE_FOR_ROLES = 'اختار متجر حتى تختار أدواره.';
+export const NO_ROLES_IN_STORE = 'ما في أدوار لهالمتجر — ضيف دور من «أدوار المتجر والمناوبات».';
+export const LEAVE_OUT_SHIFT = 'استثني اللي على مناوبة (وقت مناوبتها بس)';
 
 const isNumberLike = (v: string) => v.trim() !== '' && !Number.isNaN(Number(v));
 
@@ -147,7 +162,7 @@ export function effectOf(n: OwnRuleNumber | undefined, value: string): string | 
 
 export function emptyDraft(numbers: OwnRuleNumber[]): Draft {
   return {
-    templateKey: null, name: '', who: 'ALL', userIds: [], storeId: '', productId: '', channelKind: '', phase: '', toUserIds: [], timing: 'ALWAYS', hoursFrom: '', hoursTo: '',
+    templateKey: null, name: '', who: 'ALL', userIds: [], jobRoleIds: [], excludeShiftRoleIds: [], storeId: '', productId: '', channelKind: '', phase: '', toUserIds: [], timing: 'ALWAYS', hoursFrom: '', hoursTo: '',
     start: 'NEXT_WORK_START', days: '', number: numbers[0]?.key ?? '', value: '',
   };
 }
@@ -189,10 +204,16 @@ export function bodyOf(d: Draft, numbers: OwnRuleNumber[]): Record<string, unkno
       : n.kind === ROUTING_KIND
         ? { toUserIds: [...d.toUserIds], ...(typed === undefined ? {} : { fallbackMinutes: typed }) }
         : { [n.key]: isNumberLike(d.value) ? Number(d.value) : null };
+  // Roles are sent only where the kind is about people (an employee number, or who takes a routing rule's orders).
+  const aboutPeople = !!n && (!wide || n.kind === ROUTING_KIND);
+  const forRoles = aboutPeople && (n.kind === ROUTING_KIND || d.who === 'ROLES') ? d.jobRoleIds : [];
+  const leftOut = aboutPeople ? d.excludeShiftRoleIds : [];
   return {
     kind: n?.kind ?? null,
     name: d.name,
     userIds: !wide && d.who === 'NAMED' ? d.userIds : null,
+    ...(forRoles.length ? { jobRoleIds: [...forRoles] } : {}),
+    ...(leftOut.length ? { excludeShiftRoleIds: [...leftOut] } : {}),
     storeId: d.storeId || null,
     ...(wide ? { productId: d.productId || null, channelKind: d.channelKind || null } : {}),
     ...(wide && !ofOrders ? { phase: d.phase || null } : {}),
@@ -210,6 +231,7 @@ export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<OwnRuleRow | null>(null);
   const confirm = useConfirm();
   const ask = useAsk();
 
@@ -353,6 +375,14 @@ export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
                     </p>
                     <p className={`text-note break-words ${r.broken ? 'text-[var(--sys-destructive)]' : 'text-[var(--sys-foreground)]'}`}>{r.whatAr}</p>
                     {r.scopeAr && <p className="text-note text-[var(--sys-muted-foreground)] break-words">{r.scopeAr}</p>}
+                    {answer.jobRoles && r.byNameAr && (
+                      <p className="text-note text-[var(--sys-warning)] break-words" data-by-name>{`${BY_NAME_LEGACY}: ${r.byNameAr}`}</p>
+                    )}
+                    {answer.canEdit && answer.jobRoles && r.byNameAr && r.storeId && (
+                      <Button variant="secondary" size="sm" onClick={() => setMoving(r)}>
+                        حوّل لأدوار
+                      </Button>
+                    )}
                     <p className="text-note text-[var(--sys-muted-foreground)] break-words" data-rule-dates>
                       {`من ${arDateTime(r.effectiveFrom)}${r.effectiveTo ? ` لـ${arDateTime(r.effectiveTo)}` : ' — لحد ما تنوقف'}${r.createdBy ? ` · كتبها ${r.createdBy}` : ''}`}
                     </p>
@@ -375,7 +405,21 @@ export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
             </ul>
           )}
         </section>
+
+        {answer.jobRoles && <JobRolesSection onChanged={changed} />}
       </CardContent>
+
+      {moving && (
+        <MoveToRolesDialog
+          rule={moving}
+          roles={(answer.jobRoles ?? []).filter((x) => x.storeId === moving.storeId)}
+          onClose={() => setMoving(null)}
+          onSaved={async () => {
+            setMoving(null);
+            await changed();
+          }}
+        />
+      )}
 
       {draft && (
         <OwnRuleDialog
@@ -389,6 +433,122 @@ export function OwnRulesCard({ onChanged }: { onChanged?: () => void }) {
         />
       )}
     </Card>
+  );
+}
+
+/** Tick any of a store's roles. */
+function RoleTicks({ label, roles, value, onChange }: { label: string; roles: { id: string; name: string }[]; value: string[]; onChange: (next: string[]) => void }) {
+  return (
+    <div className="space-y-1" data-role-ticks={label}>
+      <p className="text-sm text-[var(--sys-foreground)]">{label}</p>
+      <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+        {roles.map((r) => (
+          <li key={r.id}>
+            <Checkbox label={r.name} checked={value.includes(r.id)} onChange={(on) => onChange(on ? [...value, r.id] : value.filter((x) => x !== r.id))} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** «حوّل لأدوار»: a rule that names people is given job roles instead. The names stay on the rule; the preview says whom the roles reach NOW before anything is saved. */
+function MoveToRolesDialog({ rule, roles, onClose, onSaved }: { rule: OwnRuleRow; roles: { id: string; name: string }[]; onClose: () => void; onSaved: () => unknown }) {
+  const [forRoles, setForRoles] = useState<string[]>(rule.jobRoleIds ?? []);
+  const [leftOut, setLeftOut] = useState<string[]>(rule.excludeShiftRoleIds ?? []);
+  const [preview, setPreview] = useState<OwnRulePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = (set: (v: string[]) => void) => (v: string[]) => {
+    set(v);
+    setPreview(null);
+  };
+  const send = async (previewOnly: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const a = await apiJson<{ preview: OwnRulePreview }>(`${DOOR}/${encodeURIComponent(rule.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'roles', jobRoleIds: forRoles, excludeShiftRoleIds: leftOut, preview: previewOnly }),
+      });
+      if (previewOnly) setPreview(a.preview);
+      else await onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذّر');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const none = forRoles.length === 0 && leftOut.length === 0;
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={`حوّل «${rule.name}» لأدوار`}
+      subtitle={`${BY_NAME_LEGACY}: ${rule.byNameAr ?? ''}`}
+      footer={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" disabled={busy || none} onClick={() => send(true)}>
+            شوف مين بتمسك
+          </Button>
+          <Button disabled={busy || none || !preview} onClick={() => send(false)}>
+            حوّلها
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3" dir="rtl" data-move-to-roles>
+        {error && (
+          <p className="text-sm text-[var(--sys-destructive)]" role="alert">
+            {error}
+          </p>
+        )}
+        {roles.length === 0 ? (
+          <p className="text-sm text-[var(--sys-muted-foreground)]">{NO_ROLES_IN_STORE}</p>
+        ) : (
+          <>
+            <RoleTicks label="لأصحاب دور" roles={roles} value={forRoles} onChange={pick(setForRoles)} />
+            <RoleTicks label={LEAVE_OUT_SHIFT} roles={roles} value={leftOut} onChange={pick(setLeftOut)} />
+          </>
+        )}
+        {preview && <PreviewLists preview={preview} />}
+      </div>
+    </Modal>
+  );
+}
+
+/** «مين بتمسك ومين لا — وليش», the server's. */
+function PreviewLists({ preview }: { preview: OwnRulePreview }) {
+  return (
+    <>
+      {preview.warnings && preview.warnings.length > 0 && (
+        <ul className="space-y-0.5 text-sm text-[var(--sys-destructive)]" role="alert" data-preview-warnings>
+          {preview.warnings.map((w) => (
+            <li key={w} className="break-words">{w}</li>
+          ))}
+        </ul>
+      )}
+      {preview.notes.length > 0 && (
+        <ul className="space-y-0.5 text-note text-[var(--sys-warning)]" data-preview-notes>
+          {preview.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm font-medium text-[var(--sys-foreground)]" data-bound-count>{`بتمسك ${preview.bound.length}`}</p>
+      <ul className="space-y-0.5 text-note text-[var(--sys-foreground)]" data-bound>
+        {preview.bound.map((p) => (
+          <li key={p.id} className="break-words">{`${p.name} — ${p.numbers.join('، ')}`}</li>
+        ))}
+      </ul>
+      <p className="text-sm font-medium text-[var(--sys-foreground)]" data-not-bound-count>{`ما بتمسك ${preview.notBound.length}`}</p>
+      <ul className="space-y-0.5 text-note text-[var(--sys-muted-foreground)]" data-not-bound>
+        {preview.notBound.map((p) => (
+          <li key={p.id} className="break-words">{`${p.name} — ${p.reason}`}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -417,7 +577,9 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
   const effect = effectOf(number, d.value);
   const errorOf = (...fields: string[]) => (refusal && fields.some((f) => refusal.field === f || refusal.field.startsWith(`${f}.`)) ? refusal.message : undefined);
   const errorAt = (field: string) => (refusal?.field === field ? refusal.message : undefined);
-  const known = ['name', 'userIds', 'storeId', 'productId', 'channelKind', 'hoursFrom', 'hoursTo', 'start', 'days', 'payload', 'kind'];
+  const storeRoles = (answer.jobRoles ?? []).filter((r) => r.storeId === d.storeId);
+  const rolesHint = !d.storeId ? PICK_STORE_FOR_ROLES : storeRoles.length === 0 ? NO_ROLES_IN_STORE : null;
+  const known = ['name', 'userIds', 'jobRoleIds', 'storeId', 'productId', 'channelKind', 'hoursFrom', 'hoursTo', 'start', 'days', 'payload', 'kind'];
   const topError = refusal && !known.some((f) => refusal.field === f || refusal.field.startsWith(`${f}.`)) ? refusal.message : null;
 
   const refused = useCallback((e: unknown) => {
@@ -508,12 +670,20 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
               size="sm"
               aria-label="على مين"
               value={d.who}
-              onChange={(v) => set({ who: v === 'NAMED' ? 'NAMED' : 'ALL' })}
+              onChange={(v) => set({ who: v === 'NAMED' || v === 'ROLES' ? v : 'ALL' })}
               options={[
                 { value: 'ALL', label: 'كل الموظفات' },
-                { value: 'NAMED', label: 'موظفات بالاسم' },
+                ...(answer.jobRoles ? [{ value: 'ROLES', label: 'أصحاب دور' }] : []),
+                { value: 'NAMED', label: answer.jobRoles ? BY_NAME_LEGACY : 'موظفات بالاسم' },
               ]}
             />
+          )}
+          {!wide && answer.jobRoles && (
+            <div className="space-y-2" data-employee-roles>
+              {rolesHint && d.who === 'ROLES' && <p className="text-note text-[var(--sys-muted-foreground)]">{`${rolesHint} (السؤال التاني)`}</p>}
+              {d.who === 'ROLES' && storeRoles.length > 0 && <RoleTicks label="لأصحاب دور" roles={storeRoles} value={d.jobRoleIds} onChange={(v) => set({ jobRoleIds: v })} />}
+              {storeRoles.length > 0 && <RoleTicks label={LEAVE_OUT_SHIFT} roles={storeRoles} value={d.excludeShiftRoleIds} onChange={(v) => set({ excludeShiftRoleIds: v })} />}
+            </div>
           )}
           {!wide && d.who === 'NAMED' &&
             (answer.people === null ? (
@@ -545,7 +715,8 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
           <Select
             label="المتجر"
             value={d.storeId}
-            onChange={(e) => set({ storeId: e.target.value })}
+            // A role belongs to one store: another store drops the roles ticked.
+            onChange={(e) => set({ storeId: e.target.value, jobRoleIds: [], excludeShiftRoleIds: [] })}
             options={[{ value: '', label: 'كل المتاجر' }, ...answer.stores.map((s) => ({ value: s.id, label: s.name }))]}
             error={errorOf('storeId', ...(wide ? [] : ['productId', 'channelKind']), ...(wide && !ofOrders ? [] : ['phase']))}
           />
@@ -635,9 +806,26 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
             options={answer.numbers.map((n) => ({ value: n.key, label: n.label }))}
             error={errorOf('kind')}
           />
+          {routing && answer.jobRoles && (
+            <div className="space-y-2" data-routing-roles>
+              {rolesHint ? (
+                <p className="text-note text-[var(--sys-muted-foreground)]">{`${rolesHint} (السؤال التاني)`}</p>
+              ) : (
+                <>
+                  <RoleTicks label="لمين طلباتها (أدوار)" roles={storeRoles} value={d.jobRoleIds} onChange={(v) => set({ jobRoleIds: v })} />
+                  <RoleTicks label={LEAVE_OUT_SHIFT} roles={storeRoles} value={d.excludeShiftRoleIds} onChange={(v) => set({ excludeShiftRoleIds: v })} />
+                </>
+              )}
+              {errorAt('jobRoleIds') && (
+                <p className="text-sm text-[var(--sys-destructive)]" role="alert" data-refusal="jobRoleIds">
+                  {errorAt('jobRoleIds')}
+                </p>
+              )}
+            </div>
+          )}
           {routing && (
             <div className="space-y-1" data-routing-people>
-              <p className="text-sm text-[var(--sys-foreground)]">لمين طلباتها</p>
+              <p className="text-sm text-[var(--sys-foreground)]">{answer.jobRoles ? `لمين طلباتها ${BY_NAME_LEGACY}` : 'لمين طلباتها'}</p>
               {answer.people === null ? (
                 <p className="text-note text-[var(--sys-warning)]">الأسماء بدها صلاحية «عرض الموظفين».</p>
               ) : answer.people.length === 0 ? (
@@ -695,32 +883,7 @@ function OwnRuleDialog({ answer, initial, onClose, onSaved }: { answer: OwnRules
             )}
             {preview && (
               <>
-                {preview.warnings && preview.warnings.length > 0 && (
-                  <ul className="space-y-0.5 text-sm text-[var(--sys-destructive)]" role="alert" data-preview-warnings>
-                    {preview.warnings.map((w) => (
-                      <li key={w} className="break-words">{w}</li>
-                    ))}
-                  </ul>
-                )}
-                {preview.notes.length > 0 && (
-                  <ul className="space-y-0.5 text-note text-[var(--sys-warning)]" data-preview-notes>
-                    {preview.notes.map((n) => (
-                      <li key={n}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-sm font-medium text-[var(--sys-foreground)]" data-bound-count>{`بتمسك ${preview.bound.length}`}</p>
-                <ul className="space-y-0.5 text-note text-[var(--sys-foreground)]" data-bound>
-                  {preview.bound.map((p) => (
-                    <li key={p.id} className="break-words">{`${p.name} — ${p.numbers.join('، ')}`}</li>
-                  ))}
-                </ul>
-                <p className="text-sm font-medium text-[var(--sys-foreground)]" data-not-bound-count>{`ما بتمسك ${preview.notBound.length}`}</p>
-                <ul className="space-y-0.5 text-note text-[var(--sys-muted-foreground)]" data-not-bound>
-                  {preview.notBound.map((p) => (
-                    <li key={p.id} className="break-words">{`${p.name} — ${p.reason}`}</li>
-                  ))}
-                </ul>
+                <PreviewLists preview={preview} />
                 {nobody && (
                   <div className="space-y-1" data-binds-nobody>
                     <p className="text-sm text-[var(--sys-warning)]">{BINDS_NOBODY_LINE}</p>

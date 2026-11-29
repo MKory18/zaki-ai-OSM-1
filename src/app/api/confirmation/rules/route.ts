@@ -20,15 +20,18 @@ import {
   OWN_RULE_STATE_AR,
   RULE_DAYS,
   activeRowsFresh,
+  activeRowsWithRoles,
   lockRulesOf,
   candidateFromBody,
-  payloadWords,
   previewAtTheDoor,
+  whatWords,
   ruleState,
   scopeWords,
   templateKeyOf,
   templatesAnswer,
 } from '@/lib/confirmation-own-rules';
+import { ROLE_NOT_OF_STORE_AR, rolesBelongToStore } from '@/lib/confirmation-job-roles';
+import { withRoleBook } from '@/lib/store-roles';
 
 /**
  * GET/POST /api/confirmation/rules — «قواعد خاصة» on the rules page (request Q4c of the rules plan, 21/11).
@@ -61,6 +64,7 @@ const tooMany = (retryAfterSec: number) =>
 const ROW_SELECT = {
   id: true, companyId: true, storeId: true, name: true, kind: true, userIds: true, productId: true, channelKind: true, phase: true,
   hoursFrom: true, hoursTo: true, effectiveFrom: true, effectiveTo: true, isActive: true, payload: true, createdAt: true, createdById: true,
+  jobRoleIds: true, excludeShiftRoleIds: true,
 } as const;
 
 /** More products than a company sells by hand; the dialog's list is bounded all the same. */
@@ -92,10 +96,13 @@ export async function GET() {
       // «على أي طلبات» of an order rule (Q4d): the company's products by name — names only, bounded.
       db.product.findMany({ where: { companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: PRODUCTS_OFFERED }),
     ]);
+    // The company's job roles: what the dialog offers (the running ones of a store), and the names the rules are said in (a stopped one keeps its name).
+    const roles = await db.confirmationJobRole.findMany({ where: { companyId }, select: { id: true, name: true, storeId: true, isActive: true }, orderBy: { createdAt: 'asc' }, take: 500 });
+    const roleOf = new Map(roles.map((r) => [r.id, r.name]));
     const nameOf = new Map(users.map((u) => [u.id, u.name]));
     const storeOf = new Map(stores.map((s) => [s.id, s.name]));
     const productOf = new Map(products.map((p) => [p.id, p.name]));
-    const names = { person: (id: string) => nameOf.get(id) ?? null, store: (id: string) => storeOf.get(id) ?? null, product: (id: string) => productOf.get(id) ?? null };
+    const names = { person: (id: string) => nameOf.get(id) ?? null, role: (id: string) => roleOf.get(id) ?? null, store: (id: string) => storeOf.get(id) ?? null, product: (id: string) => productOf.get(id) ?? null };
 
     // How many ACTIVE rules came from each template: the create's audit row carries the template's key (a rename does not lose it).
     const fromTemplate = new Map<string, number>();
@@ -120,7 +127,20 @@ export async function GET() {
           kindLabel: CONFIRMATION_RULE_KIND_AR[r.kind as ConfirmationRuleKind] ?? r.kind,
           state,
           stateAr: OWN_RULE_STATE_AR[state],
-          whatAr: checked.ok ? payloadWords(checked.rule.payload, names.person).join(' · ') : 'القاعدة المحفوظة ما عادت مفهومة — ما بتشتغل',
+          whatAr: checked.ok ? whatWords(checked.rule, names).join(' · ') : 'القاعدة المحفوظة ما عادت مفهومة — ما بتشتغل',
+          storeId: r.storeId,
+          jobRoleIds: checked.ok ? checked.rule.jobRoleIds ?? [] : [],
+          excludeShiftRoleIds: checked.ok ? checked.rule.excludeShiftRoleIds ?? [] : [],
+          // The legacy form: a rule that still names people (job roles take their place).
+          byNameAr:
+            checked.ok && !checked.rule.jobRoleIds
+              ? (() => {
+                  const ids = checked.rule.userIds ?? checked.rule.payload.toUserIds ?? [];
+                  if (ids.length === 0) return null;
+                  const list = ids.map(names.person);
+                  return list.every((n) => n) ? list.join('، ') : `${ids.length} موظفات`;
+                })()
+              : null,
           scopeAr: checked.ok ? scopeWords(checked.rule, names).join(' · ') : '',
           effectiveFrom: r.effectiveFrom.toISOString(),
           effectiveTo: r.effectiveTo?.toISOString() ?? null,
@@ -135,6 +155,7 @@ export async function GET() {
       notActingYetAr: notActingYetAnswer(),
       days: RULE_DAYS,
       stores,
+      jobRoles: roles.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, storeId: r.storeId })),
       products: catalogue,
       channels: CHANNEL_KINDS.map((k) => ({ value: k, label: CHANNEL_KIND_AR[k] ?? k })),
       // «نوع الطلب» of a priority or routing rule (Q5c).
@@ -162,7 +183,9 @@ export async function POST(req: Request) {
     const now = Date.now();
     const candidate = candidateFromBody(body, { companyId, userId: user.id, nowMs: now, nextWorkStart: nextWorkStart(new Date(now), country) });
     if (!candidate.ok) return refuse(400, candidate.code, candidate.errorAr, { field: candidate.field });
-    const { row, rule } = candidate;
+    const { row } = candidate;
+    // The roles' holders come with the rule, for the overlap check and the preview.
+    const [rule] = await withRoleBook(db, companyId, [candidate.rule]);
 
     // Every id the rule names is this company's.
     if (rule.storeId && !(await db.store.findFirst({ where: { id: rule.storeId, companyId }, select: { id: true } }))) {
@@ -182,7 +205,12 @@ export async function POST(req: Request) {
       if (found.length !== rule.payload.toUserIds.length) return refuse(400, 'RULE_PEOPLE', 'في موظفة بالقائمة مش من شركتك.', { field: 'payload.toUserIds' });
     }
 
-    const others = await activeRowsFresh(db, companyId);
+    // A role a rule names is a running role of THAT store.
+    if (!(await rolesBelongToStore(companyId, rule.storeId ?? '', [...(rule.jobRoleIds ?? []), ...(rule.excludeShiftRoleIds ?? [])]))) {
+      return refuse(400, 'RULE_PEOPLE', ROLE_NOT_OF_STORE_AR, { field: 'jobRoleIds' });
+    }
+
+    const others = await activeRowsWithRoles(db, companyId);
     const overlap = overlapRefusal(rule, others);
     if (overlap) return refuse(409, overlap.code, overlap.errorAr, { field: 'payload', otherRuleId: overlap.otherRuleId });
 
@@ -202,7 +230,10 @@ export async function POST(req: Request) {
           storeId: row.storeId,
           name: rule.name,
           kind: rule.kind,
-          userIds: rule.userIds ?? undefined,
+          // As the body was read: for roles only, an employee rule keeps an EMPTY list of names (`store-roles.ts`).
+          userIds: (row.userIds as string[] | null) ?? undefined,
+          jobRoleIds: rule.jobRoleIds ?? undefined,
+          excludeShiftRoleIds: rule.excludeShiftRoleIds ?? undefined,
           productId: row.productId,
           channelKind: row.channelKind,
           phase: row.phase,
@@ -226,7 +257,7 @@ export async function POST(req: Request) {
       companyId, userId: user.id, action: CREATED_ACTION, entity: 'ConfirmationRule', entityId: created.id,
       newData: {
         templateKey: templateKeyOf(body?.templateKey),
-        name: rule.name, kind: rule.kind, userIds: rule.userIds, storeId: rule.storeId, productId: rule.productId, channelKind: rule.channelKind, hoursFrom: rule.hoursFrom, hoursTo: rule.hoursTo,
+        name: rule.name, kind: rule.kind, userIds: rule.userIds, jobRoleIds: rule.jobRoleIds ?? null, excludeShiftRoleIds: rule.excludeShiftRoleIds ?? null, storeId: rule.storeId, productId: rule.productId, channelKind: rule.channelKind, hoursFrom: rule.hoursFrom, hoursTo: rule.hoursTo,
         effectiveFrom: rule.effectiveFrom.toISOString(), effectiveTo: rule.effectiveTo?.toISOString() ?? null, payload: rule.payload,
         boundCount: preview.bound.length, confirmedBindsNobody: preview.bindsNobody,
       },
