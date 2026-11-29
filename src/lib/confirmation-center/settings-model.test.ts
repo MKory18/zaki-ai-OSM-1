@@ -106,7 +106,7 @@ describe('nothing acts on these settings yet', () => {
     const outside = files
       .map((f) => ({ path: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }))
       .filter((f) => !own.some((o) => f.path.startsWith(o)))
-      .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context)['"]/.test(f.text))
+      .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context|pull-decision)['"]/.test(f.text))
       .map((f) => f.path);
     expect(outside).toEqual([]);
   }, 60_000);
