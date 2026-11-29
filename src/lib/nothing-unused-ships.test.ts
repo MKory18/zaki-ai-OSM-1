@@ -512,6 +512,8 @@ const NO_CALLER_FOUND: Record<string, string> = {
   // 21/11 (W5b): the five count-sheet doors of W5a left — the screen «الجرد» (`screens/StockCountsScreen.tsx`) calls the list and the open, the sheet and its answers, the submit, the approval and the void; and its «كشف عهدة الأمين» calls the new '/api/inventory/counts/statement'.
   '/api/moderators': 'صاحبُها الوحيد كان نموذجَ «طلب جديد»، وصار يقرأ /api/orders/form-options (PR-6: الأسماء فقط، ولمن عنده «إسناد الطلبات»). باقٍ كما هو — فيه مبيعاتُ كلِّ موظف وعمولتُه خلف users.view — وتضييقُه بـteam.monitor بندٌ لاحق لا يُنفَّذ هنا',
   '/api/orders/follow-ups': 'مسكَّر (410) — طوابيرُ المتابعةِ صارت بشاشات التأكيد، والبابُ كان بلا صلاحية ويقرّر بأسماء الأدوار',
+  '/api/confirmation/pull-reasons':
+    'قراءةُ «ليش وصلني» بأعدادٍ فقط (طلب المالك 29/11: مقارنةُ السحب قبل النشر وبعده) — تُسأل بالعنوان من جلسةِ من معه settings.view وteam.monitor، ولا شاشةَ لها بعد',
   '/api/webhooks/couriers/[token]':
     'مسكَّر (410) — الويب هوك أُلغي بطلب المالك (2/11) والحالاتُ تُسحب من API الشركة؛ يبقى العنوانُ ليرُدَّ «أُلغي» على شركةٍ ما زالت تُرسل إليه، ولا ملفَّ عندنا يستدعيه',
   /*
