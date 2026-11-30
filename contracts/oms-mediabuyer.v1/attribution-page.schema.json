@@ -225,6 +225,72 @@
                 "type": "null"
               }
             ]
+          },
+          "courier": {
+            "description": "اختياري (v1، 30/11). شركة الشحن المعيّنة على الطلب، و null لما ما في شركة معيّنة. has_api = true بس لما الشركة فعّالة وربطها شغّال وحالاتها بتجي من نظامها.",
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "name",
+                  "has_api"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "has_api": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "barcode": {
+            "description": "اختياري (v1، 30/11). باركود الطرد عند شركة الشحن، و null لما ما في.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "description": "اختياري (v1، 30/11). اسم مدينة من قائمة معروفة عند الـ OMS (قائمة شركة الشحن داخل محافظة الطلب، أو اسم المحافظة نفسو). النص الحر اللي كتبو الزبون ما بينبعت أبداً؛ إذا ما طابق اسم معروف = null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "region": {
+            "description": "اختياري (v1، 30/11). اسم محافظة الطلب من جدول المحافظات، و null لما ما تحددت.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

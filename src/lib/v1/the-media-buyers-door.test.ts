@@ -44,6 +44,7 @@ vi.mock('@/lib/reservation', () => ({
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validate } from '../apps/contract';
+import { encryptJson } from '../secrets';
 import { GET as getAttribution } from '@/app/api/v1/orders/attribution/route';
 import { GET as getProducts } from '@/app/api/v1/products/route';
 import { CORE_STATES } from '../order-state';
@@ -53,9 +54,9 @@ import { MEDIABUYER_SCOPES, REPLIES_SCOPES, V1_SCOPES, V1_SYSTEMS } from './syst
 
 /** The fields the media buyer's adapter parses (`zaki-mediabuyer/src/adapters/oms.ts`) plus `first_contact_at`. */
 const CONTRACT_FIELDS = [
-  'ad_id', 'ad_name', 'adset_id', 'campaign_id', 'canceled_at', 'capi_ref', 'channel', 'collected',
-  'confirmed_at', 'country', 'created_at', 'currency', 'delivered_at', 'first_contact_at', 'is_fake',
-  'landing_page', 'order_id', 'order_value', 'product_code', 'returned_at', 'shipped_at', 'status',
+  'ad_id', 'ad_name', 'adset_id', 'barcode', 'campaign_id', 'canceled_at', 'capi_ref', 'channel', 'city', 'collected',
+  'confirmed_at', 'country', 'courier', 'created_at', 'currency', 'delivered_at', 'first_contact_at', 'is_fake',
+  'landing_page', 'order_id', 'order_value', 'product_code', 'region', 'returned_at', 'shipped_at', 'status',
 ];
 
 const tokenRow = (scopes: string[], over: Record<string, unknown> = {}) => ({
@@ -103,6 +104,10 @@ function orderRow(over: Record<string, unknown> = {}) {
     adName: null,
     landingUrl: null,
     landingPageId: 'lp1',
+    trackingNumber: null,
+    region: null,
+    customer: null,
+    deliveryProvider: null,
     product: { sku: 'TRF01' },
     channel: { kind: 'LANDING_PAGE' },
     campaign: { externalId: '120210000000000009' },
@@ -210,6 +215,93 @@ describe('the attribution answer is the contract, field for field', () => {
   });
 });
 
+/** Production's Basha row as the select returns it: its code is the legacy import's, its platform is LogesTechs. */
+const basha = (over: Record<string, unknown> = {}) => ({
+  code: 'LEG-1',
+  name: 'الباشا',
+  isActive: true,
+  apiEnabled: true,
+  adapterCode: 'LOGESTECHS',
+  apiConfig: null,
+  apiCredentials: encryptJson({
+    email: 'test@example.test', password: 'test-password-not-real', companyId: 1, originCityId: 1,
+    senderName: 'test-sender', senderPhone: 'test-phone',
+  }),
+  ...over,
+});
+
+const one = async (over: Record<string, unknown>) => {
+  h.db.order.findMany.mockResolvedValue([orderRow(over)]);
+  return (await (await getAttribution(call(SINCE))).json()).items[0];
+};
+
+describe('the courier, the barcode and where the parcel goes (30/11)', () => {
+  beforeEach(() => vi.stubEnv('APP_ENCRYPTION_KEY', 'ab'.repeat(32)));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('an order with no shipment: no courier and no barcode, and no place that was never chosen', async () => {
+    expect(await one({})).toMatchObject({ courier: null, barcode: null, city: null, region: null });
+  });
+
+  it('a Basha parcel: the courier with its API, the barcode, the city and the governorate — and not the sealed account', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ deliveryProvider: basha(), trackingNumber: ' 1234567890 ', region: { name: 'السويداء' }, customer: { city: 'السويداء' } }),
+    ]);
+    const text = await (await getAttribution(call(SINCE))).text();
+    expect(JSON.parse(text).items[0]).toMatchObject({
+      courier: { code: 'LEG-1', name: 'الباشا', has_api: true },
+      barcode: '1234567890',
+      city: 'السويداء',
+      region: 'السويداء',
+    });
+    expect(text).not.toMatch(/apiCredentials|apiConfig|test-password|test@example|test-sender|test-phone/);
+  });
+
+  it('has_api is false for a courier switched off, one with its API off, one with no account, and a manual one', async () => {
+    for (const over of [
+      { isActive: false },
+      { apiEnabled: false },
+      { apiCredentials: null },
+      { adapterCode: 'MANUAL', code: 'HAND' },
+    ]) {
+      vi.stubEnv('LOGESTECHS_EMAIL', '');
+      const item = await one({ deliveryProvider: basha(over) });
+      expect(item.courier.has_api, JSON.stringify(Object.keys(over))).toBe(false);
+    }
+  });
+
+  it('a city of the courier’s own list inside the governorate is answered in the list’s spelling', async () => {
+    const item = await one({ deliveryProvider: basha(), region: { name: 'دير الزور' }, customer: { city: 'مدينه دير الزور' } });
+    expect(item.city).toBe('مدينة دير الزور');
+  });
+
+  it('free text is NEVER handed out: a street, a village with directions, or another governorate answers null', async () => {
+    for (const typed of ['حلب الفرقان شارع المخفر بناء 4', 'ريف دمشق - بلدة معربا جانب الفرن', '0936654998', 'حمص']) {
+      const text = JSON.stringify(await one({ deliveryProvider: basha(), region: { name: 'حلب' }, customer: { city: typed } }));
+      expect(JSON.parse(text).city, typed).toBeNull();
+      expect(text, typed).not.toMatch(/الفرقان|معربا|الفرن|0936654998/);
+    }
+  });
+
+  it('with no courier yet, the governorate’s own name written as the city is still answered — in OUR spelling', async () => {
+    const item = await one({ region: { name: 'إدلب' }, customer: { city: 'محافظة ادلب' } });
+    expect(item).toMatchObject({ courier: null, city: 'إدلب', region: 'إدلب' });
+  });
+
+  it('a city with no governorate on the order answers null: there is nothing to hold it against', async () => {
+    expect(await one({ customer: { city: 'حمص' } })).toMatchObject({ city: null, region: null });
+  });
+
+  it('the answer with a courier and a place still fits the frozen contract', async () => {
+    h.db.order.findMany.mockResolvedValue([
+      orderRow({ deliveryProvider: basha(), trackingNumber: '1', region: { name: 'حمص' }, customer: { city: 'حمص' } }),
+    ]);
+    const body = await (await getAttribution(call(SINCE))).json();
+    const schema = JSON.parse(readFileSync(join(process.cwd(), 'contracts', 'oms-mediabuyer.v1', 'attribution-page.schema.json'), 'utf8'));
+    expect(validate(schema, body)).toEqual([]);
+  });
+});
+
 describe('fourteen states onto six', () => {
   it('every core state has a word, and only the contract’s six words are used', () => {
     for (const s of CORE_STATES) expect(STATUS_OF[s], s).toBeDefined();
@@ -232,13 +324,20 @@ describe('not one byte about the customer', () => {
   it('the select reads no customer, address, note or sealed id', () => {
     const keys = Object.keys(ATTRIBUTION_SELECT);
     for (const forbidden of [
-      'customer', 'customerId', 'deliveryAddress', 'internalNotes', 'customerNotes', 'notes',
+      'customerId', 'deliveryAddress', 'internalNotes', 'customerNotes', 'notes',
       'ctwaClidEnc', 'psidEnc', 'conversationRef',
       // The landing door's sealed cookies and the visitor's browser (`landing-attribution.ts`): they leave only through the conversions sender.
       'fbcEnc', 'fbpEnc', 'clientUserAgent', 'lpPurchaseEventId',
     ]) {
       expect(keys, forbidden).not.toContain(forbidden);
     }
+  });
+
+  it('of the customer, the city column ALONE is read (30/11) — no name, no phone, no street can arrive', () => {
+    // `customer` was forbidden outright until the media buyer asked for the order’s city. It may be read for that one column, which is then
+    // answered only as a name we already hold («the courier, the barcode and where the parcel goes», below).
+    expect(ATTRIBUTION_SELECT.customer).toEqual({ select: { city: true } });
+    expect(ATTRIBUTION_SELECT.region).toEqual({ select: { name: true } });
   });
 
   it('refCode is read ONLY as the ad set of a landing-door order (the owner’s call, 17/11) — never handed out as a code', () => {
@@ -504,26 +603,37 @@ describe('stopping the key stops every call on the next request', () => {
 
 describe('no customer data, ever — under any key name, at any depth', () => {
   const FORBIDDEN_KEY = /^(?:name|full_?name|customer\w*|phone|raw_?phone|alt_?phone|address|delivery_?address|city|email)$/i;
-  const keysDeep = (v: unknown, out: string[] = []): string[] => {
-    if (Array.isArray(v)) v.forEach((x) => keysDeep(x, out));
+  /** Every key as a path, arrays transparent: `items.courier.name`. */
+  const pathsDeep = (v: unknown, at = '', out: string[] = []): string[] => {
+    if (Array.isArray(v)) v.forEach((x) => pathsDeep(x, at, out));
     else if (v && typeof v === 'object') {
       for (const [k, x] of Object.entries(v)) {
-        out.push(k);
-        keysDeep(x, out);
+        const path = at ? `${at}.${k}` : k;
+        out.push(path);
+        pathsDeep(x, path, out);
       }
     }
     return out;
   };
 
+  /*
+   * THE TWO PLACES THESE KEY NAMES ARE NOT THE CUSTOMER'S (30/11, the media buyer's courier funnel and per-region rates): the shipping COMPANY's name,
+   * and the order's city — a name from our own lists, never the text the customer wrote. Named by their whole path: either word anywhere else still fails.
+   */
+  const NOT_THE_CUSTOMERS = new Set(['items.courier.name', 'items.city']);
+
   it('the attribution answer carries no name, phone, address, rawPhone or altPhone key', async () => {
     h.db.order.findMany.mockResolvedValue([
       orderRow({
-        customer: { fullName: 'أبو أحمد', phone: '0936654998', rawPhone: '0936654998', altPhone: '0944000000', address: 'حلب' },
+        customer: { fullName: 'أبو أحمد', phone: '0936654998', rawPhone: '0936654998', altPhone: '0944000000', address: 'حلب', city: 'حلب الفرقان بناء 4' },
+        deliveryProvider: { code: 'HAND', name: 'شركة يدوية', isActive: true, apiEnabled: false, adapterCode: null, apiConfig: null, apiCredentials: null },
+        region: { name: 'حلب' },
       }),
     ]);
     const body = await (await getAttribution(call(SINCE))).json();
-    expect(keysDeep(body).filter((k) => FORBIDDEN_KEY.test(k))).toEqual([]);
-    expect(JSON.stringify(body)).not.toMatch(/09[0-9]{8}|\+?9639[0-9]{8}/);
+    expect(body.items[0].courier.name).toBe('شركة يدوية');
+    expect(pathsDeep(body).filter((p) => FORBIDDEN_KEY.test(p.split('.').pop()!) && !NOT_THE_CUSTOMERS.has(p))).toEqual([]);
+    expect(JSON.stringify(body)).not.toMatch(/09[0-9]{8}|\+?9639[0-9]{8}|أبو أحمد|الفرقان/);
   });
 
   it('and capi_ref is opaque: null, or an enc: reference — never a readable number', async () => {
