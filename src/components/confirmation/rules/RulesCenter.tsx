@@ -11,6 +11,7 @@ import { WinbackV2Card } from '@/components/settings/WinbackV2Card';
 import { LeadsV2Card } from '@/components/settings/LeadsV2Card';
 import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
+import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
 import { OwnRulesCard } from '@/components/confirmation/OwnRulesCard';
 import { apiJson } from '@/lib/api-client';
@@ -25,7 +26,6 @@ import { PullOrderEditor } from './PullOrderEditor';
 import { SaveBar } from './SaveBar';
 import { Section } from './Section';
 import { StoreVersions } from './StoreVersions';
-import { WinbackRulesSlot } from './WinbackRulesSlot';
 import { useCenter } from './useCenter';
 import { MODE_AR, SUB_MODE_AR, deferredSummary, forcedSummary, issuesSummary, planSummary, pullOrderSummary, winbackSummary } from './words';
 
@@ -119,7 +119,7 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
                 <PullOrderEditor settings={draft.settings} canEdit={editable} onChange={(pullOrder) => set({ pullOrder })} />
               </Section>
               <Section {...section('plan')} title="خطة «لا رد»" summary={planSummary(draft.settings)} conflicts={countOf('plan')}>
-                <PlanEditor settings={draft.settings} view={view} canEdit={editable} onChange={(noAnswerPlan) => set({ noAnswerPlan })} />
+                <PlanEditor settings={draft.settings} view={view} conflicts={center.conflicts.filter((c) => c.section === 'plan')} canEdit={editable} onChange={(noAnswerPlan) => set({ noAnswerPlan })} />
               </Section>
               <Section {...section('forced')} title="الساعات الإجبارية وجدول اليوم" summary={forcedSummary(draft.settings)} conflicts={countOf('forced')}>
                 <ForcedEditor settings={draft.settings} view={view} table={center.table!} canEdit={editable} onChange={(forced) => set({ forced })} />
@@ -128,7 +128,7 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
                 <DeferredEditor settings={draft.settings} canEdit={editable} onChange={(deferred) => set({ deferred })} />
               </Section>
               <Section {...section('winback')} title="الاسترجاع" summary={winbackSummary(draft.settings)} conflicts={countOf('winback')}>
-                <WinbackRulesSlot value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />
+                <WinbackRulesSection value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />
               </Section>
               <Section {...section('issues')} title="الإشكالات" summary={issuesSummary(draft.settings)}>
                 <IssuesEditor settings={draft.settings} canEdit={editable} onChange={(issues) => set({ issues })} />

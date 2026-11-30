@@ -351,8 +351,8 @@
     "checkboxes": 2
   },
   "src/components/confirmation/rules/PlanEditor.tsx": {
-    "buttons": 4,
-    "inputs": 6,
+    "buttons": 2,
+    "inputs": 0,
     "columns": 0,
     "cards": 0,
     "modals": 0,
@@ -403,16 +403,6 @@
   },
   "src/components/confirmation/rules/StoreVersions.tsx": {
     "buttons": 3,
-    "inputs": 0,
-    "columns": 0,
-    "cards": 0,
-    "modals": 0,
-    "icons": 0,
-    "links": 0,
-    "tabs": 0
-  },
-  "src/components/confirmation/rules/WinbackRulesSlot.tsx": {
-    "buttons": 1,
     "inputs": 0,
     "columns": 0,
     "cards": 0,
