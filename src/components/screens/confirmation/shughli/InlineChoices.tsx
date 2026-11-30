@@ -2,6 +2,8 @@
 
 import React, { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
 import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from '@/lib/postpone-reasons';
 import { PICKABLE_REJECTION_REASONS, REJECTION_REASON_AR } from '@/lib/confirmation-workflow';
 import { REJECT_NEEDS_CALL_LINE, REJECT_NEEDS_CALL_LINE_NO_KEY, type PostponeValue } from '../ActionDialogs';
@@ -11,12 +13,12 @@ import { REJECT_NEEDS_CALL_LINE, REJECT_NEEDS_CALL_LINE_NO_KEY, type PostponeVal
  * the very same senders: one flow, drawn another way. The lists are the system's (`postpone-reasons.ts`, `confirmation-workflow.ts`).
  */
 
-const FIELD = 'w-full h-11 px-3 rounded-lg border border-[var(--sys-border-input)] bg-[var(--sys-card)] text-sm';
+/** the native select — no fill of its own, it sits on the panel's. The text boxes are the kit's `Input`. */
+const SELECT = 'w-full h-11 px-3 rounded-lg border border-[var(--sys-border-input)] bg-transparent text-sm';
 const chip = (on: boolean) =>
   `min-h-11 rounded-lg border px-3 text-sm disabled:opacity-40 ${
     on ? 'border-[var(--sys-primary)] bg-[var(--sys-primary-soft)] font-semibold text-[var(--sys-primary)]' : 'border-[var(--sys-border)] text-[var(--sys-foreground)]'
   }`;
-const PANEL = 'space-y-2 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-surface)] p-2';
 
 /** «متابعة» offers the reasons that are not «العميل طلب التأجيل» (that is «تأجيل») and not «لا يرد» (that is a call result, never a date). */
 export const FOLLOW_UP_CHOICES = POSTPONE_REASONS.filter((r) => r.value !== 'POSTPONED' && r.value !== 'NO_ANSWER');
@@ -59,27 +61,27 @@ export function InlineSchedule({
   const reasons = kind === 'followUp' ? FOLLOW_UP_CHOICES : POSTPONE_REASONS.filter((r) => !planOn || r.value !== 'NO_ANSWER');
   const refused = (!!noAnswerLock || planOn) && value.reason === 'NO_ANSWER';
   return (
-    <div className={PANEL} role="group" aria-label={kind === 'postpone' ? 'موعد التأجيل' : 'سبب المتابعة وموعدها'}>
+    <Card plain padding="sm"><div className="space-y-2" role="group" aria-label={kind === 'postpone' ? 'موعد التأجيل' : 'سبب المتابعة وموعدها'}>
       {postponeCount > 0 && <p className="text-note text-[var(--sys-warning)]">هذا الطلب مؤجل {postponeCount} مرة سابقاً.</p>}
       {kind === 'followUp' && (
         <div className="flex flex-wrap gap-2">
           {reasons.map((r) => (
-            <button key={r.value} type="button" aria-pressed={value.reason === r.value} className={chip(value.reason === r.value)} onClick={() => setValue({ ...value, reason: r.value })}>
+            <Button variant="quiet" key={r.value} type="button" aria-pressed={value.reason === r.value} className={chip(value.reason === r.value)} onClick={() => setValue({ ...value, reason: r.value })}>
               {r.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
       <div className="flex flex-wrap gap-2">
         {days.map((c) => (
-          <button key={c.days} type="button" aria-pressed={value.date === c.date} className={chip(value.date === c.date)} onClick={() => setValue({ ...value, date: c.date })}>
+          <Button variant="quiet" key={c.days} type="button" aria-pressed={value.date === c.date} className={chip(value.date === c.date)} onClick={() => setValue({ ...value, date: c.date })}>
             {c.label}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <input type="date" aria-label="تاريخ المعاودة" min={today} value={value.date} onChange={(e) => setValue({ ...value, date: e.target.value })} className={FIELD} dir="ltr" />
-        <select aria-label="الوقت المفضّل للعميل" value={value.preferredTime} onChange={(e) => setValue({ ...value, preferredTime: e.target.value })} className={FIELD}>
+        <Input type="date" aria-label="تاريخ المعاودة" min={today} value={value.date} onChange={(e) => setValue({ ...value, date: e.target.value })} dir="ltr" />
+        <select aria-label="الوقت المفضّل للعميل" value={value.preferredTime} onChange={(e) => setValue({ ...value, preferredTime: e.target.value })} className={SELECT}>
           {PREFERRED_TIMES.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -89,7 +91,7 @@ export function InlineSchedule({
       </div>
       {kind === 'postpone' && (
         <>
-          <select aria-label="السبب" aria-describedby={planOn || noAnswerLock ? id : undefined} value={value.reason} onChange={(e) => setValue({ ...value, reason: e.target.value })} className={FIELD}>
+          <select aria-label="السبب" aria-describedby={planOn || noAnswerLock ? id : undefined} value={value.reason} onChange={(e) => setValue({ ...value, reason: e.target.value })} className={SELECT}>
             {reasons.map((r) => (
               <option key={r.value} value={r.value} disabled={!!noAnswerLock && r.value === 'NO_ANSWER'}>
                 {r.label}
@@ -103,11 +105,11 @@ export function InlineSchedule({
           )}
         </>
       )}
-      <input aria-label="ملاحظة (اختياري)" placeholder="ملاحظة (اختياري)" value={value.note} onChange={(e) => setValue({ ...value, note: e.target.value })} className={FIELD} />
+      <Input aria-label="ملاحظة (اختياري)" placeholder="ملاحظة (اختياري)" value={value.note} onChange={(e) => setValue({ ...value, note: e.target.value })} />
       <Button type="button" variant="primary" className="w-full" disabled={busy || !value.date || refused} onClick={() => onSubmit(value)}>
         {kind === 'postpone' ? 'احفظ التأجيل' : 'احفظ المتابعة'}
       </Button>
-    </div>
+    </div></Card>
   );
 }
 
@@ -133,27 +135,26 @@ export function InlineReject({
   const noteRequired = reason === 'OTHER';
   const ready = !!reason && !shut(reason) && (!noteRequired || note.trim().length >= 5);
   return (
-    <div className={PANEL} role="group" aria-label="سبب الرفض">
+    <Card plain padding="sm"><div className="space-y-2" role="group" aria-label="سبب الرفض">
       <p className="text-note text-[var(--sys-muted-foreground)]">يُغلق الطلب ويعود المحجوز من بضاعته إلى المخزون. القرار يُسجَّل باسمك.</p>
       <div className="flex flex-wrap gap-2">
         {PICKABLE_REJECTION_REASONS.map((r) => (
-          <button key={r} type="button" disabled={shut(r)} aria-pressed={reason === r} className={chip(reason === r)} onClick={() => setReason(r)}>
+          <Button variant="quiet" key={r} type="button" disabled={shut(r)} aria-pressed={reason === r} className={chip(reason === r)} onClick={() => setReason(r)}>
             {REJECTION_REASON_AR[r] ?? r}
-          </button>
+          </Button>
         ))}
       </div>
       {anyShut && <p className="text-note text-[var(--sys-muted-foreground)]">{canLogContact ? REJECT_NEEDS_CALL_LINE : REJECT_NEEDS_CALL_LINE_NO_KEY}</p>}
-      <input
+      <Input
         aria-label={noteRequired ? 'التفاصيل (إلزامية)' : 'تفاصيل (اختياري)'}
         placeholder={noteRequired ? 'التفاصيل (إلزامية — خمسة أحرف على الأقل)' : 'تفاصيل (اختياري)'}
         maxLength={500}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        className={FIELD}
       />
       <Button type="button" variant="danger" className="w-full" disabled={busy || !ready} onClick={() => onSubmit({ rejectionReason: reason, note })}>
         ألغِ الطلب
       </Button>
-    </div>
+    </div></Card>
   );
 }

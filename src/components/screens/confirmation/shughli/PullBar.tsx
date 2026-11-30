@@ -21,7 +21,7 @@ export const SUPERVISOR_ASSIGNS_AR = 'التوزيع اليوم يدوي: الم
 export const AGENTS_PICK_AR = 'التوزيع اليوم «البنات بيختاروا». قايمة الاختيار لسا مش بهالشاشة، فاسحبي بالزر.';
 
 /** The place of the queue list with «اسحبيه» (the manual mode «البنات بيختاروا») — it comes with the distribution screen's doors. */
-export function ManualPickSlot() {
+function ManualPickSlot() {
   return <p className="text-note text-[var(--sys-muted-foreground)]">{AGENTS_PICK_AR}</p>;
 }
 
@@ -85,7 +85,7 @@ export function PullBar({
     <section
       aria-label="سحب طلب جديد"
       data-pull-bar
-      className="fixed inset-x-0 bottom-[calc(var(--sys-mobile-nav-h)+env(safe-area-inset-bottom))] z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-2 shadow-overlay md:static md:max-h-none md:rounded-lg md:border md:p-3 md:shadow-none"
+      className="fixed inset-x-0 bottom-[calc(var(--sys-mobile-nav-h)+env(safe-area-inset-bottom))] z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-3 shadow-overlay md:static md:max-h-none md:rounded-lg md:border md:p-3 md:shadow-none"
     >
       {!canPull ? (
         <p className="text-sm text-[var(--sys-muted-foreground)]">
@@ -121,13 +121,13 @@ export function PullBar({
             <p role="status" className="text-note leading-snug text-[var(--sys-destructive)]">
               {message}
               {!queue.error && data.refusal?.code === 'UNTOUCHED_ORDER' && data.refusal.orderId && (
-                <button
+                <Button variant="quiet"
                   type="button"
                   onClick={() => onShowOrder(data.refusal!.orderId!)}
                   className="ms-1 inline-flex min-h-11 items-center font-bold underline"
                 >
                   افتحي الطلب {data.refusal.orderNumber ?? ''} وسجّلي محاولة
-                </button>
+                </Button>
               )}
             </p>
           ) : (

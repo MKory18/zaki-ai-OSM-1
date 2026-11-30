@@ -176,7 +176,7 @@ export function ShughliDesk<O extends DeskOrder>({
 
   const row = (o: O, when?: string | null) => (
     <li key={o.id}>
-      <button
+      <Button variant="quiet"
         type="button"
         onClick={() => {
           setFind('');
@@ -187,7 +187,7 @@ export function ShughliDesk<O extends DeskOrder>({
         <OrderStateBadge state={o.state} testStore={o.testStore} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-[var(--sys-heading)]">
-            <span dir="ltr" className="font-semibold">{o.orderNumber}</span> · <span dir="auto">{o.customer.fullName}</span>
+            <bdi dir="ltr" className="font-semibold">{o.orderNumber}</bdi> · <span dir="auto">{o.customer.fullName}</span>
           </span>
           <span className="block truncate text-note text-[var(--sys-muted-foreground)]">
             {o.items[0]?.productName}
@@ -195,7 +195,7 @@ export function ShughliDesk<O extends DeskOrder>({
           </span>
         </span>
         <span className="shrink-0 text-note font-semibold text-[var(--sys-primary)]">{o.id === order?.id ? 'مفتوح' : 'افتحيه'}</span>
-      </button>
+      </Button>
     </li>
   );
   const whenOf = (o: O) => o.dueWords ?? (o.dueAt ? `الجاي ${arDateTime(o.dueAt)}` : null);

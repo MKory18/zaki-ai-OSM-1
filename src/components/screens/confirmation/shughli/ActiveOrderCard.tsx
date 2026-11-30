@@ -1,5 +1,6 @@
 'use client';
 
+import { returnPercent } from '@/lib/shughli/my-day-words';
 import React from 'react';
 import { RiShieldFlashLine, RiSparkling2Line } from '@remixicon/react';
 import { Card } from '@/components/ui/Card';
@@ -104,7 +105,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
         <header className="flex flex-wrap items-center gap-2">
           <OrderStateBadge state={order.state} testStore={order.testStore} />
           <span className="inline-flex items-center gap-1">
-            <span className="font-semibold text-[var(--sys-heading)]" dir="ltr">{order.orderNumber}</span>
+            <strong className="font-semibold text-[var(--sys-heading)]" dir="ltr">{order.orderNumber}</strong>
             <CopyValue text={orderNumberToCopy(order.orderNumber)} noun="رقم الطلب" shown={order.orderNumber} />
           </span>
           {attemptWords && !closed && <span className="text-note font-medium text-[var(--sys-warning)]">{attemptWords}</span>}
@@ -145,7 +146,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
         {risk && (
           <p>
             <span className={`rounded-md border px-2 py-0.5 text-note ${RISK_LABEL[risk.tier].cls}`}>
-              {RISK_LABEL[risk.tier].text} · {Math.round(risk.returnRate * 100)}% مرتجع من {risk.orders} طلب
+              {RISK_LABEL[risk.tier].text} · {returnPercent(risk.returnRate)}% مرتجع من {risk.orders} طلب
             </span>
           </p>
         )}

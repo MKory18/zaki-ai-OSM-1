@@ -53,3 +53,6 @@ export interface NextPull {
 
 /** Said under the numbers. The numerator is held to today's pulls, so the figure cannot pass 100%. */
 export const RATE_FORMULA_AR = 'نسبة التأكيد = اللي أكّدتيه من سحبات اليوم ÷ سحبات اليوم';
+
+/** The return rate the server sent (0–1), as the whole percent the card prints — a display rounding, the figure itself is the server's. */
+export const returnPercent = (rate: number): number => Math.round(rate * 100);

@@ -190,7 +190,7 @@ export function OutcomeButtons({
       )}
 
       <div className="space-y-2">
-        <button
+        <Button variant="quiet"
           type="button"
           aria-expanded={other}
           onClick={() => setOther((v) => !v)}
@@ -198,7 +198,7 @@ export function OutcomeButtons({
         >
           غير هيك
           <RiArrowDownSLine className={`h-4 w-4${other ? ' rotate-180' : ''}`} aria-hidden />
-        </button>
+        </Button>
         {other && (
           <div role="group" aria-label="غير هيك" className="space-y-2">
             <div className="grid grid-cols-3 gap-2">

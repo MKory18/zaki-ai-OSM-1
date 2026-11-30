@@ -108,6 +108,7 @@ describe('who acts on these settings', () => {
       .filter((f) => !own.some((o) => f.path.startsWith(o)))
       .filter((f) => /from ['"][^'"]*confirmation-center\/(settings-model|store-settings|conflicts|desk-context|pull-decision|center-pull)['"]/.test(f.text))
       .map((f) => f.path);
-    expect(outside).toEqual(['app/api/confirmation/pull/route.ts']);
+    // ADDED 2026-11-30 (S3 «شغلي»): the agent's own day reads the store's centre settings (read only) to say what the pull bar may do.
+    expect(outside).toEqual(['app/api/confirmation/pull/route.ts', 'lib/shughli/my-day.ts']);
   }, 60_000);
 });

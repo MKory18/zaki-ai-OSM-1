@@ -1460,17 +1460,21 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   );
 
   /* The governorate's select, on whichever card needs it — the same on both layouts. */
-  const regionGateFor = (order: OrderRow) =>
-    lacksRegion(order) &&
-    !readOnly && (
+  const regionGateFor = (order: OrderRow) => {
+    const locked = needsContact(order);
+    return (
+      lacksRegion(order) &&
+      !readOnly && (
       <RegionGate
         order={order}
-        locked={needsContact(order)}
+        locked={locked}
         contactFirst={contactFirstText}
         busy={busyId === order.id}
         onSave={(regionId) => void saveRegion(order, regionId)}
       />
+      )
     );
+  };
   const createModal = canCreate && !readOnly && (
     <CreateOrderModal
       isOpen={creating}
@@ -1514,11 +1518,11 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
   );
 
   /* «شغلي» — her own desk only: a colleague's desk, read through the picker, is drawn below as it always was. */
-  if (layout === 'shughli' && !readOnly) {
-    return (
-      <PageShell title="شغلي" width="wide">
+  const useShughli = layout === 'shughli' && !readOnly;
+  const shughliBody = useShughli && (
+    <>
         {createModal}
-        <ShughliDesk<OrderRow>
+        <ShughliDesk
           data={data}
           queue={queue}
           canPull={canPull}
@@ -1588,15 +1592,15 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
           onCreate={() => setCreating(true)}
         />
         {overlays}
-      </PageShell>
-    );
-  }
+    </>
+  );
 
   return (
     <PageShell
       title={routeLabel('/confirmation/mine')}
       width="wide"
       actions={
+        !useShughli &&
         canCreate &&
         !readOnly && (
           <Button size="sm" onClick={() => setCreating(true)} className="flex items-center space-x-1.5">
@@ -1606,6 +1610,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
         )
       }
     >
+      {useShughli ? shughliBody : <>
       {createModal}
       {deskHead}
       {canPull && !readOnly && (
@@ -1773,7 +1778,18 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
               lock={proofLock(order)}
               contactFirstText={contactFirstText}
               holderId={holderId}
-              regionGate={regionGateFor(order)}
+              regionGate={
+                lacksRegion(order) &&
+                !readOnly && (
+                  <RegionGate
+                    order={order}
+                    locked={needsContact(order)}
+                    contactFirst={contactFirstText}
+                    busy={busyId === order.id}
+                    onSave={(regionId) => void saveRegion(order, regionId)}
+                  />
+                )
+              }
               presses={{
                 onOpenOrder: (o) => setOpenOrderId(o.id),
                 onNoAnswer: (o) => logAttempt(o, 'PHONE', 'NO_ANSWER'),
@@ -1806,6 +1822,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       {tab === 'done' && doneList}
 
       {overlays}
+      </>}
     </PageShell>
   );
 }

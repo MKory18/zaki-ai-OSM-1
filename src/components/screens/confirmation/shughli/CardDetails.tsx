@@ -79,9 +79,9 @@ export function CardDetails({
   const governorate = governorateOf(order.region?.name, order.customer.city);
   return (
     <div className="border-t border-[var(--sys-border)] pt-1">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full items-center text-start text-sm font-semibold text-[var(--sys-heading)]">
+      <Button variant="quiet" type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full items-center text-start text-sm font-semibold text-[var(--sys-heading)]">
         تفاصيل وتعديل
-      </button>
+      </Button>
       {open && (
         <div className="space-y-3 text-sm">
           <dl className="space-y-1 text-note">

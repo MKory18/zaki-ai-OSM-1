@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId, useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { RiArrowDownSLine } from '@remixicon/react';
 import { Card } from '@/components/ui/Card';
 
@@ -30,7 +31,7 @@ export function FoldCard({
   const id = useId();
   return (
     <Card padding="none">
-      <button
+      <Button variant="quiet"
         type="button"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -53,7 +54,7 @@ export function FoldCard({
           </span>
         )}
         <RiArrowDownSLine className={`h-4 w-4 shrink-0 text-[var(--sys-muted)]${open ? ' rotate-180' : ''}`} aria-hidden />
-      </button>
+      </Button>
       {open && (
         <div id={id} className="space-y-3 border-t border-[var(--sys-border)] p-3">
           {children}
