@@ -6,14 +6,14 @@ import { mayBeHandedAnOrder } from './confirmation-queue';
 import { deriveCoreState, getZone } from './order-state';
 import { LOST_STATUSES } from './winback';
 import { DELIVERED_STATUSES, type CustomerVerdict } from './winback-customer';
-import { DEFAULT_PIECES, winbackPriceFor, type Pieces, type WinbackPrices } from './winback-prices';
+import { DEFAULT_PIECES, winbackPriceFor, type WinbackPrices } from './winback-prices';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
  * «وزّع على الموظفات» — A MANAGER OFFERS MANY CANCELLED ORDERS AGAIN AT ONCE, EACH TO AN AGENT'S PRIVATE LIST.
  *
- * The owner's ruling 25/11 («A + 1 (modified)»): every new order is made by the ONE win-back creator (`POST /api/confirmation/winback`'s
- * `offerOne`, in its own file — this module makes no order) at the owner's 3-piece win-back price, and is then handed to an agent's
+ * The owner's ruling 25/11 («A + 1 (modified)»): every new order is made by the ONE win-back creator (`offerOne` in
+ * `winback-creator.ts` — this module makes no order) at the owner's 3-piece win-back price, and is then handed to an agent's
  * PRIVATE win-back list (`winback-private-list.ts`) — OUTSIDE her hand limit, so no agent's cap is read or spent here. The cancelled
  * order is never touched: the creator links the new one to it (`replacesOrderId`, unique — the database itself refuses a second offer on
  * one cancelled order, even from two managers pressing at once).
@@ -42,6 +42,8 @@ export const SKIP_CODES = [
   'CURRENCY_MISMATCH',
   'NO_LINES',
   'PRICE_BELOW_COST',
+  // A store's new win-back rules only (`winback-offers.ts`): the price comes from the product's own offers.
+  'NO_WINBACK_OFFER',
 ] as const;
 export type SkipCode = (typeof SKIP_CODES)[number];
 
@@ -54,6 +56,7 @@ export const SKIP_AR: Record<SkipCode, string> = {
   CURRENCY_MISMATCH: 'عملة الطلب غير عملة سعر الاسترجاع',
   NO_LINES: 'الطلب ما فيه بضاعة',
   PRICE_BELOW_COST: 'سعر الاسترجاع أقل من تكلفة البضاعة',
+  NO_WINBACK_OFFER: 'المنتج موقوف أو ما إلو عرض متاح للاسترجاع',
 };
 
 export interface BulkCandidate {
@@ -66,14 +69,21 @@ export interface BulkCandidate {
   oldCost: number;
   /** What ONE piece of the new order costs (`winbackUnitCost`: the owner's fixed figure, else the old order's cost per piece). */
   unitCost: number;
+  /** Why it was lost, and the offer it was sold on — read by a store's new rules to price it from the product's offers. */
+  rejectionReason?: string | null;
+  offerId?: string | null;
 }
+
+/** What one candidate would be offered at, or why it has no price. */
+export type BulkQuote = { ok: true; price: number; pieces: number; oldPieces: number } | { ok: false; code: SkipCode };
 
 export interface PlannedRow {
   orderId: string;
   orderNumber: string;
   agentId: string;
   price: number;
-  pieces: Pieces;
+  /** 1 or 3 under «أسعار الاسترجاع»; the offer's own pieces under a store's new rules. */
+  pieces: number;
   /** The cancelled order's own pieces (paid + free) — shown to the agent, never a reason. */
   oldPieces: number;
 }
@@ -94,6 +104,8 @@ export function planBulk(input: {
   customers: ReadonlyMap<string, CustomerVerdict>;
   liveCustomers: ReadonlySet<string>;
   prices: WinbackPrices;
+  /** A store's new win-back rules price from the product's offers: when given, `prices` is not read. */
+  quote?: (candidate: BulkCandidate) => BulkQuote;
 }): BulkPlan {
   const want = Math.max(0, Math.min(BULK_MAX, Math.floor(input.count)));
   const skipped: Partial<Record<SkipCode, number>> = {};
@@ -125,13 +137,14 @@ export function planBulk(input: {
       skip('CUSTOMER_HAS_LIVE_ORDER');
       continue;
     }
-    const price = winbackPriceFor(c.lines, input.prices, c.currency);
+    const price: BulkQuote = input.quote ? input.quote(c) : winbackPriceFor(c.lines, input.prices, c.currency);
     if (!price.ok) {
       skip(price.code);
       continue;
     }
     // Never below what the goods cost: a win-back sold at a loss is not one (pending the coordinator — see the PR).
-    if (price.price < c.unitCost * DEFAULT_PIECES) {
+    // An offer under a store's new rules is held to the cost where it is priced (`allowedWinbackOffers`).
+    if (!input.quote && price.price < c.unitCost * DEFAULT_PIECES) {
       skip('PRICE_BELOW_COST');
       continue;
     }
@@ -153,6 +166,8 @@ type OrderRow = {
   quantity: number | null;
   freeQuantity: number | null;
   estimatedCostOfGoods: number | null;
+  rejectionReason?: string | null;
+  offerId?: string | null;
   items: Array<{ productId: string; quantity: number; freeQuantity: number | null }>;
 };
 
@@ -161,7 +176,11 @@ export function toCandidate(o: OrderRow): BulkCandidate {
   const lines = o.items.length
     ? o.items.map((l) => ({ productId: l.productId, quantity: l.quantity, freeQuantity: l.freeQuantity ?? 0 }))
     : [{ productId: o.productId, quantity: o.quantity ?? 1, freeQuantity: o.freeQuantity ?? 0 }];
-  return { orderId: o.id, orderNumber: o.orderNumber, customerId: o.customerId, currency: o.currency, lines, oldCost: Number(o.estimatedCostOfGoods ?? 0), unitCost: 0 };
+  return {
+    orderId: o.id, orderNumber: o.orderNumber, customerId: o.customerId, currency: o.currency, lines, oldCost: Number(o.estimatedCostOfGoods ?? 0), unitCost: 0,
+    ...(o.rejectionReason !== undefined ? { rejectionReason: o.rejectionReason } : {}),
+    ...(o.offerId !== undefined ? { offerId: o.offerId } : {}),
+  };
 }
 
 export const CANDIDATE_SELECT = {
@@ -173,6 +192,8 @@ export const CANDIDATE_SELECT = {
   quantity: true,
   freeQuantity: true,
   estimatedCostOfGoods: true,
+  rejectionReason: true,
+  offerId: true,
   items: { select: { productId: true, quantity: true, freeQuantity: true }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderSelect;
 

@@ -88,7 +88,7 @@ export function offeredBeforeWhere(scope: { companyId: string; storeId: string }
  */
 export async function handToList(
   client: Client,
-  input: { companyId: string; storeId: string; orderId: string; agentId: string; byUserId: string; now: Date; rehand?: boolean }
+  input: { companyId: string; storeId: string; orderId: string; agentId: string; byUserId: string | null; now: Date; rehand?: boolean }
 ): Promise<boolean> {
   const won = await client.order.updateMany({
     where: {

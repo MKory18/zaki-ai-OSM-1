@@ -187,7 +187,16 @@ export const REJECTION_REASON_AR: Record<string, string> = {
   NO_ANSWER_5_ATTEMPTS: 'أُغلق بعد خمس محاولات بلا ردّ',
   MODERATOR_DATA_ERROR: 'خطأ إدخال من المُعدِّل',
   OTHER: 'سبب آخر',
+  // Written by the system alone (WINBACK_NO_ANSWER_CLOSE below); it is not in REJECTION_REASONS, so no door accepts it from a hand.
+  WINBACK_NO_ANSWER: 'استرجاع بلا ردّ — إلغاء نهائي',
 };
+
+/**
+ * A WIN-BACK ORDER UNDER A STORE'S NEW WIN-BACK RULES ENDS ON ITS FIRST «لا يرد» (the confirmation centre, 2.5-D): final, and it never
+ * drops into win-back again (it is itself a second chance). Its own code, so no report reads three calls where there was one. Not a
+ * member of REJECTION_REASONS: no picker offers it and every door that checks a typed reason refuses it.
+ */
+export const WINBACK_NO_ANSWER_CLOSE = { reason: 'WINBACK_NO_ANSWER', note: 'AUTO_CLOSE_WINBACK_NO_ANSWER' } as const;
 
 /** No-answer attempts before the order closes itself (contract: 1/2/3). */
 export const NO_ANSWER_LIMIT = 3;

@@ -1180,6 +1180,9 @@ model Order {
   winbackListAt             DateTime?
   /// When it reached the CURRENT list (the hand-out, or an auto-move): «untouched» is read from here.
   winbackListSince          DateTime?
+  /// Stage 6 of the confirmation centre: set only on a win-back order made under its store's new win-back rules (`winback-offers.ts`):
+  /// why the original was lost, its product, and the offer the agent picked. Never a price list: the server prices each time. Null otherwise.
+  winbackTerms              Json?
   // Stage 9 — what the customer actually paid at the door. Set only on a
   // partial delivery, and it INCLUDES the full delivery fee: the courier
   // travelled whether or not every line was taken, so the fee is never

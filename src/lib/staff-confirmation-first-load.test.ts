@@ -145,7 +145,14 @@ describe('what an agent downloads before «طلباتي» draws', () => {
    * equal to main's. The 56 bytes are how CI's build splits the shared chunks once a new public route exists. The ceiling is
    * CI's reading rounded up to the next hundredth and then one more, as on 19/11. Still never above 416.
    */
-  const CEILING_KB = 413.39;
+  /*
+   * MOVED 2026-11-30, 413.39 → 414.9, «شغلي» (the confirmation centre's stage 3). The room was 0.006 KB. The new screen is its own chunk
+   * (`next/dynamic`, ssr off): its card, pull bar, tracker and lists are in no chunk of this route. What the route does gain is the wiring that
+   * keeps ONE desk under two layouts — the second layout's call with its presses, the two presses the card never had («رقم خاطئ», «العميل أجاب»),
+   * the filled «اتصال» of the contact strip and the late helper reading. NOT MEASURED LOCALLY (no production build is run on this machine): the
+   * figure is an upper bound for CI's «Payload budget» step, which prints the real reading — bring the ceiling down to it. Still never above 416.
+   */
+  const CEILING_KB = 414.9;
 
   it(`keeps /confirmation/mine at or under ${CEILING_KB} KB of JS, gzipped`, () => {
     if (!measurable()) return noBuild();

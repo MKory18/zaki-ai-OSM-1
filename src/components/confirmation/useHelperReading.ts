@@ -26,22 +26,27 @@ export function useHelperReading(call: { orderId: string; startedAt: number } | 
     if (!orderId || startedAt === null) return;
     let live = true;
     let found = false;
-    const timers = TRIES_MS.map((ms) =>
-      window.setTimeout(async () => {
-        if (!live || found) return;
-        try {
-          const r = await apiJson<{ reading: HelperReading | null }>(`/api/call-helper/reading?orderId=${encodeURIComponent(orderId)}`);
-          if (!live || found || !r.reading || r.reading.startedAt < startedAt - BEFORE_PRESS_MS) return;
-          found = true;
-          setReading(r.reading);
-        } catch {
-          // Nothing to show is not an error: the sheet keeps its own order.
-        }
-      }, ms)
-    );
+    const ask = async () => {
+      if (!live || found) return;
+      try {
+        const r = await apiJson<{ reading: HelperReading | null }>(`/api/call-helper/reading?orderId=${encodeURIComponent(orderId)}`);
+        if (!live || found || !r.reading || r.reading.startedAt < startedAt - BEFORE_PRESS_MS) return;
+        found = true;
+        setReading(r.reading);
+      } catch {
+        // Nothing to show is not an error: the sheet keeps its own order.
+      }
+    };
+    const timers = TRIES_MS.map((ms) => window.setTimeout(() => void ask(), ms));
+    // A LATE READING (the app queues it while the phone is offline) is asked for again whenever she comes back to the page.
+    const back = () => {
+      if (document.visibilityState !== 'hidden') void ask();
+    };
+    document.addEventListener('visibilitychange', back);
     return () => {
       live = false;
       timers.forEach((t) => window.clearTimeout(t));
+      document.removeEventListener('visibilitychange', back);
     };
   }, [orderId, startedAt]);
 

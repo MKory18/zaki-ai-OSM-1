@@ -5,7 +5,8 @@ import { readDeskAgents, type DeskCountry } from '@/lib/confirmation-center/desk
 import type { CenterSettings } from '@/lib/confirmation-center/settings-model';
 import { CENTER_SETTINGS_TODAY } from '@/lib/confirmation-center/settings-model';
 import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
-import { CONFIRMATION_RULE } from '@/lib/confirmation-rule';
+import { planAttemptCount } from '@/lib/confirmation-center/no-answer-plan/next-attempt';
+import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { db } from '@/lib/db';
 import { OPEN_CONFIRMATION } from '@/lib/confirmation-queue';
 import type { Bucket, NextStep, SmartFilter } from '@/components/confirmation/distribution/list/model';
@@ -140,8 +141,13 @@ export async function readCenter(args: { companyId: string; storeId: string; cou
   } catch {
     settings = CENTER_SETTINGS_TODAY;
   }
-  // الخطة المحفوظة، وإلا عدد محاولات اليوم الثابت (ملف القاعدة المحفوظة مقفول على الباب والمحرّك).
-  const attemptsMax = settings.noAnswerPlan ? settings.noAnswerPlan.attempts.length + 1 : CONFIRMATION_RULE.attempts;
+  // الخطة المحفوظة، وإلا خطوات قاعدة اليوم (عدد المحاولات = الخطوات + 1).
+  let attemptsMax = 5;
+  try {
+    attemptsMax = settings.noAnswerPlan ? planAttemptCount(settings.noAnswerPlan) : (await confirmationRuleOnce(db, companyId, now.getTime())()).steps.length + 1;
+  } catch {
+    attemptsMax = 5;
+  }
   let forced = { noAnswer: false, winback: false };
   try {
     // الساعات الإجبارية بتشتغل بوضع «بالقواعد» بس — زي ما السحب بيعمل.

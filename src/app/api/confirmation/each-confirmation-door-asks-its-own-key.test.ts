@@ -21,6 +21,8 @@ const { db, requireContext, current } = vi.hoisted(() => ({
     order: { findFirst: vi.fn(), updateMany: vi.fn() },
     orderIssue: { findFirst: vi.fn(), findMany: vi.fn(async () => []), update: vi.fn(), create: vi.fn() },
     orderStatusLog: { findFirst: vi.fn(async () => null) },
+    // the win-back list reads the store's own win-back rules (confirmation centre, stage 6): none saved here
+    company: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(),
   },
   requireContext: vi.fn(),

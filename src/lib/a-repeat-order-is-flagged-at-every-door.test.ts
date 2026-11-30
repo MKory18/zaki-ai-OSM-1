@@ -23,7 +23,7 @@ const DOORS: Record<string, string> = {
 /** Files that create an order and are NOT a customer asking now — each with the reason, so the list is an argument. */
 const EXEMPT: Record<string, string> = {
   'src/lib/replacement-order.ts': 'a replacement is a repeat of the same sale on purpose (and carries replacesOrderId)',
-  'src/app/api/confirmation/winback/route.ts': 'a win-back is a second offer for a lost order on purpose',
+  'src/lib/winback-creator.ts': 'a win-back is a second offer for a lost order on purpose',
   'src/lib/order-migration.ts': 'dated history brought over from the old system, not a customer typing now',
 };
 
