@@ -115,8 +115,15 @@ const HAND_ALLOWED = new Map<string, { n: number; because: string }>([
   // The confirm guard's refusal (2/11) names the other orders by number, colleague and time and carries NO order id on purpose
   // (and no customer data), so there is no order to open from the number — the number is what a person says out loud.
   ['src/components/orders/TwinConfirmedDialog.tsx', { n: 1, because: 'الرقم من جواب الباب الذي لا يحمل معرّف الطلب عن قصد — لا رابط يُفتح منه' }],
+  // «شغلي» (30/11, the confirmation centre’s stage 3), three places:
+  // the open card, for the desk card’s own reason — a number that opened the order would be the way around «افتح وعدّل», locked until she has rung;
+  ['src/components/screens/confirmation/shughli/ActiveOrderCard.tsx', { n: 1, because: 'رقم يفتح الطلب يتخطّى قفل «افتح وعدّل» قبل الاتصال — وزرّ النسخ جنبه' }],
+  // …her other orders, one line each, where the whole line is the button that opens the card;
+  ['src/components/screens/confirmation/shughli/ShughliDesk.tsx', { n: 1, because: 'السطر كلّه زرّ يفتح البطاقة — لا زرّ داخل زرّ' }],
+  // …and the pull bar’s link to the untouched order, as in the pull panel.
+  ['src/components/screens/confirmation/shughli/PullBar.tsx', { n: 1, because: 'الرقم داخل جملة على زرّ — لا زرّ داخل زرّ' }],
 ]);
-const HAND_ALLOWED_CEILING = 10;
+const HAND_ALLOWED_CEILING = 13;
 
 /**
  * R6 — raw `navigator.clipboard.writeText` still on screens. Seven copy a

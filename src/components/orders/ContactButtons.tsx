@@ -47,7 +47,10 @@ export function ContactButtons({
   preferApp,
   callHref,
   omsChat,
+  leadCall,
 }: {
+  /** «شغلي»: «اتصال» is the large, filled one of the row; the others keep their look. */
+  leadCall?: boolean;
   /**
    * A customer's own number with no order behind it (the customers screen): WhatsApp asks «واتساب OMS» or «واتساب الخارجي»
    * like an order's strip does (the owner, 27/11). Off for a courier's office or a rep — they are not the inbox's.
@@ -360,7 +363,11 @@ export function ContactButtons({
         <a
           href={helperHref ?? tel}
           title="اتصال"
-          className={btn}
+          className={
+            leadCall
+              ? 'inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-lg bg-[var(--sys-primary)] px-4 text-sm font-bold text-[var(--sys-primary-foreground)] md:flex-none'
+              : btn
+          }
           onClick={() => {
             noteContact('PHONE', 'OPENED');
             // The time on this call is not idle time (IdleGuard, the owner's ruling 4/11).

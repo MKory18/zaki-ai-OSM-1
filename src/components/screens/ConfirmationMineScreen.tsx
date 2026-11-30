@@ -54,6 +54,7 @@ import { CALL_PROOF_WORDS, CLIENT_MARGIN_MS, MIN_CALL_MS, secondsLeft, type Call
 import { flushContactLines, openedWaiting } from '@/lib/contact-line';
 import { onAndroid } from '@/lib/call-helper/android';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import type { ShughliDesk as ShughliDeskType } from './confirmation/shughli/ShughliDesk';
 import {
   ATTEMPT_RESULT,
   CALLBACK_REASON,
@@ -97,6 +98,20 @@ const ConfirmationPostponedScreen = dynamic(
   () => import('@/components/screens/ConfirmationPostponedScreen').then((m) => m.ConfirmationPostponedScreen),
   { ssr: false, loading: Opening }
 );
+/* «شغلي» (the confirmation centre's stage 3) — a second LAYOUT of this desk, in its own chunk: whoever keeps «طلباتي» downloads none of it. */
+const ShughliDesk = dynamic(() => import('./confirmation/shughli/ShughliDesk').then((m) => m.ShughliDesk), {
+  ssr: false,
+  loading: Opening,
+}) as unknown as typeof ShughliDeskType;
+
+/** The order she has just taken: of those in her hands that were not there before, the latest claim. */
+const justTaken = (before: MineResponse | null, after: MineResponse | null): string | null => {
+  if (!after) return null;
+  const had = new Set(before ? [...before.work, ...before.noAnswer].map((o) => o.id) : []);
+  const fresh = [...after.work, ...after.noAnswer].filter((o) => !had.has(o.id));
+  fresh.sort((a, b) => String(b.claimedAt ?? '').localeCompare(String(a.claimedAt ?? '')));
+  return fresh[0]?.id ?? null;
+};
 
 /**
  * /confirmation/mine — two sections: in-confirmation (workable) and
@@ -104,6 +119,9 @@ const ConfirmationPostponedScreen = dynamic(
  *
  * Every number here — COD, risk tier, attempt counter — comes from the API.
  * The screen renders and sends; it never decides.
+ *
+ * TWO LAYOUTS OF ONE DESK. `layout="shughli"` draws «شغلي» (`confirmation/shughli/ShughliDesk`) over the very same reads, senders and dialogs
+ * below; which one a person gets is the page's question (`lib/shughli/screen-layout.ts`). A colleague's desk is drawn the classic way in both.
  */
 
 interface RiskInfo {
@@ -401,8 +419,11 @@ function RegionGate({
 /** The phone's clock, read ONLY inside an event handler (a «اتصال» press) — never during a render. */
 const phoneClock = (): number => Date.now();
 
-export function ConfirmationMineScreen() {
+export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'classic' | 'shughli' } = {}) {
   const toast = useToast();
+  /* «شغلي»: the one order that is open, and when each was last rung from this screen (for the call tracker). */
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [pressedAt, setPressedAt] = useState<Record<string, number>>({});
   // The shared yes/no dialog — «أرجِع «لا يرد» للطابور» asks before it lets a pile go. (Not `confirm`: that is the order's «تأكيد» below.)
   const askFirst = useConfirm();
   // Saves the governorate the way the order screen saves it — and asks why when the server says this authority owes a reason.
@@ -796,6 +817,23 @@ export function ConfirmationMineScreen() {
       }
     );
 
+  /*
+   * TWO OF «شغلي»'S PRESSES THE DESK'S CARD NEVER HAD, SENT AS THE ORDER WINDOW AND THE CALL SHEET ALREADY SEND THEM — same doors, same bodies.
+   * «رقم خاطئ» is the sheet's: one line in the contact log (true once it is written, so the reasons can open). «العميل أجاب» is the order window's:
+   * the line, then the status at the version the card was drawn at.
+   */
+  const wrongNumber = async (order: OrderRow) =>
+    !!(await act(order.id, () => postAttempt(order, attemptBody('PHONE', 'WRONG_NUMBER'))));
+  const answered = (order: OrderRow) =>
+    act(order.id, async () => {
+      await postAttempt(order, attemptBody('PHONE', 'ANSWERED'));
+      await apiJson(`/api/orders/${order.id}/confirmation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'contact_result', result: 'ANSWERED', expectedVersion: order.version }),
+      });
+    });
+
   /** «رفضه كمكرر»: the same order sent again. The door's own reject with the reason that already exists, at the version the card was drawn at. */
   const rejectAsDuplicate = (order: OrderRow) => {
     setDialog(null);
@@ -868,6 +906,8 @@ export function ConfirmationMineScreen() {
   const [sheetRefusal, setSheetRefusal] = useState<string | null>(null);
   const workable = (id: string) => data?.work.find((o) => o.id === id) ?? data?.noAnswer.find((o) => o.id === id) ?? null;
   const startCall = (order: OrderRow) => {
+    // «شغلي»: the order being rung stays the open one, whichever list the answer moves it to.
+    setActiveId(order.id);
     setCallOrder(order);
     setSheetRefusal(null);
     call.start(order.id);
@@ -1045,6 +1085,7 @@ export function ConfirmationMineScreen() {
     }
     setTab(wanted);
     setFindOpen('');
+    setActiveId(orderId);
     setFocusId(orderId);
   };
   /**
@@ -1062,7 +1103,8 @@ export function ConfirmationMineScreen() {
       const refused = (await queue.pull()) ? null : queue.lastRefusal?.current;
       if (refused === null) {
         await queue.reload();
-        await load();
+        const taken = justTaken(desk, await load());
+        if (taken) setActiveId(taken);
         // What she has just pulled is a call she owes: it is under «اتصلي هلّق».
         setTab('work');
         setFindOpen('');
@@ -1212,311 +1254,60 @@ export function ConfirmationMineScreen() {
         ? [...noAnswer.map((order) => ({ order })), ...closedToday.map((order) => ({ order, closed: true }))]
         : [];
 
-  return (
-    <PageShell
-      title={routeLabel('/confirmation/mine')}
-      width="wide"
-      actions={
-        canCreate &&
-        !readOnly && (
-          <Button size="sm" onClick={() => setCreating(true)} className="flex items-center space-x-1.5">
-            <RiAddCircleLine className="w-4 h-4" />
-            <span>إنشاء طلب</span>
-          </Button>
-        )
-      }
-    >
-      {canCreate && !readOnly && (
-        <CreateOrderModal
-          isOpen={creating}
-          onClose={() => setCreating(false)}
-          onSuccess={() => {
-            void load();
-            void queue.reload();
-          }}
-        />
-      )}
-      {/*
-        THE HEAD OF THE DESK — the watcher's picker and «تحديث», «قراءة بس», «الشغل أول» and the watcher's return press — drawn by
-        `DeskHead` (R8b, 18/11). Every condition stays here, word for word: the banner only on her own desk and only when the server
-        sent `due` and there is something owed or something to pull; the return press only on a colleague's desk, with the server's
-        plan, for the holder of the key its door asks — the door decides again.
-      */}
-      <DeskHead
-        desks={desks}
-        watchedId={watched?.id ?? ''}
-        onWatch={watch}
-        refreshing={refreshing}
-        onRefresh={() => void refresh()}
-        readOnly={readOnly}
-        watchedName={watchedName}
-        due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}
-        returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}
-        returning={returning}
-        onReturnPile={() => void returnHerPile()}
-      />
-      {canPull && !readOnly && (
-        <PullPanel
-          queue={queue}
-          compact
-          onPulled={async () => {
-            await load();
-            // What she has just pulled is a call she owes: it is under «اتصلي هلّق», and she is looking at it.
-            setTab('work');
-            setFindOpen('');
-          }}
-          onShowOrder={showOrder}
-          workFirst={data.due}
-          onWorkFirst={async (orderId) => openCard(await load(), orderId)}
-        />
-      )}
-      {/* «مساعد الاتصال» — on a phone (where the call sheet is), her own desk only, for the holder of «طلباتي»'s key (the
-          pair door asks the same). A desk at a computer has no phone to pair. */}
-      {phone && holderId && !readOnly && <CallHelperCard onChange={() => void load()} />}
-      {canTakeOnTheLine && !readOnly && (
-        <CustomerOnTheLine
-          onTaken={async (orderId) => {
-            await load();
-            void queue.reload();
-            setOpenOrderId(orderId);
-          }}
-        />
-      )}
-      {error && (
-        <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>
-      )}
-      {notice && (
-        <p className="text-sm text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/30 rounded-lg p-3">{notice}</p>
-      )}
-
-      {/*
-        ── THREE TABS, AND THE COUNT IS ON THE TAB ──
-
-        One list held all three kinds: an order nobody had rung, an order
-        rung twice with nothing, and a hundred she had already confirmed.
-        The second kind was invisible — its only mark was «2/3» inside a
-        button — and the third was a feed she could not search.
-
-        The counts are on the tabs rather than inside them, because the
-        decision «which of these do I do now» is made before she opens
-        either list, and a count she has to click to see cannot inform it.
-      */}
-      {/*
-        A PHONE: ONE STRIP THAT SCROLLS SIDEWAYS, AND ONE SENTENCE (ORD-16).
-
-        Each tab printed its own sentence under its label, so every tab was as wide as its sentence and the four
-        wrapped into four rows, with the underline lined up only on the last. Now the tabs keep their label and
-        count and do not wrap; the sentence of the tab that is OPEN is printed once, under the strip. The other
-        three are still the tab's title, as they were.
-      */}
-      <div role="tablist" aria-label="طلباتي" className={phone ? 'flex items-center gap-2 border-b border-[var(--sys-border)] overflow-x-auto' : 'flex flex-wrap items-center gap-2 border-b border-[var(--sys-border)]'}>
-        <TabButton
-          active={tab === 'work'}
-          onClick={() => setTab('work')}
-          label="اتصلي هلّق"
-          count={data.work.length}
-          note={tabNotes.work}
-          phone={phone}
-        />
-        <TabButton
-          active={tab === 'noAnswer'}
-          onClick={() => setTab('noAnswer')}
-          label="بانتظار"
-          count={data.noAnswer.length}
-          tone={data.noAnswer.length > 0 ? 'warning' : undefined}
-          note={tabNotes.noAnswer}
-          phone={phone}
-        />
-        <TabButton
-          active={tab === 'done'}
-          onClick={() => setTab('done')}
-          label="أكّدتها"
-          count={confirmed.total}
-          note={tabNotes.done}
-          phone={phone}
-        />
-        {/* Her own postponed orders — the same list the supervisor reads in «المتابعة», drawn
-            here so the agent is not sent to a page of her own for it. No count: the figure
-            this screen has (`waitingLater`) is only the ones for a later day. */}
-        {/* Not on a colleague's desk: that tab is the READER's own postponed list, and under her name it would lie. */}
-        {!readOnly && (
-          <TabButton
-            active={tab === 'postponed'}
-            onClick={() => setTab('postponed')}
-            label="المؤجلة"
-            note={tabNotes.postponed}
-            phone={phone}
-          />
-        )}
-      </div>
-      {phone && <p className="-mt-3 text-note text-[var(--sys-muted)]">{tabNotes[tab]}</p>}
-
-      {(tab === 'work' || tab === 'noAnswer') && (
-      <section>
-        <SectionHead
-          title={tab === 'work' ? 'اتصلي هلّق' : 'بانتظار'}
-          count={rows.length}
-          total={tab === 'work' ? data.work.length : data.noAnswer.length + data.closedToday.length}
-          value={findOpen}
-          onChange={setFindOpen}
-          phone={phone}
-          note={
-            tab === 'work' && data.waitingLater > 0
-              ? `و${data.waitingLater} مؤجّلة ليوم لاحق — تعود إلى هنا في موعدها`
-              : tab === 'noAnswer'
-                ? 'الملوَّنة بالأصفر محاولة، وبالبرتقالي محاولتان — والمغلقة للقراءة فقط'
-                : undefined
-          }
-        />
-        <div className="space-y-3">
-          {/*
-            AN EMPTY LIST AND A HIDDEN ONE ARE NOT THE SAME SENTENCE.
-
-            «لا يوجد طلب بيدك الآن» was printed whenever this list rendered
-            nothing — including while the search box above it was holding
-            eleven orders out of view. She types a customer's number, misses
-            a digit, and the screen tells her that her desk is empty. The
-            count in the heading says «0 من 11» at the same moment, so the
-            screen contradicted itself.
-          */}
-          {rows.length === 0 && (
-            <Card plain>
-              {findOpen.trim() ? (
-                <EmptyState
-                  title="لا طلبَ في هذا التبويب يطابق هذا البحث"
-                  why={`لا شيءَ من الـ${tab === 'work' ? data.work.length : data.noAnswer.length + data.closedToday.length} في «${tab === 'work' ? 'اتصلي هلّق' : 'بانتظار'}» يطابق «${findOpen.trim()}» — البحث يمرّ على رقم الطلب والاسم والهاتف.`}
-                  action={{ label: 'امسح البحث', onClick: () => setFindOpen('') }}
-                />
-              ) : tab === 'noAnswer' ? (
-                <EmptyState
-                  title="ما في طلب ما ردّ عليه حدا"
-                  why="هذا التبويب يجمع الطلبات التي جرت محاولة أو محاولتان معها بلا رد — ويخلو عندما تُجاب كلّها أو تُغلَق."
-                />
-              ) : data.noAnswer.length > 0 ? (
-                /* Orders she holds, none of them due: they are under «بانتظار» — «no order in your hands» would be false. */
-                <EmptyState
-                  title="ما في طلب لازم ترني عليه هلّق"
-                  why="الباقي بينتظر وقته في «بانتظار»."
-                />
+  /* The «أكّدتها» list and everything that opens OVER the desk are the same on both layouts. */
+  const doneList = (
+    <DoneList
+      confirmed={confirmed}
+      day={doneDay || confirmed.day}
+      onDay={(day) => {
+        setDoneDay(day);
+        setDonePage(1);
+      }}
+      typed={doneTyped}
+      onTyped={setDoneTyped}
+      onSearch={() => {
+        setDoneQuery(doneTyped.trim());
+        setDonePage(1);
+      }}
+      canReset={!!(doneQuery || doneDay)}
+      onReset={() => {
+        setDoneTyped('');
+        setDoneQuery('');
+        setDoneDay('');
+        setDonePage(1);
+      }}
+      onClearSearch={() => { setDoneTyped(''); setDoneQuery(''); setDonePage(1); }}
+      onNewer={() => setDonePage((p) => Math.max(1, p - 1))}
+      onOlder={() => setDonePage((p) => p + 1)}
+      onOpenOrder={!readOnly && (holderId !== null || userCan(currentUser, 'orders.view')) ? (orderId) => setOpenOrderId(orderId) : undefined}
+      historyHolderId={readOnly ? null : holderId}
+      editsItself={userCan(currentUser, EDIT_CONFIRMED_KEY)}
+      rowActions={readOnly ? undefined : (order) => (
+        <>{order.changeRequests && order.changeRequests.length > 0 ? (
+                <span className="text-note text-[var(--sys-warning)]">طلب تعديل قيد المراجعة</span>
+              ) : onOpenTrolley({ shippingBatchId: order.shippingBatchId, batchStatus: order.shippingBatch?.status }) ? (
+                /* On a trolley still being filled: nothing to ask (the owner's ruling 4/11) — said, with the whole sentence on hover. */
+                <span className="text-note text-[var(--sys-muted-foreground)]" title={ON_TROLLEY_AR}>
+                  على دفعة شحن — ما في تعديل
+                </span>
               ) : (
-                <EmptyState
-                  title="لا يوجد طلب بيدك الآن"
-                  why="اسحب طلباً من مركز التأكيد. ما تسحبه يبقى لك حتى تؤكّده أو ترفضه أو يُحرَّر تلقائيّاً."
-                />
-              )}
-            </Card>
-          )}
-          {rows.map(({ order, closed }) => (
-            <OrderCard
-              key={order.id}
-              order={order}
-              closed={closed}
-              domId={deskCardId(order.id)}
-              flash={flashId === order.id}
-              data={data}
-              readOnly={readOnly}
-              watchedName={watchedName}
-              phone={phone}
-              busy={busyId === order.id}
-              canLogContact={canLogContact}
-              canRaiseIssue={canRaiseIssue}
-              canAskAssistant={canAskAssistant}
-              proofOn={proofOn}
-              lock={proofLock(order)}
-              contactFirstText={contactFirstText}
-              holderId={holderId}
-              regionGate={
-                lacksRegion(order) &&
-                !readOnly && (
-                  <RegionGate
-                    order={order}
-                    locked={needsContact(order)}
-                    contactFirst={contactFirstText}
-                    busy={busyId === order.id}
-                    onSave={(regionId) => void saveRegion(order, regionId)}
-                  />
-                )
-              }
-              presses={{
-                onOpenOrder: (o) => setOpenOrderId(o.id),
-                onNoAnswer: (o) => logAttempt(o, 'PHONE', 'NO_ANSWER'),
-                onUnreachable: (o) => logAttempt(o, 'PHONE', 'UNREACHABLE'),
-                onConfirm: (o) => confirm(o),
-                onDialog: (kind, o) => setDialog({ kind, order: o }),
-                onContacted:
-                  sheetOn || proofOn
-                    ? (o, method) => {
-                        if (method !== 'PHONE') return;
-                        // Every phone press, sheet or not: the card's «لا يرد» starts its thirty seconds now.
-                        if (proofOn) holdFor(o.id, waitMsOf(o));
-                        if (sheetOn) startCall(o);
-                      }
-                    : undefined,
-              }}
-            />
-          ))}
-        </div>
-      </section>
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="sm"
+                  onClick={() => setDialog({ kind: 'change', order })}
+                  disabled={busyId === order.id}
+                >
+                  {/* «تعديل» for the orders she changes herself (`orders.edit_confirmed`, 2/11) — the same word the order window's button uses. */}
+                  {editsNow(currentUser, order, 'CANCEL') ? 'تعديل' : 'طلب تعديل'}
+                </Button>
+              )}</>
       )}
+    />
+  );
 
-      {tab === 'postponed' && !readOnly && <ConfirmationPostponedScreen embedded />}
-
-      {/*
-        «أكّدتها» — a day, a search, the table and its pages, drawn by `DoneList` (R8c, 18/11). The four states, the read they go into
-        and every «may she» stay here: the number opens the order only for a reader who may read it, the history's holder is hers only
-        on her own desk, and the row's presses (drawn below) are not on a colleague's desk at all.
-      */}
-      {tab === 'done' && (
-        <DoneList
-          confirmed={confirmed}
-          day={doneDay || confirmed.day}
-          onDay={(day) => {
-            setDoneDay(day);
-            setDonePage(1);
-          }}
-          typed={doneTyped}
-          onTyped={setDoneTyped}
-          onSearch={() => {
-            setDoneQuery(doneTyped.trim());
-            setDonePage(1);
-          }}
-          canReset={!!(doneQuery || doneDay)}
-          onReset={() => {
-            setDoneTyped('');
-            setDoneQuery('');
-            setDoneDay('');
-            setDonePage(1);
-          }}
-          onClearSearch={() => { setDoneTyped(''); setDoneQuery(''); setDonePage(1); }}
-          onNewer={() => setDonePage((p) => Math.max(1, p - 1))}
-          onOlder={() => setDonePage((p) => p + 1)}
-          onOpenOrder={!readOnly && (holderId !== null || userCan(currentUser, 'orders.view')) ? (orderId) => setOpenOrderId(orderId) : undefined}
-          historyHolderId={readOnly ? null : holderId}
-          editsItself={userCan(currentUser, EDIT_CONFIRMED_KEY)}
-          rowActions={readOnly ? undefined : (order) => (
-            <>{order.changeRequests && order.changeRequests.length > 0 ? (
-                    <span className="text-note text-[var(--sys-warning)]">طلب تعديل قيد المراجعة</span>
-                  ) : onOpenTrolley({ shippingBatchId: order.shippingBatchId, batchStatus: order.shippingBatch?.status }) ? (
-                    /* On a trolley still being filled: nothing to ask (the owner's ruling 4/11) — said, with the whole sentence on hover. */
-                    <span className="text-note text-[var(--sys-muted-foreground)]" title={ON_TROLLEY_AR}>
-                      على دفعة شحن — ما في تعديل
-                    </span>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="quiet"
-                      size="sm"
-                      onClick={() => setDialog({ kind: 'change', order })}
-                      disabled={busyId === order.id}
-                    >
-                      {/* «تعديل» for the orders she changes herself (`orders.edit_confirmed`, 2/11) — the same word the order window's button uses. */}
-                      {editsNow(currentUser, order, 'CANCEL') ? 'تعديل' : 'طلب تعديل'}
-                    </Button>
-                  )}</>
-          )}
-        />
-      )}
-
+  const overlays = (
+    <>
       {dialog?.kind === 'postpone' && (
         <PostponeDialog
           open
@@ -1665,6 +1456,356 @@ export function ConfirmationMineScreen() {
           onRefresh={load}
         />
       )}
+    </>
+  );
+
+  /* The governorate's select, on whichever card needs it — the same on both layouts. */
+  const regionGateFor = (order: OrderRow) =>
+    lacksRegion(order) &&
+    !readOnly && (
+      <RegionGate
+        order={order}
+        locked={needsContact(order)}
+        contactFirst={contactFirstText}
+        busy={busyId === order.id}
+        onSave={(regionId) => void saveRegion(order, regionId)}
+      />
+    );
+  const createModal = canCreate && !readOnly && (
+    <CreateOrderModal
+      isOpen={creating}
+      onClose={() => setCreating(false)}
+      onSuccess={() => {
+        void load();
+        void queue.reload();
+      }}
+    />
+  );
+  /*
+    THE HEAD OF THE DESK — the watcher's picker and «تحديث», «قراءة بس», «الشغل أول» and the watcher's return press — drawn by
+    `DeskHead` (R8b, 18/11). Every condition stays here, word for word: the banner only on her own desk and only when the server
+    sent `due` and there is something owed or something to pull; the return press only on a colleague's desk, with the server's
+    plan, for the holder of the key its door asks — the door decides again.
+  */
+  const deskHead = (
+    <DeskHead
+      desks={desks}
+      watchedId={watched?.id ?? ''}
+      onWatch={watch}
+      refreshing={refreshing}
+      onRefresh={() => void refresh()}
+      readOnly={readOnly}
+      watchedName={watchedName}
+      due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}
+      returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}
+      returning={returning}
+      onReturnPile={() => void returnHerPile()}
+    />
+  );
+  const messages = (
+    <>
+      {error && (
+        <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>
+      )}
+      {notice && (
+        <p className="text-sm text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/30 rounded-lg p-3">{notice}</p>
+      )}
+    </>
+  );
+
+  /* «شغلي» — her own desk only: a colleague's desk, read through the picker, is drawn below as it always was. */
+  if (layout === 'shughli' && !readOnly) {
+    return (
+      <PageShell title="شغلي" width="wide">
+        {createModal}
+        <ShughliDesk<OrderRow>
+          data={data}
+          queue={queue}
+          canPull={canPull}
+          canTakeOnTheLine={canTakeOnTheLine}
+          canLogContact={canLogContact}
+          canRaiseIssue={canRaiseIssue}
+          canAskAssistant={canAskAssistant}
+          canCreate={canCreate}
+          canEodReport={mayWatch && userCan(currentUser, 'reports.view')}
+          mayWriteNote={userCan(currentUser, 'orders.note')}
+          mayReadInsights={userCan(currentUser, 'insights.view')}
+          phone={phone}
+          busyId={busyId}
+          flashId={flashId}
+          activeId={activeId ?? callOrder?.id ?? null}
+          onActivate={setActiveId}
+          matches={matches}
+          proofLock={proofLock}
+          contactFirstText={contactFirstText}
+          holderId={holderId}
+          offsetMs={serverOffsetMs}
+          pressedAt={pressedAt}
+          domId={deskCardId}
+          regionGate={regionGateFor}
+          presses={{
+            onOpenOrder: (o) => setOpenOrderId(o.id),
+            onConfirm: (o) => void confirm(o),
+            onNoAnswer: (o) => void logAttempt(o, 'PHONE', 'NO_ANSWER'),
+            onBusy: (o) => void logAttempt(o, 'PHONE', 'BUSY'),
+            onUnreachable: (o) => void logAttempt(o, 'PHONE', 'UNREACHABLE'),
+            onSchedule: submitPostpone,
+            onReject: submitReject,
+            onWrongNumber: wrongNumber,
+            onAnswered: (o) => void answered(o),
+            onDialog: (kind, o) => setDialog({ kind, order: o }),
+            onContacted: (o, method) => {
+              if (method !== 'PHONE') return;
+              setActiveId(o.id);
+              const at = phoneClock();
+              setPressedAt((p) => ({ ...p, [o.id]: at }));
+              if (proofOn) holdFor(o.id, waitMsOf(o));
+              if (sheetOn) startCall(o);
+            },
+          }}
+          deskHead={deskHead}
+          messages={messages}
+          doneList={doneList}
+          postponed={<ConfirmationPostponedScreen embedded />}
+          postponedOpen={tab === 'postponed'}
+          onPostponedOpen={(open) => setTab(open ? 'postponed' : 'work')}
+          onPulled={async () => {
+            const taken = justTaken(data, await load());
+            if (taken) setActiveId(taken);
+          }}
+          onShowOrder={showOrder}
+          onWorkFirst={async (orderId) => openCard(await load(), orderId)}
+          onTaken={async (orderId) => {
+            await load();
+            void queue.reload();
+            setActiveId(orderId);
+            setOpenOrderId(orderId);
+          }}
+          onReload={async () => {
+            await load();
+            void queue.reload();
+          }}
+          onCreate={() => setCreating(true)}
+        />
+        {overlays}
+      </PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      title={routeLabel('/confirmation/mine')}
+      width="wide"
+      actions={
+        canCreate &&
+        !readOnly && (
+          <Button size="sm" onClick={() => setCreating(true)} className="flex items-center space-x-1.5">
+            <RiAddCircleLine className="w-4 h-4" />
+            <span>إنشاء طلب</span>
+          </Button>
+        )
+      }
+    >
+      {createModal}
+      {deskHead}
+      {canPull && !readOnly && (
+        <PullPanel
+          queue={queue}
+          compact
+          onPulled={async () => {
+            await load();
+            // What she has just pulled is a call she owes: it is under «اتصلي هلّق», and she is looking at it.
+            setTab('work');
+            setFindOpen('');
+          }}
+          onShowOrder={showOrder}
+          workFirst={data.due}
+          onWorkFirst={async (orderId) => openCard(await load(), orderId)}
+        />
+      )}
+      {/* «مساعد الاتصال» — on a phone (where the call sheet is), her own desk only, for the holder of «طلباتي»'s key (the
+          pair door asks the same). A desk at a computer has no phone to pair. */}
+      {phone && holderId && !readOnly && <CallHelperCard onChange={() => void load()} />}
+      {canTakeOnTheLine && !readOnly && (
+        <CustomerOnTheLine
+          onTaken={async (orderId) => {
+            await load();
+            void queue.reload();
+            setOpenOrderId(orderId);
+          }}
+        />
+      )}
+      {messages}
+
+      {/*
+        ── THREE TABS, AND THE COUNT IS ON THE TAB ──
+
+        One list held all three kinds: an order nobody had rung, an order
+        rung twice with nothing, and a hundred she had already confirmed.
+        The second kind was invisible — its only mark was «2/3» inside a
+        button — and the third was a feed she could not search.
+
+        The counts are on the tabs rather than inside them, because the
+        decision «which of these do I do now» is made before she opens
+        either list, and a count she has to click to see cannot inform it.
+      */}
+      {/*
+        A PHONE: ONE STRIP THAT SCROLLS SIDEWAYS, AND ONE SENTENCE (ORD-16).
+
+        Each tab printed its own sentence under its label, so every tab was as wide as its sentence and the four
+        wrapped into four rows, with the underline lined up only on the last. Now the tabs keep their label and
+        count and do not wrap; the sentence of the tab that is OPEN is printed once, under the strip. The other
+        three are still the tab's title, as they were.
+      */}
+      <div role="tablist" aria-label="طلباتي" className={phone ? 'flex items-center gap-2 border-b border-[var(--sys-border)] overflow-x-auto' : 'flex flex-wrap items-center gap-2 border-b border-[var(--sys-border)]'}>
+        <TabButton
+          active={tab === 'work'}
+          onClick={() => setTab('work')}
+          label="اتصلي هلّق"
+          count={data.work.length}
+          note={tabNotes.work}
+          phone={phone}
+        />
+        <TabButton
+          active={tab === 'noAnswer'}
+          onClick={() => setTab('noAnswer')}
+          label="بانتظار"
+          count={data.noAnswer.length}
+          tone={data.noAnswer.length > 0 ? 'warning' : undefined}
+          note={tabNotes.noAnswer}
+          phone={phone}
+        />
+        <TabButton
+          active={tab === 'done'}
+          onClick={() => setTab('done')}
+          label="أكّدتها"
+          count={confirmed.total}
+          note={tabNotes.done}
+          phone={phone}
+        />
+        {/* Her own postponed orders — the same list the supervisor reads in «المتابعة», drawn
+            here so the agent is not sent to a page of her own for it. No count: the figure
+            this screen has (`waitingLater`) is only the ones for a later day. */}
+        {/* Not on a colleague's desk: that tab is the READER's own postponed list, and under her name it would lie. */}
+        {!readOnly && (
+          <TabButton
+            active={tab === 'postponed'}
+            onClick={() => setTab('postponed')}
+            label="المؤجلة"
+            note={tabNotes.postponed}
+            phone={phone}
+          />
+        )}
+      </div>
+      {phone && <p className="-mt-3 text-note text-[var(--sys-muted)]">{tabNotes[tab]}</p>}
+
+      {(tab === 'work' || tab === 'noAnswer') && (
+      <section>
+        <SectionHead
+          title={tab === 'work' ? 'اتصلي هلّق' : 'بانتظار'}
+          count={rows.length}
+          total={tab === 'work' ? data.work.length : data.noAnswer.length + data.closedToday.length}
+          value={findOpen}
+          onChange={setFindOpen}
+          phone={phone}
+          note={
+            tab === 'work' && data.waitingLater > 0
+              ? `و${data.waitingLater} مؤجّلة ليوم لاحق — تعود إلى هنا في موعدها`
+              : tab === 'noAnswer'
+                ? 'الملوَّنة بالأصفر محاولة، وبالبرتقالي محاولتان — والمغلقة للقراءة فقط'
+                : undefined
+          }
+        />
+        <div className="space-y-3">
+          {/*
+            AN EMPTY LIST AND A HIDDEN ONE ARE NOT THE SAME SENTENCE.
+
+            «لا يوجد طلب بيدك الآن» was printed whenever this list rendered
+            nothing — including while the search box above it was holding
+            eleven orders out of view. She types a customer's number, misses
+            a digit, and the screen tells her that her desk is empty. The
+            count in the heading says «0 من 11» at the same moment, so the
+            screen contradicted itself.
+          */}
+          {rows.length === 0 && (
+            <Card plain>
+              {findOpen.trim() ? (
+                <EmptyState
+                  title="لا طلبَ في هذا التبويب يطابق هذا البحث"
+                  why={`لا شيءَ من الـ${tab === 'work' ? data.work.length : data.noAnswer.length + data.closedToday.length} في «${tab === 'work' ? 'اتصلي هلّق' : 'بانتظار'}» يطابق «${findOpen.trim()}» — البحث يمرّ على رقم الطلب والاسم والهاتف.`}
+                  action={{ label: 'امسح البحث', onClick: () => setFindOpen('') }}
+                />
+              ) : tab === 'noAnswer' ? (
+                <EmptyState
+                  title="ما في طلب ما ردّ عليه حدا"
+                  why="هذا التبويب يجمع الطلبات التي جرت محاولة أو محاولتان معها بلا رد — ويخلو عندما تُجاب كلّها أو تُغلَق."
+                />
+              ) : data.noAnswer.length > 0 ? (
+                /* Orders she holds, none of them due: they are under «بانتظار» — «no order in your hands» would be false. */
+                <EmptyState
+                  title="ما في طلب لازم ترني عليه هلّق"
+                  why="الباقي بينتظر وقته في «بانتظار»."
+                />
+              ) : (
+                <EmptyState
+                  title="لا يوجد طلب بيدك الآن"
+                  why="اسحب طلباً من مركز التأكيد. ما تسحبه يبقى لك حتى تؤكّده أو ترفضه أو يُحرَّر تلقائيّاً."
+                />
+              )}
+            </Card>
+          )}
+          {rows.map(({ order, closed }) => (
+            <OrderCard
+              key={order.id}
+              order={order}
+              closed={closed}
+              domId={deskCardId(order.id)}
+              flash={flashId === order.id}
+              data={data}
+              readOnly={readOnly}
+              watchedName={watchedName}
+              phone={phone}
+              busy={busyId === order.id}
+              canLogContact={canLogContact}
+              canRaiseIssue={canRaiseIssue}
+              canAskAssistant={canAskAssistant}
+              proofOn={proofOn}
+              lock={proofLock(order)}
+              contactFirstText={contactFirstText}
+              holderId={holderId}
+              regionGate={regionGateFor(order)}
+              presses={{
+                onOpenOrder: (o) => setOpenOrderId(o.id),
+                onNoAnswer: (o) => logAttempt(o, 'PHONE', 'NO_ANSWER'),
+                onUnreachable: (o) => logAttempt(o, 'PHONE', 'UNREACHABLE'),
+                onConfirm: (o) => confirm(o),
+                onDialog: (kind, o) => setDialog({ kind, order: o }),
+                onContacted:
+                  sheetOn || proofOn
+                    ? (o, method) => {
+                        if (method !== 'PHONE') return;
+                        // Every phone press, sheet or not: the card's «لا يرد» starts its thirty seconds now.
+                        if (proofOn) holdFor(o.id, waitMsOf(o));
+                        if (sheetOn) startCall(o);
+                      }
+                    : undefined,
+              }}
+            />
+          ))}
+        </div>
+      </section>
+      )}
+
+      {tab === 'postponed' && !readOnly && <ConfirmationPostponedScreen embedded />}
+
+      {/*
+        «أكّدتها» — a day, a search, the table and its pages, drawn by `DoneList` (R8c, 18/11). The four states, the read they go into
+        and every «may she» stay here: the number opens the order only for a reader who may read it, the history's holder is hers only
+        on her own desk, and the row's presses (drawn below) are not on a colleague's desk at all.
+      */}
+      {tab === 'done' && doneList}
+
+      {overlays}
     </PageShell>
   );
 }
