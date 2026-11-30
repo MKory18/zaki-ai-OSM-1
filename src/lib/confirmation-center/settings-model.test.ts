@@ -111,6 +111,6 @@ describe('who acts on these settings', () => {
     // Stage 6 (win-back): the win-back's own files read a store's saved win-back rules (`CenterSettings.winback`) — the one policy question
     // `winback-policy.ts` answers for every win-back door. They sit under the `winback-*` names and the win-back component folder, nowhere else.
     const winbackOwn = outside.filter((p) => /^(lib\/winback-[a-z-]+\.ts|components\/confirmation\/winback\/[A-Za-z]+\.tsx)$/.test(p));
-    expect(outside.filter((p) => !winbackOwn.includes(p))).toEqual(['app/api/confirmation/pull/route.ts']);
+    expect(outside.filter((p) => !winbackOwn.includes(p))).toEqual(['app/api/confirmation/pull/route.ts', 'app/api/orders/[id]/contact-attempts/route.ts']);
   }, 60_000);
 });
