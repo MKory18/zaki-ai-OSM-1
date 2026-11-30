@@ -238,6 +238,9 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   // R5-plan: X3 removes this line when it mounts
   'src/components/confirmation/rules/plan/PlanBuilder.tsx:PlanBuilder':
     'بنّاء خطة «لا رد» في مركز القواعد: بُني واختُبر ولم يركّبه مركز القواعد بعد، وصفّ X3 هو من يركّبه ويشيل هذا السطر.',
+  // D4-list: Z1 removes this line when it mounts
+  'src/components/confirmation/distribution/list/DistributionOrdersList.tsx:DistributionOrdersList':
+    'قائمة طلبات التوزيع: مكوّن قائم بذاته تركّبه صفحة التوزيع (Z1) وتشيل هالسطر',
   // D4-strip: Z1 removes this line when it mounts
   'src/components/confirmation/distribution/strip/AgentsStrip.tsx:AgentsStrip':
     'شريط الموظفات في «التوزيع»: بُني ولم تركّبه الصفحة بعد، وصفّ التجميع Z1 هو من يركّبه ويشيل هذا السطر.',
