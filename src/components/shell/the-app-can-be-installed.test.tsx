@@ -203,3 +203,12 @@ describe('the phone: a strip seen without opening anything, and a line in «ال
     expect(prompt).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the strip stays off the two working screens (PARITY-3 A)', () => {
+  it('the shell mounts it once, and not on «شغلي» nor «التوزيع»: it pushed the first row behind the nav and «اتصال» behind the pull bar', async () => {
+    const { readFileSync } = await import('node:fs');
+    const shell = readFileSync('src/components/shell/Shell.tsx', 'utf8');
+    expect(shell.match(/<InstallAppStrip\b/g)?.length).toBe(1);
+    expect(shell).toMatch(/pathname !== '\/confirmation\/mine' && pathname !== '\/confirmation\/distribution' && <InstallAppStrip \/>/);
+  });
+});
