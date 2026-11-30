@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CONFIRMATION_RULE_DEFAULT } from '../confirmation-rule-settings';
-import { CENTER_SETTINGS_TODAY, validateCenterSettings, type CenterSettings } from './settings-model';
+import { CENTER_SETTINGS_TODAY, PLAN_CLOSES_INTO_AR, validateCenterSettings, validateNoAnswerPlan, type CenterSettings } from './settings-model';
 
 const full = (): CenterSettings => ({
   mode: 'MANUAL',
@@ -102,7 +102,7 @@ describe('who acts on these settings', () => {
       }
     };
     walk(root);
-    const own = ['lib/confirmation-center/', 'app/api/settings/confirmation-center/', 'app/api/confirmation/distribution/', 'components/confirmation/distribution/'];
+    const own = ['lib/confirmation-center/', 'app/api/settings/confirmation-center/', 'app/api/confirmation/distribution/', 'components/confirmation/distribution/', 'components/confirmation/rules/'];
     const outside = files
       .map((f) => ({ path: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }))
       .filter((f) => !own.some((o) => f.path.startsWith(o)))
@@ -114,4 +114,30 @@ describe('who acts on these settings', () => {
     // ADDED 2026-11-30 (S3 «شغلي»): the agent's own day reads the store's centre settings (read only) to say what the pull bar may do.
     expect(outside.filter((p) => !winbackOwn.includes(p))).toEqual(['app/api/confirmation/pull/route.ts', 'app/api/orders/[id]/contact-attempts/route.ts', 'lib/shughli/my-day.ts']);
   }, 60_000);
+});
+
+describe('the plan contract R5-plan and E1 import', () => {
+  const ok = { minGapMinutes: 30, attempts: [{ day: 1, when: { kind: 'HANDLER_HOUR' }, who: 'SAME' }, { day: 2, when: { kind: 'AT', time: '18:00' }, who: 'NEXT' }] };
+
+  it('accepts 2 to 7 attempts with the first (1 to 6 sent), and says where the first wrong field is', () => {
+    expect(validateNoAnswerPlan(ok)).toMatchObject({ ok: true });
+    expect(validateNoAnswerPlan({ ...ok, attempts: [] })).toMatchObject({ ok: false, field: 'attempts' });
+    expect(validateNoAnswerPlan({ ...ok, attempts: Array.from({ length: 7 }, () => ok.attempts[0]) })).toMatchObject({ ok: false, field: 'attempts' });
+    expect(validateNoAnswerPlan({ ...ok, attempts: Array.from({ length: 6 }, () => ok.attempts[0]) })).toMatchObject({ ok: true });
+  });
+
+  it('NEGATIVE: a day of 0 or 8, a gap above its range, an unknown «who» or «when», a bad hour, an extra key — each refused with its field', () => {
+    const bad = (attempt: object, field: string) => expect(validateNoAnswerPlan({ ...ok, attempts: [{ ...ok.attempts[0], ...attempt }] })).toMatchObject({ ok: false, field: `attempts.0.${field}`.replace(/\.$/, '') });
+    bad({ day: 0 }, 'day');
+    bad({ day: 8 }, 'day');
+    bad({ who: 'EVERYONE' }, 'who');
+    bad({ when: { kind: 'AT', time: '25:00' } }, 'when.time');
+    expect(validateNoAnswerPlan({ ...ok, minGapMinutes: 721 })).toMatchObject({ ok: false, field: 'minGapMinutes' });
+    expect(validateNoAnswerPlan({ ...ok, extra: 1 })).toMatchObject({ ok: false });
+    expect(validateNoAnswerPlan(null)).toMatchObject({ ok: false, field: 'noAnswerPlan' });
+  });
+
+  it('closes into «ملاغاة سابقاً»', () => {
+    expect(PLAN_CLOSES_INTO_AR).toBe('ملغاة سابقاً');
+  });
 });

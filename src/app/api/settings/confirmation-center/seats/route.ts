@@ -9,6 +9,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { findConflicts, type CenterAgent, type CenterConflict } from '@/lib/confirmation-center/conflicts';
 import { readDeskBase, readOfferPrices } from '@/lib/confirmation-center/desk-context';
 import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
+import { readRoutingWindows } from '@/lib/confirmation-center/rules-view';
 import { SEAT_RANGE, readSeats, seatAgents, validateSeats, writeSeats, type TurnSeat } from '@/lib/confirmation-center/turn-seats';
 
 /**
@@ -83,6 +84,7 @@ export async function PUT(req: Request) {
     const agents = asSeenBy(seatAgents(base, checked.seats), can(editor, 'users.view'));
 
     const now = new Date();
+    const routing = await readRoutingWindows({ companyId, storeId, now, timezone: country.timezone });
     const outcome = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id" = ${companyId} FOR UPDATE`;
       const stored = await readStoreCenter(tx, companyId, storeId);
@@ -90,7 +92,7 @@ export async function PUT(req: Request) {
       const { rule: inForce, pending } = centerAt(stored.doc, now.getTime());
       const judged = [inForce, ...(pending ? [pending.rule] : [])];
       const offers = await readOfferPrices(companyId, judged.flatMap((s) => s.winback?.discounts.map((d) => d.offerId) ?? []));
-      const conflicts: CenterConflict[] = judged.flatMap((settings) => findConflicts(settings, { agents, offers }));
+      const conflicts: CenterConflict[] = judged.flatMap((settings) => findConflicts(settings, { agents, offers, routing }));
       if (conflicts.length > 0) return { conflicts };
       const before = await readSeats(tx, companyId, storeId);
       if (JSON.stringify(before) === JSON.stringify(checked.seats)) return { unchanged: true as const };

@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { store, granted, logAudit, db, ctx, desk } = vi.hoisted(() => {
   const store = { all: {} as Record<string, unknown>, broken: false, throws: false };
   const db = {
+    confirmationRule: { findMany: async () => [] },
+    user: { findMany: async () => [] },
     company: {
       findUnique: vi.fn(async () => {
         if (store.throws) throw new TypeError('secret detail');
@@ -50,6 +52,12 @@ vi.mock('@/lib/confirmation-center/desk-context', () => ({
   readOfferPrices: async () => [],
 }));
 
+vi.mock('@/lib/confirmation-center/rules-view', async (original) => ({
+  ...(await original<typeof import('@/lib/confirmation-center/rules-view')>()),
+  readRoutingWindows: async () => [],
+  readDeskDay: async () => ({ checkedIn: new Set<string>(), shifts: new Map(), roles: new Map() }),
+  readModeSince: async () => null,
+}));
 import { GET, PUT } from './route';
 import * as rules from '../route';
 import { agentFlowOn } from '@/lib/confirmation-center/agent-flow';
