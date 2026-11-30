@@ -5,7 +5,6 @@ import clsx from 'clsx';
 import { RiPhoneLine, RiSmartphoneLine } from '@remixicon/react';
 import { apiJson } from '@/lib/api-client';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import type { PullBucket } from '@/lib/confirmation-center/settings-model';
@@ -68,65 +67,63 @@ const TONE: Record<AgentStatusKind, string> = {
 
 function Card1({ agent, selected, numbersShown, onPick }: { agent: StripAgent; selected: boolean; numbersShown: boolean; onPick: () => void }) {
   const n = agent.numbers;
+  const formula = n ? `النسبة = المؤكَّد ${n.confirmed} ÷ المسحوب ${n.pulled}` : '';
+  const status = statusText(agent.status.kind, agent.status.until);
+  // Not the product Button: it wraps its children in an inline-flex ROW it owns, which turned the figures into one-word columns. A div with the button role keeps the card a stack.
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      onClick={onPick}
-      aria-pressed={selected}
-      aria-label={`${agent.name} — ${statusText(agent.status.kind, agent.status.until)}`}
-      className={clsx(
-        'shrink-0 min-h-11 text-start flex-col gap-2',
-        selected && 'ring-2 ring-[var(--sys-primary)]'
-      )}
-      // Inline, not utilities: the stylesheet has a byte ceiling that only falls (quality-gates.test.ts), and one-off values would be new rules in it.
-      style={{
-        scrollSnapAlign: 'center',
-        flexBasis: 'min(82%, 16rem)',
-        height: 'auto',
-        alignItems: 'stretch',
-        justifyContent: 'flex-start',
-        whiteSpace: 'normal',
-        padding: '0.75rem',
-        opacity: agent.onDuty ? 1 : 0.7,
-      }}
-    >
-      <span className="flex items-center justify-between gap-2">
-        <span className="font-medium truncate">{agent.name}</span>
-        <span
-          className={clsx('inline-flex items-center gap-1 text-note', agent.phonePaired ? 'text-[var(--sys-success)]' : 'text-[var(--sys-muted)]')}
-          title={agent.phonePaired ? 'تلفونها مربوط بمساعد الاتصال' : 'تلفونها مش مربوط'}
-        >
-          {agent.phonePaired ? <RiSmartphoneLine size={16} aria-hidden /> : <RiPhoneLine size={16} aria-hidden />}
-          {agent.phonePaired ? 'مربوط' : 'غير مربوط'}
+    <Card plain className={clsx(selected && 'ring-2 ring-[var(--sys-primary)]', !agent.onDuty && 'opacity-70')}>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onPick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onPick();
+          }
+        }}
+        aria-pressed={selected}
+        aria-label={`${agent.name} — ${status}`}
+        className={clsx('min-h-11 cursor-pointer flex flex-col items-stretch p-2 text-start leading-tight text-[var(--sys-foreground)]')}
+      >
+        <span className="flex items-center justify-between gap-2 min-w-0">
+          <span className="font-medium truncate min-w-0">{agent.name}</span>
+          <span
+            className={clsx('inline-flex shrink-0 items-center gap-1 text-note leading-tight', agent.phonePaired ? 'text-[var(--sys-success)]' : 'text-[var(--sys-muted)]')}
+            title={agent.phonePaired ? 'تلفونها مربوط بمساعد الاتصال' : 'تلفونها مش مربوط'}
+          >
+            {agent.phonePaired ? <RiSmartphoneLine size={16} aria-hidden /> : <RiPhoneLine size={16} aria-hidden />}
+            {agent.phonePaired ? 'مربوط' : 'غير مربوط'}
+          </span>
         </span>
-      </span>
-      <span className={clsx('text-sm font-medium', TONE[agent.status.kind])}>{statusText(agent.status.kind, agent.status.until)}</span>
-      {numbersShown && n && (
-        <dl className="grid grid-cols-3 gap-2 text-note">
-          <div>
-            <dt className="text-[var(--sys-muted)]">بإيدها</dt>
-            <dd className="font-medium">{`${n.inHand} من ${n.handLimit}`}</dd>
-          </div>
-          <div>
-            <dt className="text-[var(--sys-muted)]">أكّدت</dt>
-            <dd className="font-medium">{n.confirmed}</dd>
-          </div>
-          <div>
-            <dt className="text-[var(--sys-muted)]">نسبة التأكيد</dt>
-            <dd className="font-medium">{n.ratePercent === null ? '—' : `${n.ratePercent}%`}</dd>
-          </div>
-          <div className="col-span-3 text-[var(--sys-muted)]">{`النسبة = المؤكَّد ${n.confirmed} ÷ المسحوب ${n.pulled}`}</div>
-        </dl>
-      )}
-      <span className="text-note text-[var(--sys-muted)]">
-        {agent.next
-          ? `السحب الجاي: ${agent.next.bucket ? BUCKET_AR[agent.next.bucket] : 'حسب الترتيب المعتاد'} — ${REASON_AR[agent.next.reason]}`
-          : agent.onDuty
-            ? 'السحب الجاي: بإيد المشرف'
-            : 'ما في سحب — خارج الدوام'}
-      </span>
-    </Button>
+        <span className={clsx('text-sm font-medium truncate leading-tight', TONE[agent.status.kind])}>{status}</span>
+        {numbersShown && n && (
+          <dl className="grid grid-cols-3 gap-x-1 text-note leading-tight m-0" title={formula}>
+            <div className="min-w-0">
+              <dt className="text-[var(--sys-muted)]">بإيدها</dt>
+              <dd className="font-medium m-0">{`${n.inHand} من ${n.handLimit}`}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[var(--sys-muted)]">أكّدت</dt>
+              <dd className="font-medium m-0">{n.confirmed}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[var(--sys-muted)]">نسبة التأكيد</dt>
+              <dd className="font-medium m-0">{n.ratePercent === null ? '—' : `${n.ratePercent}%`}</dd>
+            </div>
+            {/* The formula stays in the title on every screen; the phone card is kept short, so the line itself shows from the small breakpoint up. */}
+            <div className="col-span-3 hidden sm:block text-[var(--sys-muted)]">{formula}</div>
+          </dl>
+        )}
+        <span className="text-note leading-tight text-[var(--sys-muted)] truncate">
+          {agent.next
+            ? `السحب الجاي: ${agent.next.bucket ? BUCKET_AR[agent.next.bucket] : 'حسب الترتيب المعتاد'} — ${REASON_AR[agent.next.reason]}`
+            : agent.onDuty
+              ? 'السحب الجاي: بإيد المشرف'
+              : 'ما في سحب — خارج الدوام'}
+        </span>
+      </div>
+    </Card>
   );
 }
 
@@ -146,19 +143,20 @@ export function AgentsStrip({ onSelectAgent, selectedAgentId = null }: AgentsStr
 
   if (error && !data) return <LoadFailed message={error} onRetry={() => void load()} />;
   if (!data) return <p className="text-note text-[var(--sys-muted)]">جارٍ التحميل…</p>;
-  if (data.agents.length === 0) return <Card padding="md"><p className="text-note text-[var(--sys-muted)]">ما في موظفات تأكيد بهالمتجر.</p></Card>;
+  if (data.agents.length === 0)
+    return (
+      <Card padding="md">
+        <p className="text-note text-[var(--sys-muted)]">ما في موظفات تأكيد بهالمتجر.</p>
+      </Card>
+    );
 
   return (
     <section aria-label="الموظفات" dir="rtl">
       <ul className="flex gap-3 overflow-x-auto pb-2 list-none m-0" style={{ scrollSnapType: 'x mandatory' }}>
         {data.agents.map((agent) => (
-          <li key={agent.id} className="contents">
-            <Card1
-              agent={agent}
-              numbersShown={data.numbersShown}
-              selected={selectedAgentId === agent.id}
-              onPick={() => onSelectAgent(selectedAgentId === agent.id ? null : agent.id)}
-            />
+          // Inline, not utilities: the stylesheet has a byte ceiling that only falls (quality-gates.test.ts), and one-off values would be new rules in it.
+          <li key={agent.id} className="shrink-0" style={{ scrollSnapAlign: 'center', flexBasis: 'min(82%, 16rem)' }}>
+            <Card1 agent={agent} numbersShown={data.numbersShown} selected={selectedAgentId === agent.id} onPick={() => onSelectAgent(selectedAgentId === agent.id ? null : agent.id)} />
           </li>
         ))}
       </ul>
