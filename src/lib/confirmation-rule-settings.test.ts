@@ -376,6 +376,9 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'lib/reserve-returning-customers.ts',
       // ADDED 2026-11-21 (request Q5b): the ROUTING rules' filter asks `ruleFor` with the DEFAULT rule (its `onlyFor` answer never reads a number) — the engine, never a screen.
       'lib/routing-rules.ts',
+      // ADDED 2026-11-30 (S3 «شغلي»): the agent's own day reads the rule in force once, to say her pace and caps — a read for her screen's door, never a screen.
+      'lib/shughli/my-day.ts',
+
       // ADDED 2026-11-30 (stage 6): the win-back card reads the call-proof seconds the order's rule holds, server only — the engine's service, never a screen.
       'lib/winback-card.ts',
     ]);

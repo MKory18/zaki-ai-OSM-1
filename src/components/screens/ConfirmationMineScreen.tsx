@@ -54,6 +54,7 @@ import { CALL_PROOF_WORDS, CLIENT_MARGIN_MS, MIN_CALL_MS, secondsLeft, type Call
 import { flushContactLines, openedWaiting } from '@/lib/contact-line';
 import { onAndroid } from '@/lib/call-helper/android';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import type { ShughliDesk as ShughliDeskType } from './confirmation/shughli/ShughliDesk';
 import {
   ATTEMPT_RESULT,
   CALLBACK_REASON,
@@ -97,6 +98,20 @@ const ConfirmationPostponedScreen = dynamic(
   () => import('@/components/screens/ConfirmationPostponedScreen').then((m) => m.ConfirmationPostponedScreen),
   { ssr: false, loading: Opening }
 );
+/* «شغلي» (the confirmation centre's stage 3) — a second LAYOUT of this desk, in its own chunk: whoever keeps «طلباتي» downloads none of it. */
+const ShughliDesk = dynamic(() => import('./confirmation/shughli/ShughliDesk').then((m) => m.ShughliDesk), {
+  ssr: false,
+  loading: Opening,
+}) as unknown as typeof ShughliDeskType;
+
+/** The order she has just taken: of those in her hands that were not there before, the latest claim. */
+const justTaken = (before: MineResponse | null, after: MineResponse | null): string | null => {
+  if (!after) return null;
+  const had = new Set(before ? [...before.work, ...before.noAnswer].map((o) => o.id) : []);
+  const fresh = [...after.work, ...after.noAnswer].filter((o) => !had.has(o.id));
+  fresh.sort((a, b) => String(b.claimedAt ?? '').localeCompare(String(a.claimedAt ?? '')));
+  return fresh[0]?.id ?? null;
+};
 
 /**
  * /confirmation/mine — two sections: in-confirmation (workable) and
@@ -104,6 +119,9 @@ const ConfirmationPostponedScreen = dynamic(
  *
  * Every number here — COD, risk tier, attempt counter — comes from the API.
  * The screen renders and sends; it never decides.
+ *
+ * TWO LAYOUTS OF ONE DESK. `layout="shughli"` draws «شغلي» (`confirmation/shughli/ShughliDesk`) over the very same reads, senders and dialogs
+ * below; which one a person gets is the page's question (`lib/shughli/screen-layout.ts`). A colleague's desk is drawn the classic way in both.
  */
 
 interface RiskInfo {
@@ -401,8 +419,11 @@ function RegionGate({
 /** The phone's clock, read ONLY inside an event handler (a «اتصال» press) — never during a render. */
 const phoneClock = (): number => Date.now();
 
-export function ConfirmationMineScreen() {
+export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'classic' | 'shughli' } = {}) {
   const toast = useToast();
+  /* «شغلي»: the one order that is open, and when each was last rung from this screen (for the call tracker). */
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [pressedAt, setPressedAt] = useState<Record<string, number>>({});
   // The shared yes/no dialog — «أرجِع «لا يرد» للطابور» asks before it lets a pile go. (Not `confirm`: that is the order's «تأكيد» below.)
   const askFirst = useConfirm();
   // Saves the governorate the way the order screen saves it — and asks why when the server says this authority owes a reason.
@@ -796,6 +817,23 @@ export function ConfirmationMineScreen() {
       }
     );
 
+  /*
+   * TWO OF «شغلي»'S PRESSES THE DESK'S CARD NEVER HAD, SENT AS THE ORDER WINDOW AND THE CALL SHEET ALREADY SEND THEM — same doors, same bodies.
+   * «رقم خاطئ» is the sheet's: one line in the contact log (true once it is written, so the reasons can open). «العميل أجاب» is the order window's:
+   * the line, then the status at the version the card was drawn at.
+   */
+  const wrongNumber = async (order: OrderRow) =>
+    !!(await act(order.id, () => postAttempt(order, attemptBody('PHONE', 'WRONG_NUMBER'))));
+  const answered = (order: OrderRow) =>
+    act(order.id, async () => {
+      await postAttempt(order, attemptBody('PHONE', 'ANSWERED'));
+      await apiJson(`/api/orders/${order.id}/confirmation`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'contact_result', result: 'ANSWERED', expectedVersion: order.version }),
+      });
+    });
+
   /** «رفضه كمكرر»: the same order sent again. The door's own reject with the reason that already exists, at the version the card was drawn at. */
   const rejectAsDuplicate = (order: OrderRow) => {
     setDialog(null);
@@ -868,6 +906,8 @@ export function ConfirmationMineScreen() {
   const [sheetRefusal, setSheetRefusal] = useState<string | null>(null);
   const workable = (id: string) => data?.work.find((o) => o.id === id) ?? data?.noAnswer.find((o) => o.id === id) ?? null;
   const startCall = (order: OrderRow) => {
+    // «شغلي»: the order being rung stays the open one, whichever list the answer moves it to.
+    setActiveId(order.id);
     setCallOrder(order);
     setSheetRefusal(null);
     call.start(order.id);
@@ -1045,6 +1085,7 @@ export function ConfirmationMineScreen() {
     }
     setTab(wanted);
     setFindOpen('');
+    setActiveId(orderId);
     setFocusId(orderId);
   };
   /**
@@ -1062,7 +1103,8 @@ export function ConfirmationMineScreen() {
       const refused = (await queue.pull()) ? null : queue.lastRefusal?.current;
       if (refused === null) {
         await queue.reload();
-        await load();
+        const taken = justTaken(desk, await load());
+        if (taken) setActiveId(taken);
         // What she has just pulled is a call she owes: it is under «اتصلي هلّق».
         setTab('work');
         setFindOpen('');
@@ -1212,11 +1254,353 @@ export function ConfirmationMineScreen() {
         ? [...noAnswer.map((order) => ({ order })), ...closedToday.map((order) => ({ order, closed: true }))]
         : [];
 
+  /* The «أكّدتها» list and everything that opens OVER the desk are the same on both layouts. */
+  const doneList = (
+    <DoneList
+      confirmed={confirmed}
+      day={doneDay || confirmed.day}
+      onDay={(day) => {
+        setDoneDay(day);
+        setDonePage(1);
+      }}
+      typed={doneTyped}
+      onTyped={setDoneTyped}
+      onSearch={() => {
+        setDoneQuery(doneTyped.trim());
+        setDonePage(1);
+      }}
+      canReset={!!(doneQuery || doneDay)}
+      onReset={() => {
+        setDoneTyped('');
+        setDoneQuery('');
+        setDoneDay('');
+        setDonePage(1);
+      }}
+      onClearSearch={() => { setDoneTyped(''); setDoneQuery(''); setDonePage(1); }}
+      onNewer={() => setDonePage((p) => Math.max(1, p - 1))}
+      onOlder={() => setDonePage((p) => p + 1)}
+      onOpenOrder={!readOnly && (holderId !== null || userCan(currentUser, 'orders.view')) ? (orderId) => setOpenOrderId(orderId) : undefined}
+      historyHolderId={readOnly ? null : holderId}
+      editsItself={userCan(currentUser, EDIT_CONFIRMED_KEY)}
+      rowActions={readOnly ? undefined : (order) => (
+        <>{order.changeRequests && order.changeRequests.length > 0 ? (
+                <span className="text-note text-[var(--sys-warning)]">طلب تعديل قيد المراجعة</span>
+              ) : onOpenTrolley({ shippingBatchId: order.shippingBatchId, batchStatus: order.shippingBatch?.status }) ? (
+                /* On a trolley still being filled: nothing to ask (the owner's ruling 4/11) — said, with the whole sentence on hover. */
+                <span className="text-note text-[var(--sys-muted-foreground)]" title={ON_TROLLEY_AR}>
+                  على دفعة شحن — ما في تعديل
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="sm"
+                  onClick={() => setDialog({ kind: 'change', order })}
+                  disabled={busyId === order.id}
+                >
+                  {/* «تعديل» for the orders she changes herself (`orders.edit_confirmed`, 2/11) — the same word the order window's button uses. */}
+                  {editsNow(currentUser, order, 'CANCEL') ? 'تعديل' : 'طلب تعديل'}
+                </Button>
+              )}</>
+      )}
+    />
+  );
+
+  const overlays = (
+    <>
+      {dialog?.kind === 'postpone' && (
+        <PostponeDialog
+          open
+          orderNumber={dialog.order.orderNumber}
+          postponeCount={dialog.order.postponeCount}
+          busy={busyId === dialog.order.id}
+          noAnswerLock={proofOn ? proofLock(dialog.order).text : null}
+          planOn={!!data?.cadenceOn}
+          onClose={() => setDialog(null)}
+          onSubmit={(value) => submitPostpone(dialog.order, value)}
+        />
+      )}
+      {dialog?.kind === 'issue' && (
+        <IssueDialog
+          open
+          orderNumber={dialog.order.orderNumber}
+          busy={busyId === dialog.order.id}
+          onClose={() => setDialog(null)}
+          onSubmit={(value) => submitIssue(dialog.order, value)}
+        />
+      )}
+      {dialog?.kind === 'reject' && (
+        <RejectDialog
+          open
+          orderNumber={dialog.order.orderNumber}
+          busy={busyId === dialog.order.id}
+          hasAttempt={!needsContact(dialog.order)}
+          canLogContact={canLogContact}
+          onClose={() => setDialog(null)}
+          onSubmit={(value) => submitReject(dialog.order, value)}
+        />
+      )}
+      {dialog?.kind === 'twin' && (
+        <TwinConfirmedDialog
+          open
+          orderNumber={dialog.order.orderNumber}
+          twins={dialog.twins}
+          busy={busyId === dialog.order.id}
+          onRejectAsDuplicate={() => rejectAsDuplicate(dialog.order)}
+          onConfirmAnyway={() => {
+            setDialog(null);
+            void confirm(dialog.order, true);
+          }}
+          onBack={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'assist' && (
+        <AssistantDialog
+          orderId={dialog.order.id}
+          orderNumber={dialog.order.orderNumber}
+          customerName={dialog.order.customer.fullName}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'change' && (
+        <ChangeRequestDialog
+          open
+          orderNumber={dialog.order.orderNumber}
+          busy={busyId === dialog.order.id}
+          onOpenTrolley={onOpenTrolley({ shippingBatchId: dialog.order.shippingBatchId, batchStatus: dialog.order.shippingBatch?.status })}
+          appliesNow={{
+            EDIT: editsNow(currentUser, dialog.order, 'EDIT'),
+            CANCEL: editsNow(currentUser, dialog.order, 'CANCEL'),
+            POSTPONE: editsNow(currentUser, dialog.order, 'POSTPONE'),
+          }}
+          mayChangePrice={userCan(currentUser, 'orders.change_price')}
+          onClose={() => setDialog(null)}
+          onSubmit={(value) => submitChange(dialog.order, value)}
+        />
+      )}
+
+      {sheetOn && call.pending && callOrder && (
+        <CallOutcomeSheet
+          key={callKey ?? undefined}
+          customerName={callOrder.customer.fullName}
+          awayMs={call.awayMs}
+          reading={helperReading}
+          closesOnNext={(workable(callOrder.id) ?? callOrder).closesOnNext ?? (!data.rounds && (workable(callOrder.id) ?? callOrder).noAnswerCount + 1 >= data.noAnswerLimit)}
+          confirmLock={sheetConfirmLock(workable(callOrder.id) ?? callOrder, contactFirstText)}
+          proofOn={proofOn}
+          proofMs={waitMsOf(workable(callOrder.id) ?? callOrder)}
+          orderId={callOrder.id}
+          startedAt={call.pending.startedAt}
+          waiting={
+            waitingItem
+              ? {
+                  label: waitingItem.label,
+                  state: outgoingState(waitingItem, outbox.offline, outbox.now),
+                  secondsLeft: Math.max(0, Math.ceil((waitingItem.sendAt - outbox.now) / 1000)),
+                }
+              : null
+          }
+          refused={sheetRefusal}
+          offline={outbox.offline}
+          canPull={canPull}
+          pulling={queue.pulling}
+          whatsapp={
+            <WhatsAppAfterNoAnswer key={callOrder.id} fromCompany={data.whatsappRoute === 'COMPANY'} orderId={callOrder.id}>
+              <ContactButtons
+                only="WHATSAPP"
+                preferApp
+                phone={callOrder.customer.rawPhone}
+                countryCode={data.dialCode}
+                context={{
+                  orderNumber: callOrder.orderNumber,
+                  customerName: callOrder.customer.fullName,
+                  amount: callOrder.totalAmount,
+                  region: callOrder.customer.city,
+                }}
+                orderId={callOrder.id}
+              />
+            </WhatsAppAfterNoAnswer>
+          }
+          onAnswered={() => void load()}
+          onLogged={(outcome) => queueLogged(workable(callOrder.id) ?? callOrder, outcome)}
+          onCallback={(chip) => queueCallback(workable(callOrder.id) ?? callOrder, chip)}
+          onNotCalled={endCall}
+          onConfirm={() => {
+            const order = workable(callOrder.id) ?? callOrder;
+            endCall();
+            void confirm(order);
+          }}
+          onPostpone={() => {
+            const order = workable(callOrder.id) ?? callOrder;
+            endCall();
+            setDialog({ kind: 'postpone', order });
+          }}
+          onReject={() => void rejectFromSheet(workable(callOrder.id) ?? callOrder)}
+          onUndo={() => {
+            const undone = !!callKey && outbox.undo(callKey);
+            if (undone) call.unsettle();
+            return undone;
+          }}
+          onNext={() => void callNext()}
+          onClose={endCall}
+        />
+      )}
+
+      {/* The same modal the rest of the system opens an order in — not a
+          second, smaller copy that would drift from it. */}
+      {openOrderId && (
+        <OrderDetailModal
+          isOpen
+          orderId={openOrderId}
+          onClose={() => setOpenOrderId(null)}
+          onRefresh={load}
+        />
+      )}
+    </>
+  );
+
+  /* The governorate's select, on whichever card needs it — the same on both layouts. */
+  const regionGateFor = (order: OrderRow) => {
+    const locked = needsContact(order);
+    return (
+      lacksRegion(order) &&
+      !readOnly && (
+      <RegionGate
+        order={order}
+        locked={locked}
+        contactFirst={contactFirstText}
+        busy={busyId === order.id}
+        onSave={(regionId) => void saveRegion(order, regionId)}
+      />
+      )
+    );
+  };
+  const createModal = canCreate && !readOnly && (
+    <CreateOrderModal
+      isOpen={creating}
+      onClose={() => setCreating(false)}
+      onSuccess={() => {
+        void load();
+        void queue.reload();
+      }}
+    />
+  );
+  /*
+    THE HEAD OF THE DESK — the watcher's picker and «تحديث», «قراءة بس», «الشغل أول» and the watcher's return press — drawn by
+    `DeskHead` (R8b, 18/11). Every condition stays here, word for word: the banner only on her own desk and only when the server
+    sent `due` and there is something owed or something to pull; the return press only on a colleague's desk, with the server's
+    plan, for the holder of the key its door asks — the door decides again.
+  */
+  const deskHead = (
+    <DeskHead
+      desks={desks}
+      watchedId={watched?.id ?? ''}
+      onWatch={watch}
+      refreshing={refreshing}
+      onRefresh={() => void refresh()}
+      readOnly={readOnly}
+      watchedName={watchedName}
+      due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}
+      returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}
+      returning={returning}
+      onReturnPile={() => void returnHerPile()}
+    />
+  );
+  const messages = (
+    <>
+      {error && (
+        <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>
+      )}
+      {notice && (
+        <p className="text-sm text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/30 rounded-lg p-3">{notice}</p>
+      )}
+    </>
+  );
+
+  /* «شغلي» — her own desk only: a colleague's desk, read through the picker, is drawn below as it always was. */
+  const useShughli = layout === 'shughli' && !readOnly;
+  const shughliBody = useShughli && (
+    <>
+        {createModal}
+        <ShughliDesk
+          data={data}
+          queue={queue}
+          canPull={canPull}
+          canTakeOnTheLine={canTakeOnTheLine}
+          canLogContact={canLogContact}
+          canRaiseIssue={canRaiseIssue}
+          canAskAssistant={canAskAssistant}
+          canCreate={canCreate}
+          canEodReport={mayWatch && userCan(currentUser, 'reports.view')}
+          mayWriteNote={userCan(currentUser, 'orders.note')}
+          mayReadInsights={userCan(currentUser, 'insights.view')}
+          phone={phone}
+          busyId={busyId}
+          flashId={flashId}
+          activeId={activeId ?? callOrder?.id ?? null}
+          onActivate={setActiveId}
+          matches={matches}
+          proofLock={proofLock}
+          contactFirstText={contactFirstText}
+          holderId={holderId}
+          offsetMs={serverOffsetMs}
+          pressedAt={pressedAt}
+          domId={deskCardId}
+          regionGate={regionGateFor}
+          presses={{
+            onOpenOrder: (o) => setOpenOrderId(o.id),
+            onConfirm: (o) => void confirm(o),
+            onNoAnswer: (o) => void logAttempt(o, 'PHONE', 'NO_ANSWER'),
+            onBusy: (o) => void logAttempt(o, 'PHONE', 'BUSY'),
+            onUnreachable: (o) => void logAttempt(o, 'PHONE', 'UNREACHABLE'),
+            onSchedule: submitPostpone,
+            onReject: submitReject,
+            onWrongNumber: wrongNumber,
+            onAnswered: (o) => void answered(o),
+            onDialog: (kind, o) => setDialog({ kind, order: o }),
+            onContacted: (o, method) => {
+              if (method !== 'PHONE') return;
+              setActiveId(o.id);
+              const at = phoneClock();
+              setPressedAt((p) => ({ ...p, [o.id]: at }));
+              if (proofOn) holdFor(o.id, waitMsOf(o));
+              if (sheetOn) startCall(o);
+            },
+          }}
+          deskHead={deskHead}
+          messages={messages}
+          doneList={doneList}
+          postponed={<ConfirmationPostponedScreen embedded />}
+          postponedOpen={tab === 'postponed'}
+          onPostponedOpen={(open) => setTab(open ? 'postponed' : 'work')}
+          onPulled={async () => {
+            const taken = justTaken(data, await load());
+            if (taken) setActiveId(taken);
+          }}
+          onShowOrder={showOrder}
+          onWorkFirst={async (orderId) => openCard(await load(), orderId)}
+          onTaken={async (orderId) => {
+            await load();
+            void queue.reload();
+            setActiveId(orderId);
+            setOpenOrderId(orderId);
+          }}
+          onReload={async () => {
+            await load();
+            void queue.reload();
+          }}
+          onCreate={() => setCreating(true)}
+        />
+        {overlays}
+    </>
+  );
+
   return (
     <PageShell
       title={routeLabel('/confirmation/mine')}
       width="wide"
       actions={
+        !useShughli &&
         canCreate &&
         !readOnly && (
           <Button size="sm" onClick={() => setCreating(true)} className="flex items-center space-x-1.5">
@@ -1226,35 +1610,9 @@ export function ConfirmationMineScreen() {
         )
       }
     >
-      {canCreate && !readOnly && (
-        <CreateOrderModal
-          isOpen={creating}
-          onClose={() => setCreating(false)}
-          onSuccess={() => {
-            void load();
-            void queue.reload();
-          }}
-        />
-      )}
-      {/*
-        THE HEAD OF THE DESK — the watcher's picker and «تحديث», «قراءة بس», «الشغل أول» and the watcher's return press — drawn by
-        `DeskHead` (R8b, 18/11). Every condition stays here, word for word: the banner only on her own desk and only when the server
-        sent `due` and there is something owed or something to pull; the return press only on a colleague's desk, with the server's
-        plan, for the holder of the key its door asks — the door decides again.
-      */}
-      <DeskHead
-        desks={desks}
-        watchedId={watched?.id ?? ''}
-        onWatch={watch}
-        refreshing={refreshing}
-        onRefresh={() => void refresh()}
-        readOnly={readOnly}
-        watchedName={watchedName}
-        due={!readOnly && data.due && (data.due.count > 0 || (queue.data?.canPull && queue.data.waiting > 0)) ? data.due : null}
-        returnPile={data.viewing && data.returnPile && userCan(currentUser, 'confirmation.reassign') ? data.returnPile : null}
-        returning={returning}
-        onReturnPile={() => void returnHerPile()}
-      />
+      {useShughli ? shughliBody : <>
+      {createModal}
+      {deskHead}
       {canPull && !readOnly && (
         <PullPanel
           queue={queue}
@@ -1282,12 +1640,7 @@ export function ConfirmationMineScreen() {
           }}
         />
       )}
-      {error && (
-        <p className="text-sm text-[var(--sys-destructive)] bg-[var(--sys-destructive-soft)] border border-[var(--sys-destructive-border)] rounded-lg p-3">{error}</p>
-      )}
-      {notice && (
-        <p className="text-sm text-[var(--sys-warning)] bg-[var(--sys-warning-soft)] border border-[var(--sys-warning)]/30 rounded-lg p-3">{notice}</p>
-      )}
+      {messages}
 
       {/*
         ── THREE TABS, AND THE COUNT IS ON THE TAB ──
@@ -1466,205 +1819,10 @@ export function ConfirmationMineScreen() {
         and every «may she» stay here: the number opens the order only for a reader who may read it, the history's holder is hers only
         on her own desk, and the row's presses (drawn below) are not on a colleague's desk at all.
       */}
-      {tab === 'done' && (
-        <DoneList
-          confirmed={confirmed}
-          day={doneDay || confirmed.day}
-          onDay={(day) => {
-            setDoneDay(day);
-            setDonePage(1);
-          }}
-          typed={doneTyped}
-          onTyped={setDoneTyped}
-          onSearch={() => {
-            setDoneQuery(doneTyped.trim());
-            setDonePage(1);
-          }}
-          canReset={!!(doneQuery || doneDay)}
-          onReset={() => {
-            setDoneTyped('');
-            setDoneQuery('');
-            setDoneDay('');
-            setDonePage(1);
-          }}
-          onClearSearch={() => { setDoneTyped(''); setDoneQuery(''); setDonePage(1); }}
-          onNewer={() => setDonePage((p) => Math.max(1, p - 1))}
-          onOlder={() => setDonePage((p) => p + 1)}
-          onOpenOrder={!readOnly && (holderId !== null || userCan(currentUser, 'orders.view')) ? (orderId) => setOpenOrderId(orderId) : undefined}
-          historyHolderId={readOnly ? null : holderId}
-          editsItself={userCan(currentUser, EDIT_CONFIRMED_KEY)}
-          rowActions={readOnly ? undefined : (order) => (
-            <>{order.changeRequests && order.changeRequests.length > 0 ? (
-                    <span className="text-note text-[var(--sys-warning)]">طلب تعديل قيد المراجعة</span>
-                  ) : onOpenTrolley({ shippingBatchId: order.shippingBatchId, batchStatus: order.shippingBatch?.status }) ? (
-                    /* On a trolley still being filled: nothing to ask (the owner's ruling 4/11) — said, with the whole sentence on hover. */
-                    <span className="text-note text-[var(--sys-muted-foreground)]" title={ON_TROLLEY_AR}>
-                      على دفعة شحن — ما في تعديل
-                    </span>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="quiet"
-                      size="sm"
-                      onClick={() => setDialog({ kind: 'change', order })}
-                      disabled={busyId === order.id}
-                    >
-                      {/* «تعديل» for the orders she changes herself (`orders.edit_confirmed`, 2/11) — the same word the order window's button uses. */}
-                      {editsNow(currentUser, order, 'CANCEL') ? 'تعديل' : 'طلب تعديل'}
-                    </Button>
-                  )}</>
-          )}
-        />
-      )}
+      {tab === 'done' && doneList}
 
-      {dialog?.kind === 'postpone' && (
-        <PostponeDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          postponeCount={dialog.order.postponeCount}
-          busy={busyId === dialog.order.id}
-          noAnswerLock={proofOn ? proofLock(dialog.order).text : null}
-          planOn={!!data?.cadenceOn}
-          onClose={() => setDialog(null)}
-          onSubmit={(value) => submitPostpone(dialog.order, value)}
-        />
-      )}
-      {dialog?.kind === 'issue' && (
-        <IssueDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          busy={busyId === dialog.order.id}
-          onClose={() => setDialog(null)}
-          onSubmit={(value) => submitIssue(dialog.order, value)}
-        />
-      )}
-      {dialog?.kind === 'reject' && (
-        <RejectDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          busy={busyId === dialog.order.id}
-          hasAttempt={!needsContact(dialog.order)}
-          canLogContact={canLogContact}
-          onClose={() => setDialog(null)}
-          onSubmit={(value) => submitReject(dialog.order, value)}
-        />
-      )}
-      {dialog?.kind === 'twin' && (
-        <TwinConfirmedDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          twins={dialog.twins}
-          busy={busyId === dialog.order.id}
-          onRejectAsDuplicate={() => rejectAsDuplicate(dialog.order)}
-          onConfirmAnyway={() => {
-            setDialog(null);
-            void confirm(dialog.order, true);
-          }}
-          onBack={() => setDialog(null)}
-        />
-      )}
-      {dialog?.kind === 'assist' && (
-        <AssistantDialog
-          orderId={dialog.order.id}
-          orderNumber={dialog.order.orderNumber}
-          customerName={dialog.order.customer.fullName}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog?.kind === 'change' && (
-        <ChangeRequestDialog
-          open
-          orderNumber={dialog.order.orderNumber}
-          busy={busyId === dialog.order.id}
-          onOpenTrolley={onOpenTrolley({ shippingBatchId: dialog.order.shippingBatchId, batchStatus: dialog.order.shippingBatch?.status })}
-          appliesNow={{
-            EDIT: editsNow(currentUser, dialog.order, 'EDIT'),
-            CANCEL: editsNow(currentUser, dialog.order, 'CANCEL'),
-            POSTPONE: editsNow(currentUser, dialog.order, 'POSTPONE'),
-          }}
-          mayChangePrice={userCan(currentUser, 'orders.change_price')}
-          onClose={() => setDialog(null)}
-          onSubmit={(value) => submitChange(dialog.order, value)}
-        />
-      )}
-
-      {sheetOn && call.pending && callOrder && (
-        <CallOutcomeSheet
-          key={callKey ?? undefined}
-          customerName={callOrder.customer.fullName}
-          awayMs={call.awayMs}
-          reading={helperReading}
-          closesOnNext={(workable(callOrder.id) ?? callOrder).closesOnNext ?? (!data.rounds && (workable(callOrder.id) ?? callOrder).noAnswerCount + 1 >= data.noAnswerLimit)}
-          confirmLock={sheetConfirmLock(workable(callOrder.id) ?? callOrder, contactFirstText)}
-          proofOn={proofOn}
-          proofMs={waitMsOf(workable(callOrder.id) ?? callOrder)}
-          orderId={callOrder.id}
-          startedAt={call.pending.startedAt}
-          waiting={
-            waitingItem
-              ? {
-                  label: waitingItem.label,
-                  state: outgoingState(waitingItem, outbox.offline, outbox.now),
-                  secondsLeft: Math.max(0, Math.ceil((waitingItem.sendAt - outbox.now) / 1000)),
-                }
-              : null
-          }
-          refused={sheetRefusal}
-          offline={outbox.offline}
-          canPull={canPull}
-          pulling={queue.pulling}
-          whatsapp={
-            <WhatsAppAfterNoAnswer key={callOrder.id} fromCompany={data.whatsappRoute === 'COMPANY'} orderId={callOrder.id}>
-              <ContactButtons
-                only="WHATSAPP"
-                preferApp
-                phone={callOrder.customer.rawPhone}
-                countryCode={data.dialCode}
-                context={{
-                  orderNumber: callOrder.orderNumber,
-                  customerName: callOrder.customer.fullName,
-                  amount: callOrder.totalAmount,
-                  region: callOrder.customer.city,
-                }}
-                orderId={callOrder.id}
-              />
-            </WhatsAppAfterNoAnswer>
-          }
-          onAnswered={() => void load()}
-          onLogged={(outcome) => queueLogged(workable(callOrder.id) ?? callOrder, outcome)}
-          onCallback={(chip) => queueCallback(workable(callOrder.id) ?? callOrder, chip)}
-          onNotCalled={endCall}
-          onConfirm={() => {
-            const order = workable(callOrder.id) ?? callOrder;
-            endCall();
-            void confirm(order);
-          }}
-          onPostpone={() => {
-            const order = workable(callOrder.id) ?? callOrder;
-            endCall();
-            setDialog({ kind: 'postpone', order });
-          }}
-          onReject={() => void rejectFromSheet(workable(callOrder.id) ?? callOrder)}
-          onUndo={() => {
-            const undone = !!callKey && outbox.undo(callKey);
-            if (undone) call.unsettle();
-            return undone;
-          }}
-          onNext={() => void callNext()}
-          onClose={endCall}
-        />
-      )}
-
-      {/* The same modal the rest of the system opens an order in — not a
-          second, smaller copy that would drift from it. */}
-      {openOrderId && (
-        <OrderDetailModal
-          isOpen
-          orderId={openOrderId}
-          onClose={() => setOpenOrderId(null)}
-          onRefresh={load}
-        />
-      )}
+      {overlays}
+      </>}
     </PageShell>
   );
 }
