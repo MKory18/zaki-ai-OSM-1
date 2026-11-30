@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * THE CENTRE'S SETTINGS DOOR (stage 1; inert).
- *  · `settings.view` reads, `settings.manage` saves and reverts — the mode included; without them 403, nothing stored, no audit row;
+ *  · `confirmation.rules_view` reads, `confirmation.rules_edit` saves and reverts, and a change of the mode needs `confirmation.mode_switch` too (30/11); without them 403, nothing stored, no audit row;
  *  · per store: saving one store leaves every other store and every other settings key as it was, the company's numbers included;
  *  · a value with a contradiction is not stored — a pending one is judged before it can start, and a version is judged again before it comes back;
  *  · a stored value this build cannot read is never written over.
@@ -73,18 +73,18 @@ beforeEach(() => {
   desk.people = [{ id: 'a', name: 'ألف' }, { id: 'b', name: 'باء' }];
   offers.list = [{ offerId: 'o1', productId: 'p1', productName: 'كريم', offerName: 'قطعة', units: 1, price: 15 }];
   granted.clear();
-  for (const k of ['settings.view', 'settings.manage', 'users.view']) granted.add(k);
+  for (const k of ['confirmation.rules_view', 'confirmation.rules_edit', 'confirmation.mode_switch', 'users.view']) granted.add(k);
 });
 afterEach(() => vi.useRealTimers());
 
 describe('who', () => {
-  it('reading needs settings.view', async () => {
-    granted.delete('settings.view');
+  it('reading needs confirmation.rules_view', async () => {
+    granted.delete('confirmation.rules_view');
     expect((await GET()).status).toBe(403);
   });
 
-  it('saving and reverting need settings.manage — switching the mode too: 403, nothing stored, no audit row', async () => {
-    granted.delete('settings.manage');
+  it('saving and reverting need confirmation.rules_edit — switching the mode too: 403, nothing stored, no audit row', async () => {
+    granted.delete('confirmation.rules_edit');
     for (const res of [await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' }), await post({ action: 'revert' })]) expect(res.status).toBe(403);
     expect(store.all.confirmationCenter).toBeUndefined();
     expect(logAudit).not.toHaveBeenCalled();

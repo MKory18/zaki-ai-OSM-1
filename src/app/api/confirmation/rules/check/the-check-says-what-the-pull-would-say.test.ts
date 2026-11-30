@@ -11,7 +11,7 @@ import type { SessionUser } from '@/types/auth';
  *     in the window against the pace, and what the pull would answer her now — the pull's own refusal code and sentence, in the
  *     pull's own order: her key → the caps and the untouched order (`pullRefusal`, with the mode's hand) → «الشغل أول» → the pace.
  *  2. The person is built as her session is (role rows, a personal «منع», a roleId-null legacy account → `can`).
- *  3. 403 without `settings.view` or `users.view`, and nothing about her is read. A person of another store / company, or a
+ *  3. 403 without `confirmation.rules_view` or `users.view`, and nothing about her is read. A person of another store / company, or a
  *     deactivated one → 404 with an Arabic sentence.
  *  4. It writes nothing and never calls `pullNextOrder`: the fake database has read methods only.
  *  5. Counts only: no customer, no order id in the answer.
@@ -170,11 +170,11 @@ beforeEach(async () => {
     { id: 'gone', name: 'دانة', role: 'CONFIRMATION_AGENT', roleId: 'r-agent', status: 'INACTIVE', companyId: 'c1', stores: ['s1'] },
     { id: 'other', name: 'غريبة', role: 'CONFIRMATION_AGENT', roleId: 'r-agent', status: 'ACTIVE', companyId: 'c2', stores: ['s1'] },
   ];
-  state.viewer = await viewer(['settings.view', 'users.view']);
+  state.viewer = await viewer(['confirmation.rules_view', 'users.view']);
 });
 
 describe('who may ask', () => {
-  it.each([[['settings.view']], [['users.view']], [[]]])('NEGATIVE: %j alone is refused, and nothing about her is read', async (keys) => {
+  it.each([[['confirmation.rules_view']], [['users.view']], [[]]])('NEGATIVE: %j alone is refused, and nothing about her is read', async (keys) => {
     state.viewer = await viewer(keys);
     const { status } = await ask('sara');
     expect(status).toBe(403);

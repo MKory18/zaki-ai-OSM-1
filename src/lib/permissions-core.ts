@@ -25,6 +25,7 @@ import { ROLE_PERMISSIONS, UserRole } from '../types/auth';
 import { AI_ASSIST_FROM, AI_ASSIST_KEY } from './ai-assistants';
 import { ORDER_ACTION_KEYS_FROM } from './order-action-keys';
 import { CONFIRMATION_SPLIT_KEYS_FROM, rolesThatPassedByName } from './confirmation-split-keys';
+import { CENTER_KEYS_FROM } from './confirmation-center-split-keys';
 import { OPS_ACTION_KEYS_FROM } from './ops-action-keys';
 import { FINANCE_SPLIT_KEYS_FROM } from './finance-split-keys';
 import { VISIBILITY_KEYS_FROM } from './visibility-keys';
@@ -285,6 +286,10 @@ export async function computeEffectiveGrants(
     for (const [newKey, src] of SPLIT_FROM_SETTINGS) {
       if (grants[src] && !grants[newKey] && !denied.has(newKey)) grants[newKey] = { scope: 'ALL_COMPANY' };
     }
+    // The confirmation centre's three boxes (30/11): whoever passed the door through the old settings key keeps it.
+    for (const { key, from } of CENTER_KEYS_FROM) {
+      if (grants[from] && !grants[key] && !denied.has(key)) grants[key] = { scope: 'ALL_COMPANY' };
+    }
     // The order actions' boxes (PR-6): whoever passed the door through ANY of its old keys keeps it, with the SAME scope
     // where the old door evaluated one (a price edit is as wide as the order edit was).
     for (const { key, from, copyScope } of ORDER_ACTION_KEYS_FROM) {
@@ -360,6 +365,8 @@ export function legacyEffectiveKeys(role: UserRole): string[] {
   addGeoCompanions(role, keys, (k) => keys.add(k));
   // The assistants' box goes to whoever reached an in-screen helper through the old keys (the reset-to-default baseline too).
   if (AI_ASSIST_FROM.some((k) => keys.has(k))) keys.add(AI_ASSIST_KEY);
+  // And the confirmation centre's three boxes (30/11).
+  for (const { key, from } of CENTER_KEYS_FROM) if (keys.has(from)) keys.add(key);
   // And the order actions' boxes (PR-6): the baseline of a legacy role carries them for the roles that held the old keys.
   for (const { key, from } of ORDER_ACTION_KEYS_FROM) if (from.some((k) => keys.has(k))) keys.add(key);
   // And the confirmation and change-request boxes (PR-7), with the role NAMES that used to open a door by themselves.

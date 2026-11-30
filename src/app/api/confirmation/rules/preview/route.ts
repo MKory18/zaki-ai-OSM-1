@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
+import { requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
@@ -17,7 +18,7 @@ import { withRoleBook } from '@/lib/store-roles';
  * built from their effective grants (`resolveAudience` → `computeEffectiveGrants` → `can` → `deskReadiness`), never a role template — plus, when another active
  * rule would refuse the save, its sentence (`overlap`). Writes nothing.
  *
- * WHO ASKS: `settings.view` AND `users.view` — the keys of «مين مربوطة», whose people it names.
+ * WHO ASKS: `confirmation.rules_view` AND `users.view` — the keys of «مين مربوطة», whose people it names.
  */
 
 const READS_PER_WINDOW = 30;
@@ -27,7 +28,7 @@ const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة 
 export async function POST(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     await requirePermission('users.view');
     const limit = rateLimit(`own-rules-preview:${user.id}`, READS_PER_WINDOW, WINDOW_MS);
     if (!limit.allowed) {

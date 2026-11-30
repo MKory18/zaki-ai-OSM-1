@@ -114,6 +114,8 @@ const EXPECTED: ReadonlyArray<readonly [string, string]> = [
   // 21/11 (warehouse plan W5a): the two hands of a count sheet — count blind, approve the differences (no migration grants
   // them — the owner ticks them; his full access holds them). Each sits behind the inventory view. 97 -> 99.
   ['inventory.count', 'inventory.view'], ['inventory.count_approve', 'inventory.view'],
+  // 30/11 (the confirmation centre, migration 20261130100000): editing the rules and switching the mode sit behind seeing them. 99 -> 101.
+  ['confirmation.rules_edit', 'confirmation.rules_view'], ['confirmation.mode_switch', 'confirmation.rules_view'],
 ];
 
 const items = PERMISSION_MODULES.flatMap((m) => m.items);
@@ -121,9 +123,10 @@ const items = PERMISSION_MODULES.flatMap((m) => m.items);
 describe('the catalog names what each action needs', () => {
   // 20/11 (W7b): 96 -> 97 — «نقل بضاعة لبلد تاني» behind the send key.
   // 21/11 (W5a): 97 -> 99 — «جرد مخزن بورقة جرد» and «اعتماد ورقة جرد وفروقاتها», each behind the inventory view.
-  it('holds exactly the 99 pairs — none lost, none invented', () => {
+  // 30/11: 99 -> 101 — «تعديل قواعد مركز التأكيد» and «تبديل وضع التوزيع», each behind «عرض قواعد مركز التأكيد».
+  it('holds exactly the 101 pairs — none lost, none invented', () => {
     const actual = items.filter((i) => i.requires).map((i) => [i.key, i.requires] as const);
-    expect(EXPECTED).toHaveLength(99);
+    expect(EXPECTED).toHaveLength(101);
     expect(actual.length, 'عدد الأزواج').toBe(EXPECTED.length);
     for (const [action, view] of EXPECTED) {
       expect(catalogItem(action)?.requires, `${action} لازم يطلب ${view}`).toBe(view);

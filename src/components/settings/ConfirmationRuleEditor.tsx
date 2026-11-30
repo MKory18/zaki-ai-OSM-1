@@ -24,7 +24,7 @@ import { arDateTime } from '@/lib/format';
  *  · one box per number, its range under it; the steps as a list (add · remove · up · down) — «بعد كذا دقيقة» or «على موعد الصبح / المسا، مش قبل كذا ساعة»;
  *  · «يسري: هلق / من بداية الدوام الجاي» — the second by default (the owner's decision R5); the moment is the server's;
  *  · a pending change with its moment and «إلغاء التعديل»; the kept versions, each with «رجّع»;
- *  · who may edit, by name; without the edit key (`settings.manage`) the card is read-only and names the key it needs.
+ *  · who may edit, by name; without the edit key (`confirmation.rules_edit`) the card is read-only and names the key it needs.
  *
  * Imported by the rules page only — never by the desk («طلباتي»), whose bundle sits at its ceiling. Nothing is imported from the rule's lib, not even its types
  * (`confirmation-rule-settings.test.ts` pins that no screen names it): the shapes below are the door's answer as `confirmation-rule-settings.ts` writes it.
@@ -143,7 +143,7 @@ export function ruleWords(r: WithAttempts): string {
 
 export function ConfirmationRuleEditor() {
   const router = useRouter();
-  const canEdit = useCan('settings.manage');
+  const canEdit = useCan('confirmation.rules_edit');
   const [answer, setAnswer] = useState<RuleAnswer | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [people, setPeople] = useState<EditorsAnswer | null>(null);
@@ -286,7 +286,7 @@ export function ConfirmationRuleEditor() {
           ) : null}
           {!canEdit && (
             <p className="text-sm text-[var(--sys-warning)]" data-read-only>
-              {`للقراءة بس — التعديل بدّو صلاحية «${people?.keyLabel ?? 'إعدادات النظام الحسّاسة'}».`}
+              {`للقراءة بس — التعديل بدّو صلاحية «${people?.keyLabel ?? 'تعديل قواعد مركز التأكيد وإرجاع نسخها'}».`}
             </p>
           )}
           {answer.savedAt && (

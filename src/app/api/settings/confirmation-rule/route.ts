@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { requireRulesView, requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import {
@@ -22,7 +22,7 @@ import {
 
 /**
  * GET/PUT/POST /api/settings/confirmation-rule — «أرقام القاعدة»: the owner's edit of the confirmation rule's numbers (request Q3a; INERT — no engine file reads
- * the stored rule yet, the next request wires it). Seen with `settings.view`; changed with `settings.manage` (the owner's decision R4: no new key).
+ * the stored rule yet, the next request wires it). Seen with `confirmation.rules_view`; changed with `confirmation.rules_edit` (the owner's decision R4: no new key).
  *
  *  · GET  → the rule in force, the pending change with its moment, the last ten versions, the default, the ranges, and when «بداية الدوام الجاي» is for this store.
  *  · PUT  { rule, when: 'NOW' | 'NEXT_WORK_START' } → validated WHOLE (an Arabic sentence and the field on a refusal, nothing stored); the moment is the SERVER's —
@@ -67,7 +67,7 @@ const WHEN_AR = 'وقت السريان لازم يكون «هلق» أو «من 
 export async function GET() {
   try {
     const { companyId, country } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     const now = Date.now();
     const doc = await readConfirmationRuleDocument(db, companyId, now);
     const inForce = await readConfirmationRule(db, companyId, now);
@@ -80,7 +80,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId, country } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
 
     const body = (await req.json().catch(() => null)) as Body;
     const checked = validateConfirmationRule(body && typeof body === 'object' ? body.rule : undefined);
@@ -109,7 +109,7 @@ export async function PUT(req: Request) {
 export async function POST(req: Request) {
   try {
     const { user, companyId, country } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
 
     const body = (await req.json().catch(() => null)) as Body;
     if (!body || body.action !== 'revert') return refuse(400, 'UNKNOWN_ACTION', 'الطلب لازم يكون «رجّع» بس.');
