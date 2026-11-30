@@ -235,6 +235,26 @@
     "links": 2,
     "tabs": 0
   },
+  "src/components/confirmation/distribution/mode/ModeBar.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/distribution/strip/AgentsStrip.tsx": {
+    "buttons": 1,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/confirmation/rules/AgentFlowCard.tsx": {
     "buttons": 2,
     "inputs": 0,
