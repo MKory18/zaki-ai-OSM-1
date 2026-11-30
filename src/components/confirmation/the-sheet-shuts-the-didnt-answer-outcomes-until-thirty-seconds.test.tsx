@@ -161,6 +161,40 @@ describe('with the proof on', () => {
   });
 });
 
+describe('PX9: the paired phone’s reading of this press opens the three early', () => {
+  const READ = { answered: false, talkSeconds: 0, ringSeconds: 22 };
+  it('reading present at 5 s of 32 s: the three are enabled, no reason line', () => {
+    render(<CallOutcomeSheet {...props({ proofOn: true, orderId: 'o-1', startedAt: NOW - 5_000, reading: READ })} />);
+    for (const w of THREE) expect(btn(w).disabled).toBe(false);
+    expect(lockLine()).toBeNull();
+    // Not ticking: a second later nothing on screen changed and the clock is not read again.
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(btn('ما رد').disabled).toBe(false);
+    expect(lockLine()).toBeNull();
+    fireEvent.click(btn('ما رد'));
+    expect(spies.onLogged).toHaveBeenCalled();
+  });
+  it('a reading arriving while the countdown ticks opens them without waiting', () => {
+    const { rerender } = render(<CallOutcomeSheet {...props({ proofOn: true, orderId: 'o-1', startedAt: NOW - 5_000 })} />);
+    expect(btn('ما رد').disabled).toBe(true);
+    rerender(<CallOutcomeSheet {...props({ proofOn: true, orderId: 'o-1', startedAt: NOW - 5_000, reading: READ })} />);
+    expect(btn('ما رد').disabled).toBe(false);
+    expect(lockLine()).toBeNull();
+  });
+  it('no reading (unpaired, or only an older press’s which the screen drops): still locked until the timer', () => {
+    render(<CallOutcomeSheet {...props({ proofOn: true, orderId: 'o-1', startedAt: NOW - 5_000, reading: null })} />);
+    expect(btn('ما رد').disabled).toBe(true);
+    act(() => void vi.advanceTimersByTime(27_000));
+    expect(btn('ما رد').disabled).toBe(false);
+  });
+  it('a used-up press stays shut even with a reading', () => {
+    render(<CallOutcomeSheet {...props({ proofOn: true, orderId: 'o-1', startedAt: NOW - 5_000, reading: READ })} />);
+    fireEvent.click(btn('رد'));
+    fireEvent.click(screen.getByRole('button', { name: /رجوع/ }));
+    expect(btn('ما رد').disabled).toBe(true);
+  });
+});
+
 describe('«ردّ» and «اتصل لاحقاً» leave a line', () => {
   const sentLine = () => sendContactLine.mock.calls[0][0] as { orderId: string; method: string; result: string; durationSeconds?: number };
 
