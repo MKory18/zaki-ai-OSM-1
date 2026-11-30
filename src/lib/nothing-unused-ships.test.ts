@@ -270,6 +270,12 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   // D4-journey: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/journey/OrderJourney.tsx:OrderJourney':
     'سير الطلب و«ليش هون» في الصف الموسَّع — مبنيّ ومختبَر، وZ1 يركّبه في خانة قائمة التوزيع',
+  // D4-manual: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/manual/SupervisorAssign.tsx:SupervisorAssign':
+    '«المشرف بيوزّع»: طابور بخانات اختيار و«أعطي المحدّد» و«وزّع بالتساوي» — مبنيّ ومختبَر، وZ1 يركّبه في صفحة التوزيع',
+  // D4-manual: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/manual/AgentPick.tsx:AgentPick':
+    '«البنات بيختاروا»: قائمة الطابور مع «اسحبيه» تحلّ محلّ صندوق السحب — مبنيّ ومختبَر، وZ1/S-شغلي يركّبه',
   // D4-board: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/board/DistributionBoard.tsx:DistributionBoard':
     'لوحة التوزيع: عمود لكل موظفة مداومة + الطابور، سحب على الكمبيوتر وضغط «حوّل لـ» على الموبايل — مبنيّة ومختبَرة، وZ1 يركّبها بجنب القائمة',
