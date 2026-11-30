@@ -200,6 +200,6 @@ describe('it writes no row itself', () => {
 
   it('— and not on the agent\'s working screen: a one-time promo must not cover the call button', () => {
     const shell = read('src/components/shell/Shell.tsx');
-    expect(shell).toMatch(/pathname !== '\/confirmation\/mine' && <TryTheNewLook \/>/);
+    expect(shell).toMatch(/pathname !== '\/confirmation\/mine' && pathname !== '\/confirmation\/distribution' && <TryTheNewLook \/>/);
   });
 });

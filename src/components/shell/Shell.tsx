@@ -96,8 +96,8 @@ export function Shell({
         {/* The phone's offer to install, seen without opening a menu. See InstallApp.tsx. */}
         <InstallAppStrip />
         {/* The new look, offered once to whoever is not on it — never forced. See TryTheNewLook.tsx. */}
-        {/* Not on the agent's working screen: a one-time promo must not sit above the call button there. */}
-        {pathname !== '/confirmation/mine' && <TryTheNewLook />}
+        {/* Not on the agent's working screen nor the distribution screen (their first rows sit under it): a one-time promo must not sit above the call button there. */}
+        {pathname !== '/confirmation/mine' && pathname !== '/confirmation/distribution' && <TryTheNewLook />}
         {/* The bar at the bottom is fixed, so the page needs room under it
             or the last row of every screen sits behind the thumb that is
             trying to read it. */}
