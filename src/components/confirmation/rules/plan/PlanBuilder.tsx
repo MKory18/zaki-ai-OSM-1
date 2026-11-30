@@ -5,8 +5,7 @@ import { RiArrowDownLine, RiArrowUpLine, RiDeleteBinLine, RiLockLine } from '@re
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input, Select } from '@/components/ui/Input';
-import { CENTER_RANGES, type AttemptWhen, type AttemptWho, type NoAnswerPlan, type PlanAttempt } from '@/lib/confirmation-center/settings-model';
-import { AFTER_LAST_AR, FIRST_ATTEMPT_AR, WHEN_KIND_AR, attemptLine, attemptsOf, dayLabel, moveAttempt, nextAttempt, planLine, whenOfKind, whoOptions, type PlanConflict } from './plan-words';
+import { AFTER_LAST_AR, FIRST_ATTEMPT_AR, WHEN_KIND_AR, attemptLine, attemptsOf, dayLabel, moveAttempt, nextAttempt, planLine, whenOfKind, whoOptions, type AttemptWhen, type AttemptWho, type NoAnswerPlan, type PlanAttempt, type PlanConflict, type PlanRanges } from './plan-words';
 
 const numberOf = (v: string) => (v.trim() === '' ? NaN : Number(v));
 const shown = (n: number) => (Number.isNaN(n) ? '' : n);
@@ -33,16 +32,19 @@ function Conflicts({ items }: { items: readonly PlanConflict[] }) {
  */
 export function PlanBuilder({
   value,
+  ranges,
   conflicts = [],
   onChange,
   canEdit = true,
 }: {
   value: NoAnswerPlan;
+  /** The server's limits (`view.ranges`), shown in the labels. */
+  ranges: PlanRanges;
   conflicts?: readonly PlanConflict[];
   onChange: (plan: NoAnswerPlan) => void;
   canEdit?: boolean;
 }) {
-  const R = CENTER_RANGES;
+  const R = ranges;
   const { attempts } = value;
   const locked = !canEdit;
   const set = (patch: Partial<NoAnswerPlan>) => onChange({ ...value, ...patch });

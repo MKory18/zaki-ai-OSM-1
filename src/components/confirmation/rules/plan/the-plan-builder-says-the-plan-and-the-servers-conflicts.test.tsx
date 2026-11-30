@@ -2,9 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
-import type { NoAnswerPlan } from '@/lib/confirmation-center/settings-model';
-import { PlanBuilder } from './PlanBuilder';
-import { attemptsOf, moveAttempt, planLine } from './plan-words';
+import { PlanBuilder as Builder } from './PlanBuilder';
+import { attemptsOf, moveAttempt, planLine, type NoAnswerPlan, type PlanRanges } from './plan-words';
+
+const RANGES: PlanRanges = { planAttempts: { min: 1, max: 6 }, planDay: { min: 1, max: 7 }, minGapMinutes: { min: 0, max: 720 }, afterMinutes: { min: 5, max: 1440 } };
+const PlanBuilder = (p: Omit<React.ComponentProps<typeof Builder>, 'ranges'>) => <Builder ranges={RANGES} {...p} />;
 
 /**
  * THE NO-ANSWER PLAN BUILDER — what it must do, said by pressing it.

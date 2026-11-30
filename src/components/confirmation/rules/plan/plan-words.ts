@@ -1,4 +1,32 @@
-import { ATTEMPT_WHO, ATTEMPT_WHO_AR, type AttemptWhen, type AttemptWho, type NoAnswerPlan, type PlanAttempt } from '@/lib/confirmation-center/settings-model';
+/*
+ * THE SHAPES BELOW ARE THE SERVER MODEL'S (`settings-model.ts`), WRITTEN OUT HERE ON PURPOSE: a component may not import the
+ * rules model (settings-model.test.ts holds that door), so the plan comes in by shape and the ranges come in as a prop.
+ */
+export type AttemptWho = 'SAME' | 'NEXT' | 'SECOND_NEXT' | 'ANY';
+export type AttemptWhen = { kind: 'HANDLER_HOUR' } | { kind: 'AFTER'; minutes: number } | { kind: 'AT'; time: string };
+export interface PlanAttempt {
+  day: number;
+  when: AttemptWhen;
+  who: AttemptWho;
+}
+export interface NoAnswerPlan {
+  minGapMinutes: number;
+  attempts: PlanAttempt[];
+}
+interface Range {
+  min: number;
+  max: number;
+}
+/** The server's limits, said to the owner in the labels. They are shown, never enforced here. */
+export interface PlanRanges {
+  planAttempts: Range;
+  planDay: Range;
+  minGapMinutes: Range;
+  afterMinutes: Range;
+}
+
+const ATTEMPT_WHO: readonly AttemptWho[] = ['SAME', 'NEXT', 'SECOND_NEXT', 'ANY'];
+const ATTEMPT_WHO_AR: Record<AttemptWho, string> = { SAME: 'نفس الموظفة اللي سحبت', NEXT: 'اللي بعدها بالدور', SECOND_NEXT: 'اللي بعدها بتنتين', ANY: 'أي موظفة' };
 
 /**
  * THE PLAN BUILDER'S WORDS AND ITS PURE EDITS. Nothing here judges a number or a time: whether the plan may be saved is the
