@@ -75,7 +75,9 @@ export function CallTracker({
 
   const heard = !!reading;
   const told = useRef(onReading);
-  told.current = onReading;
+  useEffect(() => {
+    told.current = onReading;
+  });
   useEffect(() => {
     told.current?.(heard);
     return () => told.current?.(false);
