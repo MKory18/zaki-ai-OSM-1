@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctedLedger, planOldStock, type OldStockFacts } from './old-stock-home';
+import { oldOrdersWhere, correctedLedger, planOldStock, type OldStockFacts } from './old-stock-home';
 import { shownPlaces, placesOf } from './stock-places';
 import { figureOf } from './warehouse-figures';
 
@@ -141,6 +141,47 @@ describe('a refused parcel received since the placement moves units with no ledg
 
   it('NEGATIVE: received into the warehouse it named moves nothing', () => {
     expect(correctedLedger(written, [{ into: T, from: T, moved: 2, lines: [{ productId: 'أذن', units: 2 }] }], [])).toEqual(written);
+  });
+});
+
+describe('which orders the old stock’s press names — the placement’s own line', () => {
+  type Row = Record<string, unknown>;
+  const is = (v: unknown, c: unknown): boolean => {
+    if (c === null) return v === null || v === undefined;
+    if (c && typeof c === 'object' && !(c instanceof Date)) {
+      const o = c as Record<string, unknown>;
+      if ('in' in o) return (o.in as unknown[]).includes(v);
+      if ('notIn' in o) return !(o.notIn as unknown[]).includes(v);
+      if ('not' in o) return o.not === null ? v !== null && v !== undefined : v !== o.not;
+      if ('lt' in o) return v instanceof Date && v.getTime() < (o.lt as Date).getTime();
+      if ('is' in o) return !!v && matches(v as Row, o.is as Row);
+      throw new Error('a condition this test does not know');
+    }
+    return v === c;
+  };
+  const matches = (row: Row, where: Row): boolean =>
+    Object.entries(where).every(([k, c]) => {
+      if (k === 'OR') return (c as Row[]).some((w) => matches(row, w));
+      if (k === 'AND') return (c as Row[]).every((w) => matches(row, w));
+      return is(row[k], c);
+    });
+  const placedAt = new Date('2026-11-10T00:00:00Z');
+  const before = new Date('2026-11-09T00:00:00Z');
+  const base: Row = {
+    companyId: 'c1', storeId: 's1', sourceWarehouseId: null, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP',
+    shippedAt: null, labelPrintedAt: null, createdAt: before, shippingBatchId: 't1', shippingBatch: { warehouseId: null }, shipHoldUntil: null,
+  };
+  const named = (over: Row) => matches({ ...base, ...over }, oldOrdersWhere('c1', 's1', placedAt) as Row);
+
+  it('«جاهز للاستلام» with no waybill, riding a trolley of that time, is NOT old stock: the placement counted its units on the shelf', () => {
+    expect(named({})).toBe(false);
+    expect(named({ shippingBatchId: null, shippingBatch: null })).toBe(false);
+  });
+
+  it('a printed waybill or a shipped parcel of that time still is', () => {
+    expect(named({ labelPrintedAt: before })).toBe(true);
+    expect(named({ shippingStatus: 'SHIPPED', shippedAt: before })).toBe(true);
+    expect(named({ shippingStatus: 'OUT_FOR_DELIVERY' })).toBe(true);
   });
 });
 

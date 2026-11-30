@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { requireRulesView, requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { readQueueModes, saveQueueModes, validateQueueModes } from '@/lib/queue-modes-settings';
@@ -14,7 +14,7 @@ import { readQueueModes, saveQueueModes, validateQueueModes } from '@/lib/queue-
 export async function GET() {
   try {
     const { companyId } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     return NextResponse.json({ queueModes: await readQueueModes(db, companyId) });
   } catch (error) {
     return apiErrorResponse(error);
@@ -24,7 +24,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
 
     const body = await req.json().catch(() => null);
     const checked = validateQueueModes(body);

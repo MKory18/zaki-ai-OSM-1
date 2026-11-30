@@ -8,10 +8,10 @@ import type { SessionUser } from '@/types/auth';
  * Nothing about permissions is mocked: `resolveAudience` runs for real over a fake database that answers role rows by roleId or
  * by the template of a legacy role, and personal ALLOW / DENY rows — so each person is built as her session would be.
  *
- *  1. `editors`: every ACTIVE person of this company who holds `settings.manage` — a personal «سماح» adds her, a personal «منع»
+ *  1. `editors`: every ACTIVE person of this company who holds `confirmation.rules_edit` — a personal «سماح» adds her, a personal «منع»
  *     removes her, the owner (full access) is in, another company and an inactive person never.
  *  2. `names`: the authors the stored document mentions — this company only.
- *  3. Without `users.view`: no names at all, the key's Arabic label still answered. Without `settings.view`: 403 in Arabic.
+ *  3. Without `users.view`: no names at all, the key's Arabic label still answered. Without `confirmation.rules_view`: 403 in Arabic.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -99,11 +99,11 @@ const read = async () => {
 let seq = 0;
 beforeEach(async () => {
   vi.clearAllMocks();
-  state.roles = { 'r-admin': ['settings.view', 'settings.manage', 'users.view'], 'r-agent': ['confirmation.work', 'orders.view'], 'r-viewer': ['settings.view'] };
-  state.templates = { MANAGER: ['settings.view', 'settings.manage'] };
+  state.roles = { 'r-admin': ['confirmation.rules_view', 'confirmation.rules_edit', 'users.view'], 'r-agent': ['confirmation.work', 'orders.view'], 'r-viewer': ['confirmation.rules_view'] };
+  state.templates = { MANAGER: ['confirmation.rules_view', 'confirmation.rules_edit'] };
   state.overrides = [
-    { userId: 'given', permission: 'settings.manage', effect: 'ALLOW' },
-    { userId: 'denied', permission: 'settings.manage', effect: 'DENY' },
+    { userId: 'given', permission: 'confirmation.rules_edit', effect: 'ALLOW' },
+    { userId: 'denied', permission: 'confirmation.rules_edit', effect: 'DENY' },
   ];
   state.people = [
     { id: 'admin', name: 'أمل', role: 'ADMIN', roleId: 'r-admin', status: 'ACTIVE', companyId: 'c1' },
@@ -116,7 +116,7 @@ beforeEach(async () => {
     { id: 'other', name: 'غريبة', role: 'ADMIN', roleId: 'r-admin', status: 'ACTIVE', companyId: 'c2' },
   ];
   state.settings = {};
-  state.viewer = await viewer(['settings.view', 'users.view']);
+  state.viewer = await viewer(['confirmation.rules_view', 'users.view']);
   seq++;
 });
 
@@ -126,7 +126,7 @@ describe('who may edit «أرقام القاعدة»', () => {
     expect(status).toBe(200);
     expect(body.editors.map((e: any) => e.id).sort()).toEqual(['admin', 'given', 'legacy', 'owner'].sort());
     expect(Object.keys(body.editors[0]).sort()).toEqual(['id', 'name']);
-    expect(body.keyLabel).toBe(catalogItem('settings.manage')!.ar);
+    expect(body.keyLabel).toBe(catalogItem('confirmation.rules_edit')!.ar);
   });
 
   it('NEGATIVE: a personal «منع» is her truth — her role holds the key, she is not listed (drop the override and she is)', async () => {
@@ -158,10 +158,10 @@ describe('the names behind the versions', () => {
 
 describe('who may ask', () => {
   it('without «عرض المستخدمين»: no names at all — the key label only', async () => {
-    state.viewer = await viewer(['settings.view']);
+    state.viewer = await viewer(['confirmation.rules_view']);
     const { status, body } = await read();
     expect(status).toBe(200);
-    expect(body).toEqual({ keyLabel: catalogItem('settings.manage')!.ar, editors: null, names: null });
+    expect(body).toEqual({ keyLabel: catalogItem('confirmation.rules_edit')!.ar, editors: null, names: null });
     expect(db.user.findMany).not.toHaveBeenCalled();
   });
 

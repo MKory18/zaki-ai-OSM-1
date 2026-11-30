@@ -182,7 +182,7 @@ import * as roleDoor from '../job-roles/[id]/route';
 
 const AGENT = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'orders.release'];
 const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release'];
-const OWNER_KEYS = ['settings.view', 'settings.manage', 'users.view'];
+const OWNER_KEYS = ['confirmation.rules_view', 'confirmation.rules_edit', 'users.view'];
 
 async function viewer(keys: string[]): Promise<SessionUser> {
   const base = { id: 'boss', email: 'b@x', name: 'المدير', role: 'MANAGER', roleId: 'r-boss', status: 'ACTIVE', companyId: 'c1', permissions: [] } as unknown as SessionUser;
@@ -273,7 +273,7 @@ describe('1 · create → preview → active → read at once', () => {
 
   it('GET without «عرض الموظفين»: no names at all — counts instead', async () => {
     await create(handFor(['sara']));
-    state.viewer = await viewer(['settings.view']);
+    state.viewer = await viewer(['confirmation.rules_view']);
     const { status, body } = await list();
     expect(status).toBe(200);
     expect(body.people).toBeNull();
@@ -391,8 +391,8 @@ describe('3 · refused saves write nothing', () => {
   });
 
   it.each([
-    ['settings.manage', ['settings.view', 'users.view']],
-    ['users.view', ['settings.view', 'settings.manage']],
+    ['confirmation.rules_edit', ['confirmation.rules_view', 'users.view']],
+    ['users.view', ['confirmation.rules_view', 'confirmation.rules_edit']],
   ])('403 without %s — nothing written', async (_k, keys) => {
     state.viewer = await viewer(keys);
     const res = await listDoor.POST(json(handFor(['sara'])));
@@ -400,8 +400,8 @@ describe('3 · refused saves write nothing', () => {
     expect(state.rules).toHaveLength(0);
   });
 
-  it('GET without settings.view → 403', async () => {
-    state.viewer = await viewer(['users.view', 'settings.manage']);
+  it('GET without confirmation.rules_view → 403', async () => {
+    state.viewer = await viewer(['users.view', 'confirmation.rules_edit']);
     expect((await listDoor.GET()).status).toBe(403);
   });
 
@@ -413,7 +413,7 @@ describe('3 · refused saves write nothing', () => {
   });
 
   it('the preview asks «عرض الموظفين» too (it names people)', async () => {
-    state.viewer = await viewer(['settings.view', 'settings.manage']);
+    state.viewer = await viewer(['confirmation.rules_view', 'confirmation.rules_edit']);
     expect((await previewDoor.POST(json(handFor(null)))).status).toBe(403);
   });
 });
@@ -461,9 +461,9 @@ describe('4 · stop, rename, dates — never delete', () => {
     expect('delete' in db.confirmationRule).toBe(false);
   });
 
-  it('403 without settings.manage', async () => {
+  it('403 without confirmation.rules_edit', async () => {
     const { body } = await create(handFor(['sara']));
-    state.viewer = await viewer(['settings.view', 'users.view']);
+    state.viewer = await viewer(['confirmation.rules_view', 'users.view']);
     expect((await patch(body.id, { action: 'stop' })).status).toBe(403);
     expect(state.rules[0].isActive).toBe(true);
   });
@@ -602,13 +602,13 @@ describe('7 · job roles and shifts (the owner, 29/11): a rule for a role instea
 
   it('NEGATIVE: without the edit key nobody writes a role or moves a rule; without «عرض الموظفين» nobody sees the people', async () => {
     const { role, rule } = await seed();
-    state.viewer = await viewer(['settings.view', 'users.view']);
+    state.viewer = await viewer(['confirmation.rules_view', 'users.view']);
     const writes = db.confirmationJobRole.create.mock.calls.length + db.confirmationJobRole.updateMany.mock.calls.length + db.confirmationRule.updateMany.mock.calls.length;
     expect((await newRole('z')).status).toBe(403);
     expect((await rolePatch(role, { action: 'stop' })).status).toBe(403);
     expect((await patch(rule, { action: 'roles', jobRoleIds: [role] })).status).toBe(403);
     expect(db.confirmationJobRole.create.mock.calls.length + db.confirmationJobRole.updateMany.mock.calls.length + db.confirmationRule.updateMany.mock.calls.length).toBe(writes);
-    state.viewer = await viewer(['settings.view', 'settings.manage']);
+    state.viewer = await viewer(['confirmation.rules_view', 'confirmation.rules_edit']);
     expect((await rolesDoor.GET()).status).toBe(403);
     expect((await patch(rule, { action: 'roles', jobRoleIds: [role] })).status).toBe(403);
   });

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { requirePermission } from '@/lib/authorization';
+import { requireRulesView, requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { intakeFilterSwitch, forgetIntakeFilterSwitch, saveIntakeFilterSwitch } from '@/lib/intake-filter-switch';
@@ -10,8 +10,8 @@ import { intakeFilterSwitch, forgetIntakeFilterSwitch, saveIntakeFilterSwitch } 
  * GET/PUT /api/settings/intake-filter — «فلتر الاستقبال (تجريبي)», the owner’s switch (`intake-filter-switch.ts`, step C of Confirmation Center v2).
  *
  * OFF by default, and OFF is every rule exactly as it is today. ON makes the system flag a repeated order and an oddly-shaped number on a NEW order — a note the agent
- * reads, nothing refused, nothing closed — so turning it is `settings.manage`, the box the owner holds for the company's keys, and not a supervisor's.
- * Seen by whoever opens the settings page (`settings.view`). It needs no other switch, and it is not the call-proof switch.
+ * reads, nothing refused, nothing closed — so turning it is `confirmation.rules_edit`, the box the owner holds for the company's keys, and not a supervisor's.
+ * Seen by whoever opens the settings page (`confirmation.rules_view`). It needs no other switch, and it is not the call-proof switch.
  *
  * The body is `{ enabled: boolean }` and nothing else: the moment it went on is the server's clock, never the client's.
  */
@@ -22,7 +22,7 @@ function view(sw: { enabled: boolean; enabledAt: Date | null }) {
 export async function GET() {
   try {
     const { companyId } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     forgetIntakeFilterSwitch(companyId);
     return NextResponse.json({ intakeFilter: view(await intakeFilterSwitch(db, companyId)) });
   } catch (error) {
@@ -33,7 +33,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
 
     const body = (await req.json().catch(() => null)) as { enabled?: unknown } | null;
     if (!body || typeof body.enabled !== 'boolean' || Object.keys(body).some((k) => k !== 'enabled')) {

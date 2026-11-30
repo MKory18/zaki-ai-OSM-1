@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * «إثبات المكالمات وجدول المحاولات (تجريبي)» — the switch’s door and where it lives (`Company.settings.callProofAndCadence`): the twin of
  * `../per-line-settlement/the-owner-turns-the-per-line-settlement-on.test.ts`, and needing no other switch.
  *
- *  · OFF until it is turned on; reading it is `settings.view`, turning it on is `settings.manage`, and the moment it went on is the SERVER’s clock;
+ *  · OFF until it is turned on; reading it is `confirmation.rules_view`, turning it on is `confirmation.rules_edit`, and the moment it went on is the SERVER’s clock;
  *  · a second «on» keeps the first moment; «off» clears it; every other key of the settings document is left alone (the rounds’ and the returns’ switches beside it);
  *  · ONE audit row (`CALL_PROOF_SWITCHED`) with the before and the after; a body that is not a plain yes or no is refused in Arabic, and a refused key writes nothing.
  */
@@ -42,12 +42,12 @@ beforeEach(() => {
 describe('the switch', () => {
   it('is OFF until it is turned on, and reading it is the settings page’s key', async () => {
     expect(await (await GET()).json()).toEqual({ callProof: { enabled: false, enabledAt: null } });
-    expect(requirePermission).toHaveBeenCalledWith('settings.view');
+    expect(requirePermission).toHaveBeenCalledWith('confirmation.rules_view');
   });
 
   it('turning it on is the sensitive-settings key, stores the moment by the server clock, and touches only its own key', async () => {
     const data = await (await put({ enabled: true })).json();
-    expect(requirePermission).toHaveBeenCalledWith('settings.manage');
+    expect(requirePermission).toHaveBeenCalledWith('confirmation.rules_edit');
     expect(data.callProof.enabled).toBe(true);
     expect(Date.now() - new Date(data.callProof.enabledAt).getTime()).toBeLessThan(5_000);
     expect(store.doc.callProofAndCadence).toEqual({ enabled: true, enabledAt: data.callProof.enabledAt });
