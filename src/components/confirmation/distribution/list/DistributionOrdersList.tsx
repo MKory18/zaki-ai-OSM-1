@@ -180,7 +180,7 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
                   <OrderRef id={row.id} number={row.orderNumber} onOpen={() => (onOpenOrder ? onOpenOrder(row.id) : setExpanded(isOpen ? null : row.id))} className="font-medium" />
                   <Button
                     variant="quiet"
-                    className="!h-auto min-w-0 flex-1 !justify-start !whitespace-normal py-1 text-start"
+                    className="!grid grid-cols-1 !h-auto min-h-11 md:min-h-0 min-w-0 flex-1 !justify-start !whitespace-normal py-1 text-start"
                     aria-expanded={isOpen}
                     aria-label={`${row.orderNumber}: ${row.product?.name ?? ''}`}
                     onClick={() => setExpanded(isOpen ? null : row.id)}
@@ -198,7 +198,7 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
                     </span>
                   </Button>
                 </div>
-                <Button variant="quiet" className="!h-auto w-full !justify-start py-0 text-start" tabIndex={-1} onClick={() => setExpanded(isOpen ? null : row.id)}>
+                <Button variant="quiet" className="!grid grid-cols-1 !h-auto w-full min-w-0 !justify-start py-0 text-start" tabIndex={-1} onClick={() => setExpanded(isOpen ? null : row.id)}>
                   <span className="truncate text-note text-[var(--sys-muted)]">{nextStepAr(row)}</span>
                 </Button>
                 {isOpen && (
