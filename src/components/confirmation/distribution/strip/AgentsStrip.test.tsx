@@ -62,4 +62,14 @@ describe('the agents strip', () => {
     expect(list.className).toMatch(/overflow-x-auto/);
     expect(list.style.scrollSnapType).toBe('x mandatory');
   });
+
+  it('is a plain stacked button: the figures sit in a three-column grid, not in a row of one-word columns', async () => {
+    answer.value = { agents: [card()], numbersShown: true, day: 'd' } satisfies StripResponse;
+    render(<AgentsStrip onSelectAgent={() => {}} />);
+    await waitFor(() => screen.getByRole('button'));
+    const button = screen.getByRole('button');
+    expect(button.className).toContain('flex-col');
+    expect(button.querySelector('dl')?.className).toContain('grid-cols-3');
+    expect(button.querySelector('dl')?.getAttribute('title')).toBe('النسبة = المؤكَّد 2 ÷ المسحوب 8');
+  });
 });

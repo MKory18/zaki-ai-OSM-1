@@ -75,6 +75,23 @@ describe('D4-list · the screen', () => {
     expect(screen.getByText('رحلة SY-1')).toBeTruthy();
   });
 
+  it('PX1: the row’s tap target can shrink (min-w-0, flex-1, ≥44 px) so a long name truncates instead of widening the page', async () => {
+    render(<DistributionOrdersList renderExpanded={(r) => <div>رحلة {r.orderNumber}</div>} />);
+    await screen.findByText('SY-1');
+    const tap = screen.getByRole('button', { name: /SY-1: كريم/ });
+    const cls = tap.className.split(/\s+/);
+    expect(cls).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'min-h-11', '!grid', 'grid-cols-1']));
+    expect(tap.getAttribute('aria-expanded')).toBe('false');
+    // the shared Button's content wrapper stays at content width inside a flex button; a one-column grid gives it the track's width so `truncate` can cut
+    expect(tap.querySelector('.truncate')).toBeTruthy();
+    fireEvent.click(tap);
+    expect(tap.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(tap);
+    expect(screen.queryByText('رحلة SY-1')).toBeNull();
+    // second line is shrinkable too
+    expect(screen.getByText('بالطابور — ينتظر السحب').closest('button')!.className).toEqual(expect.stringContaining('min-w-0'));
+  });
+
   it('the expansion falls back to «افتح الطلب», which reports the id', async () => {
     const onOpen = vi.fn();
     render(<DistributionOrdersList onOpenOrder={onOpen} />);
