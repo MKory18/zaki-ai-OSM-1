@@ -8,10 +8,11 @@ import { AiDistributionPanel, type AiDistributionAnswer } from './AiDistribution
 /** The AI card of «التوزيع»: it shows the server's words, and a press sends the ids of the suggestions on the screen and nothing else. */
 
 const { apiJson } = vi.hoisted(() => ({ apiJson: vi.fn() }));
+vi.mock('@/components/orders/OrderRef', () => ({ OrderRef: ({ number }: { number: string }) => <bdi>{number}</bdi> }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => apiJson(...a) }));
 
 const row = (id: string, ready: boolean) => ({
-  id, orderNumber: `TEST-${id}`, agentName: 'ألف', bucketAr: 'جديد', atAr: ready ? null : '18:00', ready, discountAr: null, reason: `سبب ${id}`,
+  id, orderId: `order-${id}`, orderNumber: `TEST-${id}`, agentName: 'ألف', bucketAr: 'جديد', atAr: ready ? null : '18:00', ready, discountAr: null, reason: `سبب ${id}`,
   status: 'SUGGESTED' as const, statusAr: 'اقتراح بانتظارك', whyAr: null, createdAt: '2026-11-30T09:00:00.000Z', decidedByName: null,
 });
 

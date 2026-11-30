@@ -51,7 +51,7 @@ export async function writeAiBatch(scope: { companyId: string; storeId: string }
       where: { companyId: scope.companyId, storeId: scope.storeId, status: 'SUGGESTED' },
       data: { status: 'STALE', refusalCode: REPLACED_CODE, decidedAt: now },
     });
-    if (rows.length > 0) await tx.aiDistributionDecision.createMany({ data: rows.map(rowOf) });
+    if (rows.length > 0) await tx.aiDistributionDecision.createMany({ data: rows.map((r) => ({ ...rowOf(r), companyId: scope.companyId, storeId: scope.storeId })) });
   });
 }
 

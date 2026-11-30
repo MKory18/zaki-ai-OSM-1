@@ -49,6 +49,7 @@ export const AI_OFF_AR = 'الوضع الذكي مطفي — ما بينبعت �
 
 export interface AiViewRow {
   id: string;
+  orderId: string | null;
   orderNumber: string | null;
   agentName: string | null;
   bucketAr: string | null;
@@ -102,6 +103,7 @@ export async function readAiView(ask: { companyId: string; storeId: string; time
     const status = r.status as AiDecisionStatus;
     return {
       id: r.id,
+      orderId: r.orderId,
       orderNumber: r.orderId ? (numberOf.get(r.orderId) ?? null) : null,
       agentName: r.agentId ? (nameOf.get(r.agentId) ?? null) : null,
       bucketAr: r.bucket ? (AI_BUCKET_AR[r.bucket as PullBucket] ?? null) : null,

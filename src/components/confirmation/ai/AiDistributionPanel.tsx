@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { useConfirm } from '@/components/ui/Confirm';
+import { OrderRef } from '@/components/orders/OrderRef';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { apiJson } from '@/lib/api-client';
 import { arDateShort } from '@/lib/format';
@@ -43,7 +44,7 @@ function facts(row: AiViewRow): string {
 function Title({ row }: { row: AiViewRow }) {
   return (
     <p className="text-sm font-semibold text-[var(--sys-heading)] break-words">
-      {row.orderNumber ? <bdi>{row.orderNumber}</bdi> : 'بلا طلب'}
+      {row.orderId && row.orderNumber ? <OrderRef id={row.orderId} number={row.orderNumber} /> : 'بلا طلب'}
       {row.agentName ? <> ← {row.agentName}</> : null}
     </p>
   );
