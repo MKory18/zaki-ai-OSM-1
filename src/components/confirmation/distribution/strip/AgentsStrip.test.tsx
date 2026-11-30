@@ -60,6 +60,6 @@ describe('the agents strip', () => {
     await waitFor(() => screen.getAllByRole('button'));
     const list = container.querySelector('ul')!;
     expect(list.className).toMatch(/overflow-x-auto/);
-    expect(list.className).toMatch(/snap-x/);
+    expect(list.style.scrollSnapType).toBe('x mandatory');
   });
 });

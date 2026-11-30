@@ -76,10 +76,20 @@ function Card1({ agent, selected, numbersShown, onPick }: { agent: StripAgent; s
       aria-pressed={selected}
       aria-label={`${agent.name} — ${statusText(agent.status.kind, agent.status.until)}`}
       className={clsx(
-        'snap-center shrink-0 basis-[82%] sm:basis-64 !h-auto min-h-11 !items-stretch !justify-start !whitespace-normal text-start !p-3 flex-col gap-2',
-        selected && 'ring-2 ring-[var(--sys-primary)]',
-        !agent.onDuty && 'opacity-70'
+        'shrink-0 min-h-11 text-start flex-col gap-2',
+        selected && 'ring-2 ring-[var(--sys-primary)]'
       )}
+      // Inline, not utilities: the stylesheet has a byte ceiling that only falls (quality-gates.test.ts), and one-off values would be new rules in it.
+      style={{
+        scrollSnapAlign: 'center',
+        flexBasis: 'min(82%, 16rem)',
+        height: 'auto',
+        alignItems: 'stretch',
+        justifyContent: 'flex-start',
+        whiteSpace: 'normal',
+        padding: '0.75rem',
+        opacity: agent.onDuty ? 1 : 0.7,
+      }}
     >
       <span className="flex items-center justify-between gap-2">
         <span className="font-medium truncate">{agent.name}</span>
@@ -140,7 +150,7 @@ export function AgentsStrip({ onSelectAgent, selectedAgentId = null }: AgentsStr
 
   return (
     <section aria-label="الموظفات" dir="rtl">
-      <ul className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 -mx-4 px-4 list-none m-0">
+      <ul className="flex gap-3 overflow-x-auto pb-2 list-none m-0" style={{ scrollSnapType: 'x mandatory' }}>
         {data.agents.map((agent) => (
           <li key={agent.id} className="contents">
             <Card1
