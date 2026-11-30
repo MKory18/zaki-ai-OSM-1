@@ -123,6 +123,8 @@ export const STORE_TABLES: readonly StoreTable[] = [
   // «قواعد خاصة» of the confirmation desk (request Q4a, 20/11): stopped, never deleted, and no foreign key to the store — a store that has them is not empty.
   { model: 'confirmationRule', label: 'قواعد مركز التأكيد الخاصة', how: 'blocks' },
   { model: 'confirmationJobRole', label: 'أدوار ومناوبات مركز التأكيد', how: 'blocks' },
+  // The AI mode's decision log (stage 7): a record of who was offered which order and why, no foreign key to the store — never deleted with it.
+  { model: 'aiDistributionDecision', label: 'سجل قرارات التوزيع الذكي', how: 'blocks' },
   { model: 'trackingPixel', label: 'بكسلات التتبّع', how: 'blocks' },
   // A system key bound to this store (2026-11-23, Zaki Pages per store): RESTRICT — stopped on «توكنات الأنظمة», never
   // widened to the whole country by the store going from under it.

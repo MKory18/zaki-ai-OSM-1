@@ -238,6 +238,9 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   // D4-strip: Z1 removes this line when it mounts
   'src/components/confirmation/distribution/strip/AgentsStrip.tsx:AgentsStrip':
     'شريط الموظفات في «التوزيع»: بُني ولم تركّبه الصفحة بعد، وصفّ التجميع Z1 هو من يركّبه ويشيل هذا السطر.',
+  // The centre's stage 7 (30/11), built beside stage 4: «التوزيع» mounts it, and the request that mounts it takes this line out.
+  'src/components/confirmation/ai/AiDistributionPanel.tsx:AiDistributionPanel':
+    'بطاقة «الوضع الذكي» وسجل قراراته (مركز التأكيد، المرحلة 7) — جاهزة ومفحوصة، وبتركّبها شاشة «التوزيع» (المرحلة 4) اللي بتنبني بفرع تاني',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *
