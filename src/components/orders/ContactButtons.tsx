@@ -365,7 +365,7 @@ export function ContactButtons({
           title="اتصال"
           className={
             leadCall
-              ? 'inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-lg bg-[var(--sys-primary)] px-4 text-sm font-bold text-[var(--sys-primary-foreground)] md:flex-none'
+              ? 'inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--sys-primary)] px-4 text-sm font-bold text-[var(--sys-primary-foreground)] md:flex-none'
               : btn
           }
           onClick={() => {
