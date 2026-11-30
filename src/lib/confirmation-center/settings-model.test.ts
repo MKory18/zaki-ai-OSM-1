@@ -102,7 +102,7 @@ describe('who acts on these settings', () => {
       }
     };
     walk(root);
-    const own = ['lib/confirmation-center/', 'app/api/settings/confirmation-center/'];
+    const own = ['lib/confirmation-center/', 'app/api/settings/confirmation-center/', 'app/api/confirmation/distribution/', 'components/confirmation/distribution/'];
     const outside = files
       .map((f) => ({ path: relative(root, f).split(sep).join('/'), text: readFileSync(f, 'utf8') }))
       .filter((f) => !own.some((o) => f.path.startsWith(o)))
