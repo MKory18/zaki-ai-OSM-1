@@ -54,8 +54,7 @@ export async function GET(req: Request) {
 
     const page = readPage(searchParams);
     const limit = readLimit(searchParams, 25, 100);
-    const daysRaw = Number(searchParams.get('days') ?? DEFAULT_DAYS);
-    const days = Number.isFinite(daysRaw) ? Math.min(MAX_DAYS, Math.max(1, Math.floor(daysRaw))) : DEFAULT_DAYS;
+    const days = readLimit(new URLSearchParams({ limit: searchParams.get('days') ?? '' }), DEFAULT_DAYS, MAX_DAYS);
 
     // The strip's agent is the holder filter of the orders list; the chip and the smart filter are this screen's own.
     const params = new URLSearchParams(searchParams);

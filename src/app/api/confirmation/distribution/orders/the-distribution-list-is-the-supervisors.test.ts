@@ -53,10 +53,6 @@ vi.mock('@/lib/confirmation-center/store-settings', async (orig) => ({
   ...(await orig<typeof import('@/lib/confirmation-center/store-settings')>()),
   readStoreCenter: vi.fn(async () => ({ doc: null, unreadable: false })),
 }));
-vi.mock('@/lib/confirmation-rule-settings', async (orig) => ({
-  ...(await orig<typeof import('@/lib/confirmation-rule-settings')>()),
-  confirmationRuleOnce: () => async () => ({ steps: [1, 2, 3, 4] }),
-}));
 vi.mock('@/lib/confirmation-center/desk-context', () => ({ readDeskAgents: vi.fn(async () => []) }));
 
 import { GET } from './route';
