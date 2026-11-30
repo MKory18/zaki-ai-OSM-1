@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import type { db } from './db';
 import { logAudit } from './audit';
-import { callProofVerdict, pairedLineVerdict } from './call-proof';
+import { callProofVerdict, latestUnresolvedPress, pairedLineVerdict } from './call-proof';
 import { CALL_PROOF_WORDS } from './call-proof-words';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -67,11 +67,41 @@ export async function assertCallProven(client: Client, args: AssertCallProvenArg
     return { durationSeconds: null };
   }
   const verdict = callProofVerdict({ attempts, employeeId: args.employeeId, claimedAt: args.claimedAt, result: args.result, now, proofSeconds: args.proofSeconds });
+  if (!verdict.ok && verdict.code === 'TOO_SOON') {
+    // PX9: a LIVE paired phone's reading of THIS order, received after her press, proves the call was placed — the wait is not needed. Never tighter than the timer above.
+    const press = latestUnresolvedPress(attempts, args.employeeId, args.claimedAt);
+    if (press && (await helperHeardTheCall(client, args, new Date(press.createdAt)))) {
+      return { durationSeconds: Math.floor((now.getTime() - new Date(press.createdAt).getTime()) / 1000) };
+    }
+  }
   if (!verdict.ok) {
     if (verdict.code === 'NO_OPENED') throw new CallProofRefusal('CALL_NOT_STARTED', ctx);
     throw new CallProofRefusal('CALL_TOO_SOON', ctx, { waitSeconds: verdict.waitSeconds, unlocksAtMs: verdict.unlocksAtMs });
   }
   return { durationSeconds: verdict.elapsedSeconds };
+}
+
+/**
+ * PX9 — «ما ردّ» unlocks from the helper's reading. True only for a reading of THIS order, from a device of HERS that is still paired (not revoked), of her company,
+ * received (server clock) at or after her press. Any ring time, answered or not: it proves a call was placed, nothing more. A read that fails is «no reading»
+ * (fail closed — the timer path stays).
+ */
+async function helperHeardTheCall(client: Client, args: AssertCallProvenArgs, pressedAt: Date): Promise<boolean> {
+  try {
+    const row = await client.callHelperReading.findFirst({
+      where: {
+        companyId: args.companyId,
+        orderId: args.orderId,
+        userId: args.employeeId,
+        receivedAt: { gte: pressedAt },
+        device: { revokedAt: null, userId: args.employeeId, companyId: args.companyId },
+      },
+      select: { id: true },
+    });
+    return !!row;
+  } catch {
+    return false;
+  }
 }
 
 /** The 409 body of a refusal — English for the logs, Arabic for the agent, the code for the screens. */

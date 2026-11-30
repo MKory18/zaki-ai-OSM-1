@@ -9,7 +9,7 @@ import { rejectionNeedsConversation } from '@/lib/confirmation-workflow';
  *   · «تأكيد الطلب»: shut with no attempt on the order, then with no governorate (the card's two locks, in the card's order);
  *   · «تأجيل» · «متابعة»: shut with no attempt (both are `schedule_follow_up`);
  *   · «العميل رفض»: open, and each reason that needs a word with the customer is shut with no attempt (the reject dialog's rule);
- *   · «لا يرد» · «مشغول» · «مغلق»: shut by the call proof, in the server's words (the card's lock);
+ *   · «لا يرد» · «مشغول» · «مغلق»: shut by the call proof, in the server's words (the card's lock); a paired phone's reading, with the press on record, opens them at once;
  *   · «رقم خاطئ»: shut only while the proof is on and no «اتصال» press is on record (the order window's rule — no wait);
  *   · «العميل أجاب»: shut with no attempt, as the outcomes beside it are.
  */
@@ -20,6 +20,8 @@ export interface OutcomeAsk {
   /** The call proof of this order, as the desk heard it from the server: the sentence that shuts «لا يرد», and whether it is only the wait. */
   proof: { text: string | null; wait: boolean };
   contactFirstText: string;
+  /** PX9: a paired phone's reading of the call just placed has arrived — it opens «ما ردّ» before the countdown ends (the server judges the same reading again). */
+  helperReading?: boolean;
 }
 
 export interface OutcomeLocks {
@@ -38,7 +40,7 @@ export function outcomeLocks(ask: OutcomeAsk): OutcomeLocks {
   return {
     confirm: first ?? (noRegion ? REGION_REQUIRED_MESSAGE : null),
     schedule: first,
-    noAnswer: ask.proof.text,
+    noAnswer: ask.helperReading && ask.proof.wait ? null : ask.proof.text,
     wrongNumber: ask.proof.text !== null && !ask.proof.wait ? CALL_PROOF_WORDS.noOpened : null,
     answered: first,
     rejectReason: (reason) => untried && rejectionNeedsConversation(reason),

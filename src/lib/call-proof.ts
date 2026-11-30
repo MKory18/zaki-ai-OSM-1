@@ -46,7 +46,7 @@ function minCallMs(result: string, proofSeconds?: number): number | null {
 }
 
 /** The press that is still «the attempt»: hers, no older than her claim, and not followed by any outcome line. */
-function latestUnresolvedPress(attempts: readonly AttemptFact[], employeeId: string, claimedAt: Date | null): AttemptFact | null {
+export function latestUnresolvedPress(attempts: readonly AttemptFact[], employeeId: string, claimedAt: Date | null): AttemptFact | null {
   const floor = claimedAt ? claimedAt.getTime() : -Infinity;
   let latest: AttemptFact | null = null;
   for (const a of chronological(attempts)) {
