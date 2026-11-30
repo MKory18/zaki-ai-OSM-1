@@ -263,8 +263,9 @@ export function leftWarehouseWhere(): {
  * any paper exists: the units are in front of the keeper, and a count that took them off expected too little and read
  * her honest figure as a surplus. A parcel waiting for pickup WITH its waybill is off the shelf — by the waybill.
  *
- * Asked by the counts only (`warehouse-count.ts`: the quick count and the count sheet). The other readers of
- * `leftWarehouseWhere` — VOID, the statement matcher, the opening placement — are not this question and keep theirs.
+ * Asked by every figure about the shelf: the quick count and the count sheet (`warehouse-count.ts`), the opening
+ * placement and the balances' «مع الشحن» (`warehouse-placement.ts`, `api/inventory`), and the old stock's press
+ * (`old-stock-home.ts`). VOID and the statement matcher are not this question and keep `leftWarehouseWhere`.
  */
 export function offTheShelfWhere(): {
   OR: ({ shippedAt: { not: null } } | { shippingStatus: { in: string[] } } | { labelPrintedAt: { not: null } })[];

@@ -19,7 +19,7 @@ import { COUNT_MATCHES_AR, differenceWaitsAr, expectedInWarehouse, quickCountVer
 import { reachesWarehouse, warehousesOfStore, warehousesReachedBy } from '@/lib/warehouses';
 import { unitsWithCourier } from '@/lib/warehouse-placement';
 import { unsourcedHolds, warehouseHolds } from '@/lib/warehouse-figures';
-import { leftWarehouseWhere } from '@/lib/order-state';
+import { offTheShelfWhere } from '@/lib/order-state';
 import { countRuns } from '@/lib/batch-grade';
 import { placesOf, shownPlaces } from '@/lib/stock-places';
 import type { SessionUser } from '@/types/auth';
@@ -258,7 +258,8 @@ async function storePlaces(user: SessionUser, companyId: string, storeId: string
   const order = warehouses.map((w) => w.id);
   const [holds, unsourced, placement] = await Promise.all([
     warehouseHolds(db, { companyId, storeId, warehouseIds: order, productIds }),
-    unsourcedHolds(db, { companyId, storeId, productIds, left: { AND: [leftWarehouseWhere()] } }),
+    // The same line as `withCourier` above (the owner, 29/11: off the shelf from the printed waybill).
+    unsourcedHolds(db, { companyId, storeId, productIds, left: { AND: [offTheShelfWhere()] } }),
     db.warehousePlacement.findUnique({ where: { storeId }, select: { oldStockWarehouseId: true } }),
   ]);
   return { warehouses, order, withCourier, holds, unsourced, oldStockPending: !placement?.oldStockWarehouseId };

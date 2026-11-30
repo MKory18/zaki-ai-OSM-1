@@ -12,7 +12,7 @@ import type { QueueModesConfig } from '@/lib/queue-modes-settings';
  *
  * Whole hours of the store's day. They only matter while «أولوية الطابور» is on: in both modes the share and the aging are suspended and the pull is plainly «الجديد أول والأقدم أول».
  * The whole document is saved at once and the server validates it whole — a refusal comes back as its Arabic sentence and the card keeps what the owner typed. Seen by whoever opens the
- * settings; edited by whoever holds `settings.manage` — the server asks it again.
+ * settings; edited by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
 interface Answer {
   queueModes: QueueModesConfig;
@@ -22,7 +22,7 @@ const num = (v: string) => (v.trim() === '' ? NaN : Number(v));
 
 export function QueueModesCard() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [saved, setSaved] = useState<QueueModesConfig | null>(null);
   const [draft, setDraft] = useState<QueueModesConfig | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +82,7 @@ export function QueueModesCard() {
             حفظ
           </button>
         ) : (
-          <p className="text-xs text-[var(--sys-muted-foreground)]">بيعدّلها بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>
+          <p className="text-xs text-[var(--sys-muted-foreground)]">بيعدّلها بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

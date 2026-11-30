@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * «أرقام القاعدة» — the door (request Q3a, 19/11; INERT — no engine file reads the stored rule yet).
- *  · reading is `settings.view`; saving and reverting are `settings.manage` — without them 403, nothing stored, no audit row;
+ *  · reading is `confirmation.rules_view`; saving and reverting are `confirmation.rules_edit` — without them 403, nothing stored, no audit row;
  *  · save → read back; «من بداية الدوام الجاي» (the default) is pending until the store's Country starts work, «هلق» acts at once;
  *  · an invalid rule is refused with an Arabic sentence and its field, and nothing changes; a save while one is pending replaces it only;
  *  · «رجّع»: cancels a pending change, goes back to a chosen version, refuses with nothing to go back to; one audit row per change;
@@ -67,8 +67,8 @@ beforeEach(() => {
   ctx.companyId = `c${++n}`; // the reader caches per company: a fresh one per test
   store.docs[ctx.companyId] = { queueModes: { nightFrom: 9, nightTo: 11, peakFrom: 21, peakTo: 24 } };
   granted.clear();
-  granted.add('settings.view');
-  granted.add('settings.manage');
+  granted.add('confirmation.rules_view');
+  granted.add('confirmation.rules_edit');
 });
 afterEach(() => vi.useRealTimers());
 
@@ -88,8 +88,8 @@ describe('reading', () => {
     expect((await read()).rule).toEqual({ ...CONFIRMATION_RULE_DEFAULT, attempts: 5 });
   });
 
-  it('needs settings.view (403 in Arabic without it)', async () => {
-    granted.delete('settings.view');
+  it('needs confirmation.rules_view (403 in Arabic without it)', async () => {
+    granted.delete('confirmation.rules_view');
     const res = await GET();
     expect(res.status).toBe(403);
     expect((await res.json()).errorAr).toMatch(/[؀-ۿ]/);
@@ -153,8 +153,8 @@ describe('saving', () => {
     expect(logAudit).not.toHaveBeenCalled();
   });
 
-  it('needs settings.manage: 403, nothing stored, no audit row', async () => {
-    granted.delete('settings.manage');
+  it('needs confirmation.rules_edit: 403, nothing stored, no audit row', async () => {
+    granted.delete('confirmation.rules_edit');
     const res = await put({ rule: rule({ hand: 5 }), when: 'NOW' });
     expect(res.status).toBe(403);
     expect(store.docs[ctx.companyId].confirmationRule).toBeUndefined();
@@ -210,9 +210,9 @@ describe('«رجّع»', () => {
     expect((await read()).rule.hand).toBe(4);
   });
 
-  it('needs settings.manage', async () => {
+  it('needs confirmation.rules_edit', async () => {
     await put({ rule: rule({ hand: 4 }), when: 'NOW' });
-    granted.delete('settings.manage');
+    granted.delete('confirmation.rules_edit');
     vi.clearAllMocks();
     expect((await post({ action: 'revert' })).status).toBe(403);
     expect(logAudit).not.toHaveBeenCalled();

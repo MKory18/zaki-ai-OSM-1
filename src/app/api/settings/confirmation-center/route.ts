@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { can, requirePermission } from '@/lib/authorization';
+import { can } from '@/lib/authorization';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
@@ -9,13 +9,16 @@ import { nextWorkStart } from '@/lib/confirmation-rule-settings';
 import { versionedAfterCancel, versionedAfterSave } from '@/lib/versioned-settings';
 import { findConflicts, type CenterAgent, type CenterConflict, type OfferPrice } from '@/lib/confirmation-center/conflicts';
 import { readDeskAgents, readOfferPrices } from '@/lib/confirmation-center/desk-context';
-import { CENTER_RANGES, CENTER_SETTINGS_TODAY, validateCenterSettings, type CenterSettings } from '@/lib/confirmation-center/settings-model';
+import { CENTER_RANGES, CENTER_SETTINGS_TODAY, agentFlowOf, validateCenterSettings, withAgentFlow, type CenterSettings } from '@/lib/confirmation-center/settings-model';
+import { requireRulesEdit, requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { CenterUnreadable, centerAt, changeStoreCenter, readStoreCenter, type CenterDocument } from '@/lib/confirmation-center/store-settings';
 
 /**
  * GET/PUT/POST /api/settings/confirmation-center — the confirmation centre's settings OF THE CURRENT STORE («بهالمتجر»), stage 1 of the rebuild. INERT: no pull,
- * job or screen reads them yet, and a store nobody saved anything for is today. Seen with `settings.view`; changed — the distribution mode included — with
- * `settings.manage`, the rules page's own keys (the owner's decision 3, 27/11: no new key).
+ * job or screen reads them yet, and a store nobody saved anything for is today. Seen with `confirmation.rules_view`; changed with it and
+ * `confirmation.rules_edit`; a change that moves the distribution mode (or the manual sub-mode) needs `confirmation.mode_switch` as well (the owner, 30/11:
+ * these doors asked `settings.view` / `settings.manage` before, and the migration gave the new boxes to exactly those holders).
+ * The girls' flow (`agentFlow`) is NOT moved here: a save and «رجّع» keep the store's own value (`…/confirmation-center/agent-flow` moves it).
  *
  *  · GET  → the settings in force, the pending change, the versions, what contradicts the rules NOW (the desk may have changed since the save), the desk in turn
  *           order, and when «بداية الدوام الجاي» is.
@@ -37,6 +40,8 @@ const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة 
 const WHEN_AR = 'وقت السريان لازم يكون «هلق» أو «من بداية الدوام الجاي».';
 const CONFLICTS_AR = 'في تعارض بالقواعد، فما انحفظ إشي. صلّح كل تعارض وجرّب.';
 const UNREADABLE_AR = 'إعدادات هالمتجر المحفوظة مش مفهومة لهالنسخة من النظام، فما بنكتب فوقها. راجع المبرمج.';
+const MODE_KEY = 'confirmation.mode_switch';
+const MODE_FORBIDDEN_AR = 'تبديل وضع التوزيع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات». ما انحفظ إشي.';
 const NOT_ACTING_AR = 'هالإعدادات بتنحفظ وبتنفحص، بس السحب لسا ما بيقراها. بتشتغل بالمرحلة الجاية.';
 
 function refuse(status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) {
@@ -51,6 +56,12 @@ function limited(key: string) {
 function whenOf(raw: unknown, fallback: When): When | null {
   if (raw === undefined) return fallback;
   return (WHEN as readonly unknown[]).includes(raw) ? (raw as When) : null;
+}
+
+/** Does writing `next` move how orders are handed out — against what is in force, or against the change waiting for its moment? */
+function movesTheMode(next: CenterSettings, was: ReturnType<typeof centerAt>): boolean {
+  const differs = (a: CenterSettings) => a.mode !== next.mode || a.manualSubMode !== next.manualSubMode;
+  return differs(was.rule) || (was.pending !== null && differs(was.pending.rule));
 }
 
 const offerIdsOf = (settings: readonly CenterSettings[]) => settings.flatMap((s) => s.winback?.discounts.map((d) => d.offerId) ?? []);
@@ -95,7 +106,7 @@ async function answer(args: {
 export async function GET() {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const viewer = await requirePermission('settings.view');
+    const viewer = await requireRulesView();
     const slow = limited(`confirmation-center:${user.id}`);
     if (slow) return slow;
 
@@ -104,7 +115,8 @@ export async function GET() {
     const agents = asSeenBy(await readDeskAgents(companyId, storeId, country), can(viewer, 'users.view'));
     return NextResponse.json({
       ...(await answer({ companyId, storeId, doc: stored.doc, unreadable: stored.unreadable, agents, nowMs: now, nextStart: nextWorkStart(new Date(now), country) })),
-      canEdit: can(viewer, 'settings.manage'),
+      canEdit: can(viewer, 'confirmation.rules_edit'),
+      canSwitchMode: can(viewer, MODE_KEY),
     });
   } catch (error) {
     return apiErrorResponse(error);
@@ -114,7 +126,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const editor = await requirePermission('settings.manage');
+    const editor = await requireRulesEdit();
     const slow = limited(`confirmation-center-save:${user.id}`);
     if (slow) return slow;
 
@@ -132,15 +144,22 @@ export async function PUT(req: Request) {
     const now = Date.now();
     const effectiveAt = when === 'NOW' ? new Date(now) : nextWorkStart(new Date(now), country);
     let before: ReturnType<typeof centerAt> | null = null;
+    let saved: CenterSettings = checked.settings;
+    let modeRefused = false;
     const { doc } = await changeStoreCenter(companyId, storeId, (stored) => {
       before = centerAt(stored, now);
-      return versionedAfterSave(stored, { rule: checked.settings, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
+      // The store's flow stays whatever it is: what the body says about it is not read.
+      saved = withAgentFlow(checked.settings, agentFlowOf(before.rule));
+      modeRefused = movesTheMode(saved, before) && !can(editor, MODE_KEY);
+      if (modeRefused) return null;
+      return versionedAfterSave(stored, { rule: saved, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
     });
+    if (modeRefused) return refuse(403, 'MODE_SWITCH_FORBIDDEN', MODE_FORBIDDEN_AR, { field: 'mode' });
 
     const was = before as ReturnType<typeof centerAt> | null;
     await logAudit({
       companyId, userId: user.id, action: 'CONFIRMATION_CENTER_CHANGED', entity: 'Store', entityId: storeId,
-      previousData: was, newData: { settings: checked.settings, modeFrom: was?.rule.mode ?? null, modeTo: checked.settings.mode, when, effectiveAt: effectiveAt.toISOString() },
+      previousData: was, newData: { settings: saved, modeFrom: was?.rule.mode ?? null, modeTo: saved.mode, when, effectiveAt: effectiveAt.toISOString() },
     });
     return NextResponse.json(await answer({ companyId, storeId, doc, unreadable: false, agents, nowMs: now, nextStart: nextWorkStart(new Date(now), country) }));
   } catch (error) {
@@ -152,7 +171,7 @@ export async function PUT(req: Request) {
 export async function POST(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const editor = await requirePermission('settings.manage');
+    const editor = await requireRulesEdit();
     const slow = limited(`confirmation-center-save:${user.id}`);
     if (slow) return slow;
 
@@ -175,21 +194,31 @@ export async function POST(req: Request) {
     let before: ReturnType<typeof centerAt> | null = null;
     let did: 'CANCELLED' | 'REVERTED' | null = null;
     let conflicts: CenterConflict[] = [];
+    let modeRefused = false;
     const { written, doc } = await changeStoreCenter(companyId, storeId, (stored) => {
       before = centerAt(stored, now);
       did = null;
       conflicts = [];
+      modeRefused = false;
       if (version === undefined && before.pending) {
+        const cancelled = versionedAfterCancel(stored, now, CENTER_SETTINGS_TODAY);
+        modeRefused = cancelled !== null && movesTheMode(cancelled.current, before) && !can(editor, MODE_KEY);
+        if (modeRefused) return null;
         did = 'CANCELLED';
-        return versionedAfterCancel(stored, now, CENTER_SETTINGS_TODAY);
+        return cancelled;
       }
       const target = stored?.previous[version ?? 0];
       if (!target) return null;
-      conflicts = findConflicts(target.rule, { agents, offers });
+      // «رجّع» brings the rules back, never the girls' flow.
+      const back = withAgentFlow(target.rule, agentFlowOf(before.rule));
+      modeRefused = movesTheMode(back, before) && !can(editor, MODE_KEY);
+      if (modeRefused) return null;
+      conflicts = findConflicts(back, { agents, offers });
       if (conflicts.length > 0) return null;
       did = 'REVERTED';
-      return versionedAfterSave(stored, { rule: target.rule, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
+      return versionedAfterSave(stored, { rule: back, effectiveAt, byUserId: user.id }, now, CENTER_SETTINGS_TODAY);
     });
+    if (modeRefused) return refuse(403, 'MODE_SWITCH_FORBIDDEN', MODE_FORBIDDEN_AR, { field: 'mode' });
     if (conflicts.length > 0) return refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts });
     if (!written) return refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
 

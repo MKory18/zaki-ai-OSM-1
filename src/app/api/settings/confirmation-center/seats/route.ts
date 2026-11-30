@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
-import { can, requirePermission } from '@/lib/authorization';
+import { can } from '@/lib/authorization';
+import { requireRulesEdit, requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { apiErrorResponse } from '@/lib/api-error';
 import { logAudit } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
@@ -12,7 +13,7 @@ import { SEAT_RANGE, readSeats, seatAgents, validateSeats, writeSeats, type Turn
 
 /**
  * GET/PUT /api/settings/confirmation-center/seats — the turns of the CURRENT STORE's desk and each turn's own rules (stage 1, part B). INERT: no pull, job or
- * screen reads them yet. Seen with `settings.view`, changed with `settings.manage`, as the centre's settings are.
+ * screen reads them yet. Seen with `confirmation.rules_view`, changed with it and `confirmation.rules_edit`, as the centre's settings are.
  *
  *  · GET → the seats in force, and the desk as it sits in them.
  *  · PUT { seats } → the shape (400), whoever is seated is on this store's desk (400 `NOT_ON_DESK`), then the contradictions with the settings in force AND with a
@@ -53,13 +54,13 @@ const answer = (storeId: string, seats: TurnSeat[], agents: CenterAgent[]) => ({
 export async function GET() {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const viewer = await requirePermission('settings.view');
+    const viewer = await requireRulesView();
     const slow = limited(`confirmation-center-seats:${user.id}`);
     if (slow) return slow;
 
     const seats = await readSeats(db, companyId, storeId);
     const desk = asSeenBy(seatAgents(await readDeskBase(companyId, storeId, country), seats), can(viewer, 'users.view'));
-    return NextResponse.json({ ...answer(storeId, seats, desk), canEdit: can(viewer, 'settings.manage') });
+    return NextResponse.json({ ...answer(storeId, seats, desk), canEdit: can(viewer, 'confirmation.rules_edit') });
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -68,7 +69,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const editor = await requirePermission('settings.manage');
+    const editor = await requireRulesEdit();
     const slow = limited(`confirmation-center-seats-save:${user.id}`);
     if (slow) return slow;
 
