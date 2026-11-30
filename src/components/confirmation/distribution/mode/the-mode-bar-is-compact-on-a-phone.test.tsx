@@ -31,3 +31,30 @@ describe('ModeBar on a phone', () => {
     phone.on = true;
   });
 });
+
+describe('ModeBar refusals on a phone: ONE line, the reasons behind a tap', () => {
+  const REFUSED = { ...STATE, canSwitch: false, aiRefusedAr: 'تحويل المتجر للوضع الذكي بدو صلاحية كاملة' };
+  it('a viewer without the key sees one «ليش؟» line, both sentences inside the fold; buttons stay disabled', async () => {
+    const { apiJson } = await import('@/lib/api-client');
+    (apiJson as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ mode: REFUSED });
+    const { container } = render(<ModeBar />);
+    const group = await screen.findByRole('group', { name: 'اختار الوضع' });
+    const fold = container.querySelector('details[data-testid="why-refused"]')!;
+    expect(fold.querySelector('summary')!.textContent).toContain('ليش؟');
+    expect(fold.textContent).toContain('بدو صلاحية كاملة');
+    expect(fold.textContent).toContain('تبديل الوضع بدو صلاحية');
+    expect(container.querySelectorAll('p[data-testid="ai-refused"]')).toHaveLength(1);
+    expect(container.querySelectorAll('details')).toHaveLength(1);
+    group.querySelectorAll('button').forEach((b) => expect((b as HTMLButtonElement).disabled).toBe(true));
+  });
+  it('on the desk the two sentences stay plain paragraphs, no fold', async () => {
+    phone.on = false;
+    const { apiJson } = await import('@/lib/api-client');
+    (apiJson as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ mode: REFUSED });
+    const { container } = render(<ModeBar />);
+    await screen.findByText(/بدو صلاحية كاملة/);
+    expect(container.querySelector('details')).toBeNull();
+    expect(screen.getByText(/من «الصلاحيات»/)).toBeTruthy();
+    phone.on = true;
+  });
+});

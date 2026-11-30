@@ -21,6 +21,13 @@ import {
 const MODES: DistributionMode[] = ['MANUAL', 'RULES', 'AI'];
 const SUBS: ManualSubMode[] = ['SUPERVISOR_ASSIGNS', 'AGENTS_PICK'];
 
+/** The mode sentence in one phone line (the desk keeps the full one). */
+const MECHANISM_PHONE: Record<DistributionMode, string> = {
+  MANUAL: 'التوزيع بإيد الناس، وحد اليد شغّال.',
+  RULES: 'البنت بتكبس «اسحبي التالي» والسيرفر بيقرر.',
+  AI: 'الذكاء بيختار جوّا نفس القواعد وبيكتب السبب.',
+};
+
 export function ModeBar() {
   const confirm = useConfirm();
   const phone = useIsPhone();
@@ -31,6 +38,7 @@ export function ModeBar() {
   if (error && !state) return <p className="text-note text-[var(--sys-destructive)]" role="alert">{error}</p>;
   if (!state) return <p className="text-note text-[var(--sys-muted-foreground)]">عم يحمّل وضع التوزيع…</p>;
 
+  const reasons = state.aiRefusedAr !== null || !state.canSwitch;
   const lock = !state.canSwitch || state.unreadable || state.pendingRules || busy;
 
   const switchTo = async (mode: DistributionMode, sub: ManualSubMode) => {
@@ -60,12 +68,21 @@ export function ModeBar() {
   };
 
   return (
-    <section className={phone ? 'space-y-2' : 'space-y-3'} dir="rtl" aria-label="وضع التوزيع">
+    <section className={phone ? 'space-y-1' : 'space-y-3'} dir="rtl" aria-label="وضع التوزيع">
       <div>
         {/* On a phone the badge under the page name already says «شغّال هلّق: …» and since when — said once, so the first order fits the first screen. */}
         {!phone && <p className="font-semibold">شغّال هلّق: {modeLine(state)}</p>}
         {!phone && <p className="text-note text-[var(--sys-muted-foreground)]">{sinceWords(state.since)}</p>}
-        <p className="text-note">{MECHANISM[state.mode]}</p>
+        {phone && reasons ? (
+          // One line on a phone: the mode sentence with «ليش؟», the refusal sentences behind the tap. Stacked, they pushed the first order out of the first screen (spec 2.11, gate 10).
+          <details className="text-note" data-testid="why-refused">
+            <summary className="cursor-pointer">{MECHANISM_PHONE[state.mode]} <span className="text-[var(--sys-muted-foreground)]">· ليش؟</span></summary>
+            {state.aiRefusedAr && <p className="text-[var(--sys-muted-foreground)]" data-testid="ai-refused">{state.aiRefusedAr}</p>}
+            {!state.canSwitch && <p className="text-[var(--sys-muted-foreground)]">تبديل الوضع بدو صلاحية «تبديل وضع التوزيع».</p>}
+          </details>
+        ) : (
+          <p className="text-note">{phone ? MECHANISM_PHONE[state.mode] : MECHANISM[state.mode]}</p>
+        )}
       </div>
 
       <div className="grid w-full grid-cols-3 gap-2" role="group" aria-label="اختار الوضع">
@@ -87,8 +104,8 @@ export function ModeBar() {
         })}
       </div>
 
-      {state.aiRefusedAr && <p className="text-note text-[var(--sys-muted-foreground)]" data-testid="ai-refused">{state.aiRefusedAr}</p>}
-      {!state.canSwitch && <p className="text-note text-[var(--sys-muted-foreground)]">{phone ? 'تبديل الوضع بدو صلاحية «تبديل وضع التوزيع».' : 'تبديل الوضع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات».'}</p>}
+      {!phone && state.aiRefusedAr && <p className="text-note text-[var(--sys-muted-foreground)]" data-testid="ai-refused">{state.aiRefusedAr}</p>}
+      {!phone && !state.canSwitch && <p className="text-note text-[var(--sys-muted-foreground)]">تبديل الوضع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات».</p>}
       {state.pendingRules && <p className="text-note text-[var(--sys-muted-foreground)]">في تعديل على القواعد مستني وقته — بدّل الوضع بعد ما يبدأ أو يتلغى.</p>}
       {state.unreadable && <p className="text-note text-[var(--sys-destructive)]">إعدادات هالمتجر مش مفهومة لهالنسخة، فما بنبدّل. راجع المبرمج.</p>}
 
