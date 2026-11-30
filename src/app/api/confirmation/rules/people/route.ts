@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { can, hasFullAccess, requirePermission } from '@/lib/authorization';
+import { requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
 import { resolveAudience } from '@/lib/notification-audience';
@@ -13,7 +14,7 @@ import { deskNumbers } from '@/lib/confirmation-own-rules';
  * GET /api/confirmation/rules/people — «مين مربوطة بالقواعد»: every person at the confirmation desk of THIS store, and for each
  * whether «اسحبي الطلب أول» binds her, which key frees her when it does not, and which of the desk's tools she lacks.
  *
- * WHO ASKS: `settings.view` AND `users.view` — the rules page, and the people's keys (which «الموظفين» shows behind `users.view`).
+ * WHO ASKS: `confirmation.rules_view` AND `users.view` — the rules page, and the people's keys (which «الموظفين» shows behind `users.view`).
  *
  * WHO IS LISTED: an ACTIVE person of the viewer's company who reaches this store and holds any of `DESK_KEYS` — the same
  * question the notification fan-out and the transfer list ask (`resolveAudience`): role rows by roleId or the template of her
@@ -31,7 +32,7 @@ const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة 
 export async function GET() {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     await requirePermission('users.view');
 
     const limit = rateLimit(`desk-people:${user.id}`, PEOPLE_READS_PER_WINDOW, PEOPLE_READ_WINDOW_MS);

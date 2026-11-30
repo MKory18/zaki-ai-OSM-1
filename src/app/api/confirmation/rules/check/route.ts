@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { can, requirePermission } from '@/lib/authorization';
+import { requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
 import { resolveAudience } from '@/lib/notification-audience';
@@ -27,7 +28,7 @@ import { numbersInForce } from '@/lib/confirmation-own-rules';
 /**
  * GET /api/confirmation/rules/check?userId= — «افحص موظفة»: for ONE person of this store, what the desk would tell her NOW.
  *
- * WHO ASKS: `settings.view` AND `users.view` — the same two keys as «مين مربوطة» (`../people/route.ts`).
+ * WHO ASKS: `confirmation.rules_view` AND `users.view` — the same two keys as «مين مربوطة» (`../people/route.ts`).
  *
  * WHAT IS ANSWERED, for the current store:
  *   · how many orders she holds (in her hands + held for her) against her limit — the mode's hand limit where the mode is on,
@@ -61,7 +62,7 @@ function refuse(status: number, code: string, errorAr: string) {
 export async function GET(request: NextRequest) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     await requirePermission('users.view');
 
     const limit = rateLimit(`desk-check:${user.id}`, CHECKS_PER_WINDOW, CHECK_WINDOW_MS);

@@ -13,6 +13,7 @@ import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
 import { OwnRulesCard } from '@/components/confirmation/OwnRulesCard';
+import { AgentFlowCard } from '@/components/confirmation/rules/AgentFlowCard';
 
 /**
  * «قواعد مركز التأكيد» — THE ONE PAGE OF THE CONFIRMATION RULES (the owner's plan of 17/11, request C1).
@@ -56,6 +57,9 @@ export function ConfirmationRulesScreen({ lines }: { lines: string[] }) {
             </p>
           </CardContent>
         </Card>
+
+        {/* The girls' new flow of this store, and its one-press «إطفاء» (30/11). It draws nothing for whoever may not see the rules. */}
+        <AgentFlowCard />
 
         <DeskPeopleTable key={round} />
 

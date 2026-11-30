@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { updateCompanySettings } from '../company-settings';
 import type { db } from '../db';
 import { parseVersionedDocument, versionAt, type VersionedDocument } from '../versioned-settings';
-import { CENTER_SETTINGS_TODAY, validateCenterSettings, type CenterSettings } from './settings-model';
+import { CENTER_SETTINGS_TODAY, validateCenterSettings, withAgentFlow, type AgentFlow, type CenterSettings } from './settings-model';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -56,6 +56,20 @@ export function storeCenterOf(raw: unknown, storeId: string): StoredCenter {
 /** The settings in force for this store at `nowMs`, and the change waiting for its moment. */
 export function centerAt(doc: CenterDocument | null, nowMs: number) {
   return versionAt(doc, nowMs, CENTER_SETTINGS_TODAY);
+}
+
+/**
+ * THE STORE'S DOCUMENT WITH ITS AGENT FLOW SET — at once, and in EVERY version it keeps (current, pending and the old ones), so
+ * the flow in force cannot be moved by a pending change reaching its moment or by «رجّع». It is not a rules save: no version is
+ * added, and who saved the rules and when stay as they were (the audit row holds who switched). A store with no document gets
+ * one only to be turned on.
+ */
+export function documentWithAgentFlow(doc: CenterDocument | null, flow: AgentFlow, nowMs: number, byUserId: string): CenterDocument {
+  if (!doc) {
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: withAgentFlow(CENTER_SETTINGS_TODAY, flow), effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  return { ...doc, current: withAgentFlow(doc.current, flow), previous: doc.previous.map((p) => ({ ...p, rule: withAgentFlow(p.rule, flow) })) };
 }
 
 export async function readStoreCenter(client: Client, companyId: string, storeId: string): Promise<StoredCenter> {

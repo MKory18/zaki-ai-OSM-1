@@ -54,7 +54,7 @@ vi.mock('@/lib/company-settings', () => ({
   },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: h.refresh }) }));
-vi.mock('@/hooks/useCan', () => ({ useCan: (k: string) => k === 'settings.manage' && h.can.value }));
+vi.mock('@/hooks/useCan', () => ({ useCan: (k: string) => k === 'confirmation.rules_edit' && h.can.value }));
 
 const NAMES: Record<string, string> = { owner: 'المالك', manager: 'المديرة' };
 const KEY_LABEL = 'إعدادات النظام الحسّاسة — مفاتيح شركات الشحن وحسابات الإعلانات ومزوّد الذكاء';
