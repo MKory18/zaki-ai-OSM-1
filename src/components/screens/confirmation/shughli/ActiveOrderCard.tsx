@@ -177,6 +177,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               <div data-contact-row>
                 <ContactButtons
                   leadCall={phone}
+                  messageLabel="رسالة"
                   phone={order.customer.rawPhone}
                   countryCode={data.dialCode}
                   context={{ orderNumber: order.orderNumber, customerName: order.customer.fullName, amount: order.totalAmount, region: order.customer.city }}

@@ -18,6 +18,9 @@ import { RiChat3Line, RiMessage3Line, RiPhoneLine } from '@remixicon/react';
 /** A press whose line did not land and is being sent again (`contact-line.ts`, the owner's ruling 4/11). */
 export const LINE_RETRYING = 'ما انسجّلت المحاولة — عم نعيد';
 
+/** The third button's words when the caller does not shorten them. */
+const MESSAGE_LABEL = 'الرسائل النصية من الموبايل';
+
 /** Why WhatsApp is shut on a local number — said beside the button, not guessed at. */
 const NO_COUNTRY = 'رمز الدولة ناقص';
 
@@ -48,7 +51,13 @@ export function ContactButtons({
   callHref,
   omsChat,
   leadCall,
+  messageLabel = MESSAGE_LABEL,
 }: {
+  /**
+   * The words of the third button. Default: the long label every screen has always shown; «شغلي» passes «رسالة»
+   * (the reference preview, spec §2.11) — the order panel and the classic desk keep the long one (§2.9).
+   */
+  messageLabel?: string;
   /** «شغلي»: «اتصال» is the large, filled one of the row; the others keep their look. */
   leadCall?: boolean;
   /**
@@ -403,11 +412,11 @@ export function ContactButtons({
           className={btn}
         >
           <RiMessage3Line className="w-4 h-4" />
-          {!compact && 'SMS'}
+          {!compact && (messageLabel === MESSAGE_LABEL ? 'SMS' : messageLabel)}
         </button>
       )}
       {!plain && !only && !onPhone && !compact && (
-        <span className="text-xs text-[var(--sys-muted)]">الرسائل النصية من الموبايل</span>
+        <span className="text-xs text-[var(--sys-muted)]">{messageLabel}</span>
       )}
       {/*
         A LOCAL NUMBER WITH NO COUNTRY IS NOT SENT TO WHATSAPP.
