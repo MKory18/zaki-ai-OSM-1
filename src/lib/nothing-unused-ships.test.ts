@@ -697,7 +697,7 @@ function deadLibExports(): string[] {
  */
 const PLANNED_BUT_UNUSED: Record<string, string> = {
   'src/lib/winback-offers.ts:neverDrops': 'المرحلة 6 (30/11): «ما بينعرض أبداً» (رقم غلط/وهمي/مكرر/برّا التغطية) — الاختبارات بتقرأه، وصف X2 (المحرّر والمدقّق) بيربطه',
-  'src/lib/winback-offers.ts:reasonDrops': 'المرحلة 6 (30/11): هل سبب الإلغاء بينزل للاسترجاع بقواعد المتجر — الاختبارات بتقرأه، وصفّا X2 وX4 بيعرضوه على الكرت',
+  'src/lib/winback-offers.ts:reasonDrops': 'المرحلة 6 (30/11): هل سبب الإلغاء بينزل للاسترجاع بقواعد المتجر — الاختبارات بتقرأه، وصف X2 بيعرضه على الكرت',
   'src/lib/confirmation-center-split-keys.ts:CENTER_PERMISSION_KEYS': 'الأساس (30/11): قائمة مفاتيح مركز التأكيد الثلاثة — صفوف R5 وD4 بتقرأها لشاشة القواعد والتوزيع',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_KEYS': 'الأساس (30/11): اللي بتاخده المشرفة — الـmigration والتست بيقروها، والشاشات اللاحقة بتعرضها',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_ROLE': 'الأساس (30/11): اسم دور المشرفة — الـmigration والتست بيقروه، والشاشات اللاحقة بتعرضه',
