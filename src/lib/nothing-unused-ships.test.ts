@@ -261,6 +261,12 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   // D4-journey: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/journey/OrderJourney.tsx:OrderJourney':
     'سير الطلب و«ليش هون» في الصف الموسَّع — مبنيّ ومختبَر، وZ1 يركّبه في خانة قائمة التوزيع',
+  // D4-manual: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/manual/SupervisorAssign.tsx:SupervisorAssign':
+    '«المشرف بيوزّع»: طابور بخانات اختيار و«أعطي المحدّد» و«وزّع بالتساوي» — مبنيّ ومختبَر، وZ1 يركّبه في صفحة التوزيع',
+  // D4-manual: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/manual/AgentPick.tsx:AgentPick':
+    '«البنات بيختاروا»: قائمة الطابور مع «اسحبيه» تحلّ محلّ صندوق السحب — مبنيّ ومختبَر، وZ1/S-شغلي يركّبه',
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
 
