@@ -4,6 +4,7 @@ import React from 'react';
 import { Button } from '@/components/ui/Button';
 import type { QueueResponse, useQueue } from '@/components/confirmation/PullPanel';
 import type { MyDay, NextPull } from '@/lib/shughli/my-day-words';
+import { AgentPick } from '@/components/confirmation/distribution/manual/AgentPick';
 
 /**
  * THE PULL, UNDER HER THUMB: a bar fixed to the bottom of a phone (above the phone's menu), the same bar in its place on a desk.
@@ -13,17 +14,11 @@ import type { MyDay, NextPull } from '@/lib/shughli/my-day-words';
  * server says it (`NextPull`); nothing here guesses it.
  *
  * The store's distribution mode and whether she pulls at all decide what the bar holds: without the pull key, and under «المشرف بيوزّع», a notice stands where
- * the button was. «البنات بيختاروا» keeps the pull until the picking list exists (`ManualPickSlot`), so nobody is left with no way to take an order.
+ * the button was. «البنات بيختاروا» swaps the button for the queue list with «اسحبيه» (`AgentPick`, its own server door and its own sentences); the three caps stay.
  */
 
 export const NO_PULL_KEY_AR = 'بتشتغلي على الطلبات اللي بتتحوّل لإيدك — السحب مش من صلاحياتك.';
 export const SUPERVISOR_ASSIGNS_AR = 'التوزيع اليوم يدوي: المشرفة بتعطيكي الطلبات، وبتطلع هون لحالها.';
-export const AGENTS_PICK_AR = 'التوزيع اليوم «البنات بيختاروا». قايمة الاختيار لسا مش بهالشاشة، فاسحبي بالزر.';
-
-/** The place of the queue list with «اسحبيه» (the manual mode «البنات بيختاروا») — it comes with the distribution screen's doors. */
-function ManualPickSlot() {
-  return <p className="text-note text-[var(--sys-muted-foreground)]">{AGENTS_PICK_AR}</p>;
-}
 
 type Queue = ReturnType<typeof useQueue>;
 
@@ -97,10 +92,17 @@ export function PullBar({
           {SUPERVISOR_ASSIGNS_AR} بإيدك <span className="tabular-nums" dir="ltr">{handCount}</span>
         </p>
       ) : (
-        agentsPick && <ManualPickSlot />
+        agentsPick && (
+          <AgentPick
+            onPicked={async () => {
+              await queue.reload();
+              await onPulled();
+            }}
+          />
+        )
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {pulls && data && (
+        {pulls && !agentsPick && data && (
           <Button
             type="button"
             variant="primary"
@@ -118,7 +120,7 @@ export function PullBar({
       </div>
       {pulls && data && (
         <>
-          {message ? (
+          {agentsPick ? null : message ? (
             // While a call is owed the button already opens that order: ONE short line, the server's sentence, no second button.
             <p role="status" title={message} className={`text-note leading-snug text-[var(--sys-destructive)]${owes ? ' truncate' : ''}`}>
               {message}
