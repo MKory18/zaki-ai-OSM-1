@@ -338,7 +338,13 @@ export function ScanSheet({
               makes people hold the label too far back, every time. */}
           {state === 'scanning' && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="h-2/5 w-3/5 rounded-lg border-2 border-[var(--sys-primary)]/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+              <div
+                className="h-2/5 w-3/5 rounded-lg border-2"
+                style={{
+                  borderColor: 'color-mix(in oklab, var(--sys-primary) 80%, transparent)',
+                  boxShadow: '0 0 0 9999px rgba(0,0,0,0.35)',
+                }}
+              />
             </div>
           )}
 
