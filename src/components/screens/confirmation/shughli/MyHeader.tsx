@@ -20,7 +20,7 @@ export function hourWords(hour: HerHour): string {
   return 'ما في';
 }
 
-export function MyHeader({ myDay }: { myDay: MyDay | null }) {
+export function MyHeader({ myDay, caps }: { myDay: MyDay | null; /** The pull caps, shown here while a call is owed (the fixed bar is then the button alone). */ caps?: React.ReactNode }) {
   if (!myDay) return null;
   const facts: { label: string; value: string }[] = [
     ...(myDay.noAnswerHour && myDay.noAnswerHour.kind !== 'NONE' ? [{ label: 'ساعة «لا رد»', value: hourWords(myDay.noAnswerHour) }] : []),
@@ -40,6 +40,7 @@ export function MyHeader({ myDay }: { myDay: MyDay | null }) {
             ))}
           </ul>
         )}
+        {caps}
       </Card>
     </section>
   );

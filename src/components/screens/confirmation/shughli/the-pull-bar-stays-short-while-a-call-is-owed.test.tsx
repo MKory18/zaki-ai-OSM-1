@@ -36,14 +36,16 @@ const bar = (owed: boolean) => (
 );
 
 describe('PullBar while a call is owed', () => {
-  it('shows the server sentence on one truncated line, with no second button', () => {
+  it('is the button alone: no second sentence, no caps line, the sentence is the button title', () => {
     const { container } = render(bar(true));
-    expect(screen.getByText(MESSAGE).className).toContain('truncate');
+    expect(screen.queryByText(MESSAGE)).toBeNull();
     expect(screen.queryByText(/وسجّلي محاولة/)).toBeNull();
     expect(container.querySelectorAll('button').length).toBe(1);
+    expect(container.querySelector('[data-caps]')).toBeNull();
+    expect(container.querySelector('button')!.getAttribute('title')).toBe(MESSAGE);
   });
-  it('keeps the three caps in one line', () => {
-    const { container } = render(bar(true));
+  it('keeps the three caps in one line when no call is owed', () => {
+    const { container } = render(bar(false));
     expect(container.querySelector('[data-caps]')!.className).toContain('whitespace-nowrap');
   });
   it('without a call owed the open-the-order link stays', () => {

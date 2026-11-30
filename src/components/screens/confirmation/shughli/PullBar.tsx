@@ -22,6 +22,38 @@ export const SUPERVISOR_ASSIGNS_AR = 'التوزيع اليوم يدوي: الم
 
 type Queue = ReturnType<typeof useQueue>;
 
+type QueueData = QueueResponse & { next?: NextPull };
+
+/** While a call is owed the button itself carries the notice (its label), so the fixed bar is the button alone — the caps move up into the header. */
+export const callIsOwed = (workFirst?: { count: number; first: { id: string } | null; button?: string | null } | null) =>
+  !!workFirst?.count && !!workFirst.first && !!workFirst.button;
+
+/** The three caps, one line: «بإيدك», «بلا محاولة», the pulls of the last hour. */
+export function PullCaps({ data, myDay }: { data: QueueData; myDay: MyDay | null }) {
+  const held = data.owned.heldForHer ?? 0;
+  return (
+    <p data-caps className="flex gap-x-2 overflow-hidden whitespace-nowrap text-note leading-snug tabular-nums text-[var(--sys-muted)]">
+            <span>
+              بإيدك <span dir="ltr">{data.owned.total} / {data.caps.total}</span>
+              {held > 0 && (
+                <>
+                  {' '}+ <span dir="ltr">{held}</span> محجوز لك
+                </>
+              )}
+            </span>
+            <span>
+              بلا محاولة <span dir="ltr">{data.owned.withoutAttempt} / {data.caps.withoutAttempt}</span>
+            </span>
+            {myDay?.pace && (
+              <span>
+                سحبات آخر ساعة <span dir="ltr">{myDay.pace.used} / {myDay.pace.perHour}</span>
+              </span>
+            )}
+          </p>
+  );
+}
+
+
 export function PullBar({
   queue,
   canPull,
@@ -50,7 +82,7 @@ export function PullBar({
   const agentsPick = myDay?.mode === 'MANUAL' && myDay.manualSubMode === 'AGENTS_PICK';
   const pulls = canPull && !supervisorAssigns && data?.refusal?.code !== 'NOT_YOUR_DESK';
 
-  const owes = !!workFirst?.count && !!workFirst.first && !!workFirst.button;
+  const owes = callIsOwed(workFirst);
   const press = async () => {
     if (owes && workFirst?.first) {
       onShowOrder(workFirst.first.id);
@@ -73,7 +105,6 @@ export function PullBar({
       : next
         ? `اسحبي التالي: ${next.label}${next.forced ? ' (إجباري)' : ''}`
         : 'اسحبي الطلب التالي';
-  const held = data?.owned.heldForHer ?? 0;
   const message = queue.error ?? data?.refusal?.message ?? null;
 
   return (
@@ -81,7 +112,7 @@ export function PullBar({
       aria-label="سحب طلب جديد"
       data-pull-bar
       style={{ bottom: 'calc(var(--sys-mobile-nav-h) + env(safe-area-inset-bottom))' }}
-      className="fixed inset-x-0 z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-2.5 shadow-overlay md:static md:rounded-lg md:border"
+      className={`fixed inset-x-0 z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] ${owes ? 'p-2' : 'p-2.5'} shadow-overlay md:static md:rounded-lg md:border`}
     >
       {!canPull ? (
         <p className="text-sm text-[var(--sys-muted-foreground)]">
@@ -111,6 +142,7 @@ export function PullBar({
             onClick={() => {
               void press();
             }}
+            title={owes ? (message ?? undefined) : undefined}
             disabled={owes ? queue.pulling : !data.canPull || queue.pulling || data.waiting === 0}
           >
             {label}
@@ -120,7 +152,7 @@ export function PullBar({
       </div>
       {pulls && data && (
         <>
-          {agentsPick ? null : message ? (
+          {agentsPick || owes ? null : message ? (
             // While a call is owed the button already opens that order: ONE short line, the server's sentence, no second button.
             <p role="status" title={message} className={`text-note leading-snug text-[var(--sys-destructive)]${owes ? ' truncate' : ''}`}>
               {message}
@@ -143,24 +175,7 @@ export function PullBar({
               )}
             </p>
           )}
-          <p data-caps className="flex gap-x-2 overflow-hidden whitespace-nowrap text-note leading-snug tabular-nums text-[var(--sys-muted)]">
-            <span>
-              بإيدك <span dir="ltr">{data.owned.total} / {data.caps.total}</span>
-              {held > 0 && (
-                <>
-                  {' '}+ <span dir="ltr">{held}</span> محجوز لك
-                </>
-              )}
-            </span>
-            <span>
-              بلا محاولة <span dir="ltr">{data.owned.withoutAttempt} / {data.caps.withoutAttempt}</span>
-            </span>
-            {myDay?.pace && (
-              <span>
-                سحبات آخر ساعة <span dir="ltr">{myDay.pace.used} / {myDay.pace.perHour}</span>
-              </span>
-            )}
-          </p>
+          {!owes && <PullCaps data={data} myDay={myDay} />}
         </>
       )}
     </section>
