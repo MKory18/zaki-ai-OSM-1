@@ -85,7 +85,8 @@ export function PullBar({
     <section
       aria-label="سحب طلب جديد"
       data-pull-bar
-      className="fixed inset-x-0 bottom-[calc(var(--sys-mobile-nav-h)+env(safe-area-inset-bottom))] z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-3 shadow-overlay md:static md:max-h-none md:rounded-lg md:border md:p-3 md:shadow-none"
+      style={{ bottom: 'calc(var(--sys-mobile-nav-h) + env(safe-area-inset-bottom))' }}
+      className="fixed inset-x-0 z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-3 shadow-overlay md:static md:rounded-lg md:border"
     >
       {!canPull ? (
         <p className="text-sm text-[var(--sys-muted-foreground)]">

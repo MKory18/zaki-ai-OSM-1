@@ -210,7 +210,7 @@ export function ShughliDesk<O extends DeskOrder>({
     : []);
 
   return (
-    <div data-shughli className="mx-auto flex w-full min-w-0 max-w-[620px] flex-col gap-3 pb-44 md:pb-0">
+    <div data-shughli style={{ paddingBottom: "10rem" }} className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-3">
       {deskHead}
       <MyHeader myDay={myDay} />
       {messages}
