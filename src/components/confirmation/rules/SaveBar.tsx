@@ -50,7 +50,7 @@ export function SaveBar({
   const blocked = conflicts.length > 0 || checking || checkFailed || !dirty || busy;
   return (
     <div className="sticky bottom-0 z-10" data-save-bar role="region" aria-label="حفظ القواعد">
-<Card plain padding="sm" className="space-y-2 shadow-lg">
+<Card plain padding="sm" className="space-y-2 shadow-overlay">
       {error && (
         <p className="text-sm text-[var(--sys-destructive)]" role="alert" data-save-error>
           {error}

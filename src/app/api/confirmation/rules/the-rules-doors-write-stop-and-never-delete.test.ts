@@ -46,6 +46,8 @@ const { state, db, audit } = vi.hoisted(() => {
   const matches = (r: Rule, where: Record<string, any>) =>
     Object.entries(where).every(([k, v]) => (v && typeof v === 'object' && 'in' in v ? (v.in as unknown[]).includes(r[k]) : r[k] === v));
   const db = {
+    // No store has saved a centre: the forced-hour check beside a routing rule reads nothing and refuses nothing.
+    company: { findUnique: vi.fn(async () => ({ settings: '{}' })) },
     user: {
       findMany: vi.fn(async ({ where }: { where: Record<string, any> }) =>
         pick(where).map((p) => ({ id: p.id, name: p.name, email: `${p.id}@x`, role: p.role, roleId: p.roleId, status: p.status, companyId: p.companyId }))

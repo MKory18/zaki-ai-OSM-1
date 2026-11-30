@@ -510,6 +510,9 @@ describe('the table', () => {
       'src/app/api/confirmation/rules/preview/route.ts',
       'src/app/api/confirmation/rules/route.ts',
       // ADDED 2026-11-28 (the centre's stage 1-B): the desk's seats are rows of this table of a fifth kind this engine never asks for (`turn-seats.test.ts`).
+      // ADDED 2026-11-30 (stage 5): the centre reads the store's running ROUTING rules to judge a save against them (`rules-view.ts`) and a routing rule against the forced hours (`routing-check.ts`) — read only.
+      'src/lib/confirmation-center/routing-check.ts',
+      'src/lib/confirmation-center/rules-view.ts',
       'src/lib/confirmation-center/turn-seats.ts',
       'src/lib/confirmation-own-rules.ts',
       'src/lib/confirmation-queue.ts',

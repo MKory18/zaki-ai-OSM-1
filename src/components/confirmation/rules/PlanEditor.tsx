@@ -7,7 +7,7 @@ import type { AttemptWhen, AttemptWho, CenterSettings, NoAnswerPlan, PlanAttempt
 import type { CenterView } from './types';
 import { AS_TODAY, WHEN_AR, WHO_AR, planSummary } from './words';
 
-export const FIRST_ATTEMPT = 'المحاولة ١: وقت السحب، عند اللي سحبته.';
+export const FIRST_ATTEMPT = 'المحاولة 1: وقت السحب، عند اللي سحبته.';
 export const AFTER_LAST = 'بعد آخر محاولة الطلب بينسكّر لحاله ويروح على «ملغاة سابقاً».';
 export const PLAN_STARTS_FROM_TODAY = 'بتبلّش من جدول اليوم مكتوب كخطة. «مش قبل كذا ساعة» و«على كم يوم» ما إلهن خانة بالخطة، فراجع الأيام والساعات قبل ما تحفظ.';
 
