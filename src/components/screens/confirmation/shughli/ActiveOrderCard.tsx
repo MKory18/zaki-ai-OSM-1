@@ -96,7 +96,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   const planned = !!data.cadenceOn;
   const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
   const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
-  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText });
+  const [heard, setHeard] = React.useState(false);
+  const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard });
   const risk = order.risk;
 
   return (
@@ -192,7 +193,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
               pressedAt={pressedAt}
               offsetMs={offsetMs}
               paired={paired}
-              proof={proofOn ? { text: lock.text } : null}
+              proof={proofOn ? { text: locks.noAnswer } : null}
+              onReading={setHeard}
             />
             <OutcomeButtons
               key={`outcomes-${order.id}`}

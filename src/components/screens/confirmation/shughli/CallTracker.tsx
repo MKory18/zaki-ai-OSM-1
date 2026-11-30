@@ -34,6 +34,7 @@ export function CallTracker({
   offsetMs,
   paired,
   proof,
+  onReading,
 }: {
   orderId: string;
   claimedAt: string | null;
@@ -44,6 +45,8 @@ export function CallTracker({
   paired: boolean;
   /** Null = the call proof is off. Otherwise why «ما ردّ» is shut, or null once it is open. */
   proof: { text: string | null } | null;
+  /** PX9: told whether the phone's reading of this call has arrived (it opens «ما ردّ» early; the server checks it again). */
+  onReading?: (heard: boolean) => void;
 }) {
   const [lines, setLines] = useState<{ orderId: string; lines: LoggedLine[] }>({ orderId, lines: [] });
 
@@ -69,6 +72,12 @@ export function CallTracker({
 
   const call = trackedCall({ lines: lines.orderId === orderId ? lines.lines : [], pressedAt, claimedAt, offsetMs });
   const reading = useHelperReading(paired && call ? { orderId, startedAt: call.startedAt } : null);
+
+  const heard = !!reading;
+  useEffect(() => {
+    onReading?.(heard);
+    return () => onReading?.(false);
+  }, [heard, onReading]);
 
   const [now, setNow] = useState(() => Date.now());
   const startedAt = call?.startedAt ?? null;

@@ -82,3 +82,17 @@ describe('which call the tracker is about', () => {
     expect(trackedCall({ lines, pressedAt: null, claimedAt: '2026-11-30T08:30:00Z', offsetMs: 0 })).toBeNull();
   });
 });
+
+describe('PX9 — a paired phone’s reading opens «ما ردّ»', () => {
+  const WAIT = { text: 'استنّى 20 ث', wait: true };
+  it('with the press on record (waiting) the reading opens it at once', () => {
+    expect(lock({ proof: WAIT, helperReading: true }).noAnswer).toBeNull();
+  });
+  it('without a reading the countdown stays; with no press at all the reading opens nothing', () => {
+    expect(lock({ proof: WAIT }).noAnswer).toBe('استنّى 20 ث');
+    expect(lock({ proof: { text: 'اضغط اتصال', wait: false }, helperReading: true }).noAnswer).toBe('اضغط اتصال');
+  });
+  it('«رقم خاطئ» is unchanged by it', () => {
+    expect(lock({ proof: WAIT, helperReading: true }).wrongNumber).toBe(lock({ proof: WAIT }).wrongNumber);
+  });
+});
