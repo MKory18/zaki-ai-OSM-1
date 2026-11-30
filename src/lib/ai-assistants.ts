@@ -161,6 +161,25 @@ export const ASSISTANTS: AssistantDef[] = [
     note: 'يقرأ المنتجات وأرصدة المخزون وقائمة تجهيز اليوم. لا هاتف ولا عنوان ولا اسم زبون — أبداً.',
   },
   {
+    /*
+     * THE CONFIRMATION CENTRE'S «الوضع الذكي» (stage 7).
+     *
+     * `pii: false` because there is no person in its payload at all: counts and ids minted for that one request
+     * (`confirmation-center/ai-payload.ts`, and a test that reads the outgoing body). It proposes who takes which order;
+     * a person's «نفّذ الاقتراح» is what moves one. It runs only for a store whose distribution mode is «ذكي».
+     */
+    key: 'distribution',
+    label: 'موزّع الطلبات',
+    who: 'المالك ومشرفة التأكيد',
+    where: 'مركز التأكيد ← «التوزيع»، بالوضع الذكي بس',
+    promptJob: 'distribution',
+    scopes: ['orders', 'team'],
+    needs: 'confirmation.reassign',
+    gate: AI_ASSIST_KEY,
+    pii: false,
+    note: 'يقرأ أعداداً ورموزاً مؤقتة فقط: لا اسم ولا هاتف ولا عنوان ولا مدينة ولا ملاحظات ولا اسم موظفة أو منتج. يقترح مين ياخد أي طلب وليش — وما بيتحرّك طلب إلا بكبسة شخص معه «تحويل».',
+  },
+  {
     key: 'intelligence',
     label: 'مركز الذكاء',
     who: 'المالك والمدير',

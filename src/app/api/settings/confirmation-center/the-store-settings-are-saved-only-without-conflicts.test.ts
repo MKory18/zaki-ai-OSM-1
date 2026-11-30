@@ -8,13 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  *  · a stored value this build cannot read is never written over.
  */
 
-const { store, granted, logAudit, db, ctx, desk, offers } = vi.hoisted(() => {
+const { store, granted, logAudit, db, ctx, desk, offers, grants } = vi.hoisted(() => {
+  const grants = { people: [] as { id: string; name: string; perms: string[] }[] };
   const store = { all: {} as Record<string, unknown> };
-  const db = { company: { findUnique: vi.fn(async () => ({ settings: JSON.stringify(store.all) })) } };
+  const db = { company: { findUnique: vi.fn(async () => ({ settings: JSON.stringify(store.all) })) }, confirmationRule: { findMany: async () => [] }, user: { findMany: async () => [] } };
   const ctx = { storeId: 's1' };
   const desk = { people: [] as { id: string; name: string }[] };
   const offers = { list: [] as Record<string, unknown>[] };
-  return { store, granted: new Set<string>(), logAudit: vi.fn(), db, ctx, desk, offers };
+  return { store, granted: new Set<string>(), logAudit: vi.fn(), db, ctx, desk, offers, grants };
 });
 
 vi.mock('@/lib/db', () => ({ db }));
@@ -30,10 +31,12 @@ vi.mock('@/lib/geo-context', () => ({
 vi.mock('@/lib/authorization', () => ({
   requirePermission: async (k: string) => {
     if (!granted.has(k)) throw new Error(`Forbidden: missing required permission ${k}`);
-    return { id: 'owner' };
+    return { id: 'owner', full: granted.has('__full_access') };
   },
-  can: (_u: unknown, k: string) => granted.has(k),
+  hasFullAccess: (u: { full?: boolean } | null) => u?.full === true,
+  can: (u: { perms?: string[] } | null, k: string) => (u?.perms ? u.perms.includes(k) : granted.has(k)),
 }));
+vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => grants.people }));
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => ({ allowed: true, retryAfterSec: 0 }) }));
 vi.mock('@/lib/company-settings', () => ({
@@ -49,6 +52,12 @@ vi.mock('@/lib/confirmation-center/desk-context', () => ({
   readOfferPrices: async (_c: string, ids: string[]) => offers.list.filter((o) => ids.includes(o.offerId as string)),
 }));
 
+vi.mock('@/lib/confirmation-center/rules-view', async (original) => ({
+  ...(await original<typeof import('@/lib/confirmation-center/rules-view')>()),
+  readRoutingWindows: async () => [],
+  readDeskDay: async () => ({ checkedIn: new Set<string>(), shifts: new Map(), roles: new Map() }),
+  readModeSince: async () => null,
+}));
 import { GET, POST, PUT } from './route';
 import { CENTER_SETTINGS_TODAY } from '@/lib/confirmation-center/settings-model';
 
@@ -73,9 +82,39 @@ beforeEach(() => {
   desk.people = [{ id: 'a', name: 'ألف' }, { id: 'b', name: 'باء' }];
   offers.list = [{ offerId: 'o1', productId: 'p1', productName: 'كريم', offerName: 'قطعة', units: 1, price: 15 }];
   granted.clear();
+  grants.people = [];
   for (const k of ['confirmation.rules_view', 'confirmation.rules_edit', 'confirmation.mode_switch', 'users.view']) granted.add(k);
 });
 afterEach(() => vi.useRealTimers());
+
+describe('switching INTO the smart mode needs full access', () => {
+  it('a supervisor with mode_switch + rules_edit but no full access: 403 into AI (nothing stored, no audit row), 200 for MANUAL and RULES', async () => {
+    const refused = await put({ settings: value({ mode: 'AI' }), when: 'NOW' });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe('AI_MODE_NEEDS_FULL_ACCESS');
+    expect(store.all.confirmationCenter).toBeUndefined();
+    expect(logAudit).not.toHaveBeenCalled();
+    expect((await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' })).status).toBe(200);
+    expect((await put({ settings: value({ mode: 'RULES' }), when: 'NOW' })).status).toBe(200);
+  });
+
+  it('full access may save AI (no «not built» refusal any more); and moving AWAY from AI keeps today’s keys', async () => {
+    granted.add('__full_access');
+    expect((await put({ settings: value({ mode: 'AI' }), when: 'NOW' })).status).toBe(200);
+    granted.delete('__full_access');
+    expect((await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' })).status).toBe(200);
+  });
+
+  it('bringing back an old version that is AI is the same move: refused without full access', async () => {
+    granted.add('__full_access');
+    await put({ settings: value({ mode: 'AI' }), when: 'NOW' });
+    await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' });
+    granted.delete('__full_access');
+    const res = await post({ action: 'revert', version: 0, when: 'NOW' });
+    expect(res.status).toBe(403);
+    expect(await read()).toMatchObject({ settings: { mode: 'MANUAL' } });
+  });
+});
 
 describe('who', () => {
   it('reading needs confirmation.rules_view', async () => {
@@ -110,6 +149,30 @@ describe('reading', () => {
     await put({ settings: value({ forced: { noAnswer: hour('12:00'), winback: null } }), when: 'NOW' });
     desk.people = [];
     expect((await read()).conflicts.map((c: { code: string }) => c.code)).toEqual(['NO_AGENT_ON_DUTY']);
+  });
+});
+
+describe('permissions: «تعديل» or «تبديل الوضع» without «العرض» is a conflict of the save', () => {
+  it('NEGATIVE: somebody holding edit without view refuses the save (409, nothing stored) and the check; the same value passes once she is fixed', async () => {
+    grants.people = [{ id: 'x', name: 'جيم', perms: ['confirmation.rules_edit'] }];
+    const res = await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'RULE_CONFLICTS', conflicts: [{ code: 'RULES_EDIT_WITHOUT_VIEW', section: 'permissions', scopeAr: 'خاصة: جيم' }] });
+    expect(store.all.confirmationCenter).toBeUndefined();
+    const check = await post({ action: 'check', settings: value({ mode: 'MANUAL' }), when: 'NOW' });
+    expect((await check.json()).conflicts.map((c: { code: string }) => c.code)).toEqual(['RULES_EDIT_WITHOUT_VIEW']);
+    grants.people = [{ id: 'x', name: 'جيم', perms: ['confirmation.rules_edit', 'confirmation.rules_view'] }];
+    expect((await put({ settings: value({ mode: 'MANUAL' }), when: 'NOW' })).status).toBe(200);
+  });
+
+  it('NEGATIVE: mode switch without view refuses it too, and without users.view she is not named', async () => {
+    granted.delete('users.view');
+    grants.people = [{ id: 'x', name: 'جيم', perms: ['confirmation.mode_switch'] }];
+    const res = await put({ settings: value(), when: 'NOW' });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.conflicts.map((c: { code: string }) => c.code)).toEqual(['MODE_SWITCH_WITHOUT_VIEW']);
+    expect(JSON.stringify(body)).not.toContain('جيم');
   });
 });
 

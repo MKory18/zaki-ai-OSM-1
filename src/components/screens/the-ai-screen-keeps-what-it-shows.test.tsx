@@ -167,7 +167,8 @@ describe('«الذكاء الاصطناعي والنصوص» keeps every control
     fireEvent.click(screen.getByRole(screen.queryAllByRole('radio').length ? 'radio' : 'button', { name: 'المساعدون' }));
     await screen.findByText('ما يقرؤه مركز الذكاء');
     // 20/11 (A1): buttons 22 → 23 — «اختبار خادمك» (the provider card stays drawn, hidden).
-    expect(tally(container)).toEqual({ buttons: 23, ticks: 5, fields: 29, secrets: 3, folds: 0, h1: 1 });
+    // 30/11 (A7): fields 29 → 33 — the «توزيع الطلبات» assistant's own card (job, provider, model, key) joined the list.
+    expect(tally(container)).toEqual({ buttons: 23, ticks: 5, fields: 33, secrets: 3, folds: 0, h1: 1 });
   });
 
   it('a person who may only look: no save, the installation accounts refused and not drawn', async () => {

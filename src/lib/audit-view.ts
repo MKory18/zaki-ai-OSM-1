@@ -82,6 +82,8 @@ const ACTION_AR: Record<string, string> = {
   CONFIRMATION_CENTER_REVERTED: 'رجوع لنسخة سابقة من إعدادات مركز التأكيد لمتجر (أو إلغاء تعديل معلّق)',
   // The girls' flow of a store (`…/confirmation-center/agent-flow`, 30/11): turned to the new centre or back, with from and to.
   CONFIRMATION_AGENT_FLOW_SWITCHED: 'تشغيل أو إطفاء شاشة البنات الجديدة لمتجر',
+  // The distribution mode of a store (`…/confirmation/distribution/mode`, 30/11): who switched it, from what, to what.
+  CONFIRMATION_MODE_SWITCHED: 'تبديل وضع توزيع طلبات التأكيد لمتجر',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.
   CONFIRMATION_OWN_RULE_CREATED: 'إنشاء قاعدة خاصة لمركز التأكيد',
   CONFIRMATION_OWN_RULE_STOPPED: 'إيقاف قاعدة خاصة لمركز التأكيد',
@@ -92,6 +94,8 @@ const ACTION_AR: Record<string, string> = {
   CONFIRMATION_JOB_ROLE_CHANGED: 'تغيير دور أو مناوباته',
   CONFIRMATION_JOB_ROLE_STOPPED: 'توقيف دور بمركز التأكيد',
   CONFIRMATION_JOB_ROLE_STARTED: 'ترجيع دور بمركز التأكيد',
+  // «نفّذ الاقتراح» (stage 7): a person handed an order to the agent the AI suggested; the row carries the decision and its reason.
+  ORDER_AI_SUGGESTION_APPLIED: 'تنفيذ اقتراح توزيع من الذكاء',
   INTEGRATION_SETTING_SAVED: 'حفظ إعداد ربط (واتساب أو تيليجرام)',
   INTEGRATION_SETTING_CLEARED: 'مسح إعداد ربط محفوظ بالموقع',
   LEAD_CONVERTED: 'تحويل ليد لطلب',

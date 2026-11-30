@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../db', () => ({ db: {} }));
 
 import { newOrphanRefusal } from '../user-permissions';
-import { CENTER_NEVER_WINBACK, discountedOfferPrice, findConflicts, forcedSlots, type CenterAgent, type ConflictCode, type OfferPrice } from './conflicts';
+import { CENTER_NEVER_WINBACK, discountedOfferPrice, findConflicts, findPermissionConflicts, findPlanConflicts, forcedSlots, type CenterAgent, type ConflictCode, type OfferPrice } from './conflicts';
 import { CENTER_SETTINGS_TODAY, type CenterSettings, type ForcedRotation, type NoAnswerPlan, type PlanAttempt } from './settings-model';
 
 /**
@@ -37,8 +37,8 @@ describe('the desk and the mode', () => {
     expect(codes(settings(), [agent('a', 'ألف')])).toEqual([]);
   });
 
-  it('the AI mode is refused (it is not built, and needs its own approval); manual and rules pass', () => {
-    expect(codes(settings({ mode: 'AI' }))).toEqual(['MODE_AI_NOT_BUILT']);
+  it('every mode may be saved, AI included (it pulls by the rules; who may switch into it is the doors’ question, not the rules’)', () => {
+    expect(codes(settings({ mode: 'AI' }))).toEqual([]);
     expect(codes(settings({ mode: 'MANUAL', manualSubMode: 'AGENTS_PICK' }))).toEqual([]);
   });
 });
@@ -216,6 +216,12 @@ describe('winback', () => {
     expect(run(winback(['PRICE_TOO_HIGH'], [{ offerId: 'other', kind: 'PERCENT', value: 10 }, { offerId: 'three', kind: 'AMOUNT', value: 10 }]))).toEqual([]);
   });
 
+  it('a sibling that is NOT discounted counts too: the 3-pack discounted to 14.99 sits under the normal 15 of the single (one implementation, W6’s)', () => {
+    const [c] = findConflicts(settings({ winback: winback(['PRICE_TOO_HIGH'], [{ offerId: 'three', kind: 'AMOUNT', value: 15.01 }]).winback }), { agents: [agent('a', 'ألف')], offers });
+    expect(c).toMatchObject({ code: 'WINBACK_BIGGER_OFFER_NOT_DEARER', scopeAr: 'عامة', section: 'winback' });
+    expect(c.messageAr).toContain('14.99');
+  });
+
   it('the discounted price is the offer’s own, less the percentage or the amount, to the cent', () => {
     expect(discountedOfferPrice(19.99, { kind: 'PERCENT', value: 15 })).toBe(16.99);
     expect(discountedOfferPrice(30, { kind: 'AMOUNT', value: 0.1 })).toBe(29.9);
@@ -226,5 +232,45 @@ describe('permissions: «تعديل القواعد» without «شوفتها»', 
   it('is refused by the permissions screen’s own check — no second guard is written here', () => {
     expect(newOrphanRefusal(['settings.manage'])).not.toBeNull();
     expect(newOrphanRefusal(['settings.manage', 'settings.view'])).toBeNull();
+  });
+});
+
+describe('special routing rules: the same «somebody on New» invariant', () => {
+  const window = (over: Partial<{ from: number; to: number; people: string[] | null; excluded: string[] }> = {}) => ({
+    ruleName: 'منتج الكريم', scopeWordsAr: 'لمنتج كريم', from: 18 * 60, to: 20 * 60, people: ['a'] as string[] | null, excluded: [] as string[], ...over,
+  });
+  const ask = (routing: ReturnType<typeof window>[]) => findConflicts(forced(rotation('18:00')), { agents: two(), offers: [], routing });
+
+  it('NEGATIVE: a rule that hands new orders to one agent only, who is forced then, is refused with her scope', () => {
+    expect(ask([window()])).toMatchObject([{ code: 'ROUTING_LEAVES_NEW_UNCOVERED', scope: { kind: 'AGENT', agentId: 'a' }, scopeAr: 'خاصة: ألف' }]);
+  });
+
+  it('passes when her forced hour is somewhere else, when the rule is for everybody, or for the other agent', () => {
+    expect(ask([window({ from: 21 * 60, to: 22 * 60 })])).toEqual([]);
+    expect(ask([window({ people: null })])).toEqual([]);
+    expect(ask([window({ people: ['b'], to: 19 * 60 })])).toEqual([]);
+  });
+});
+
+describe('permissions: the grants the center judges', () => {
+  it('NEGATIVE: edit without view and mode switch without view are each refused, with the holder as scope; with view they pass', () => {
+    const out = findPermissionConflicts([
+      { id: 'a', name: 'ألف', view: false, edit: true, modeSwitch: false },
+      { id: 'b', name: 'باء', view: false, edit: false, modeSwitch: true },
+      { id: 'c', name: 'جيم', view: true, edit: true, modeSwitch: true },
+    ]);
+    expect(out.map((c) => [c.code, c.scopeAr, c.section])).toEqual([
+      ['RULES_EDIT_WITHOUT_VIEW', 'خاصة: ألف', 'permissions'],
+      ['MODE_SWITCH_WITHOUT_VIEW', 'خاصة: باء', 'permissions'],
+    ]);
+  });
+});
+
+describe('the plan alone (what a plan builder shows while typing)', () => {
+  it('NEGATIVE: a day before the previous one is refused by findPlanConflicts with the same code the save gives; a good plan passes', () => {
+    const plan = (days: number[]): NoAnswerPlan => ({ minGapMinutes: 0, attempts: days.map((day) => ({ day, when: { kind: 'AFTER', minutes: 60 }, who: 'SAME' })) });
+    const ctx = { agents: two(), offers: [], forcedNoAnswer: null };
+    expect(findPlanConflicts(plan([2, 1]), ctx).map((c) => c.code)).toEqual(['PLAN_DAY_BACKWARDS']);
+    expect(findPlanConflicts(plan([1, 2]), ctx)).toEqual([]);
   });
 });

@@ -308,7 +308,7 @@ describe('DoD 6 — under the plan no screen text this request writes prints «�
   });
 
   it('the screens and cards this request touched carry no «جولة» in their visible text', () => {
-    for (const file of ['src/components/screens/ConfirmationRulesScreen.tsx', 'src/components/settings/CallProofCard.tsx', 'src/components/settings/QueuePriorityCard.tsx', 'src/lib/postpone-reasons.ts', 'src/lib/retired-switch.ts']) {
+    for (const file of ['src/components/screens/ConfirmationRulesScreen.tsx', 'src/components/confirmation/rules/RulesCenter.tsx', 'src/components/settings/CallProofCard.tsx', 'src/components/settings/QueuePriorityCard.tsx', 'src/lib/postpone-reasons.ts', 'src/lib/retired-switch.ts']) {
       const code = readFileSync(join(process.cwd(), file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(code, file).not.toContain('جولة');
     }

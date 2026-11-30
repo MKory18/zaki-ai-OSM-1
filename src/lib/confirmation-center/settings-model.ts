@@ -107,6 +107,18 @@ export interface CenterWinback {
 export const AGENT_FLOWS = ['OLD', 'NEW'] as const;
 export type AgentFlow = (typeof AGENT_FLOWS)[number];
 
+/** When a deferred order comes back to the queue: on its day, one day before, or two. */
+export const RETURN_LEAD_DAYS = [0, 1, 2] as const;
+export interface CenterDeferred {
+  returnLeadDays: (typeof RETURN_LEAD_DAYS)[number];
+}
+
+/** The one switch of the issues the owner may move; OFF by default and labelled a proposal (the prompt's 2.5-B). */
+export interface CenterIssues {
+  /** An issue whose reason is «the customer does not answer» goes to «لا رد» instead. */
+  noAnswerToCadence: boolean;
+}
+
 export interface CenterSettings {
   /** Missing = 'OLD'. */
   agentFlow?: AgentFlow;
@@ -117,6 +129,10 @@ export interface CenterSettings {
   forced: { noAnswer: ForcedRotation | null; winback: ForcedRotation | null };
   winback: CenterWinback | null;
   numbers: ConfirmationRuleNumbers | null;
+  /** Missing = as today. Stored only when set, so a store without it reads as before it existed. */
+  deferred?: CenterDeferred;
+  /** Missing = the switch off. Stored only when on. */
+  issues?: CenterIssues;
 }
 
 /** A store nobody saved anything for: today, in every field. */
@@ -141,6 +157,27 @@ export const CENTER_RANGES = Object.freeze({
   winbackAfterDays: WINBACK_BOUNDS.coolingDays,
   winbackDiscounts: { min: 0, max: 500 },
 });
+
+/**
+ * THE NO-ANSWER PLAN'S CONTRACT (R5 → R5-plan builds the screen, E1 runs it): `NoAnswerPlan`, `PlanAttempt`, `AttemptWhen`, `AttemptWho` above, the ranges in
+ * `CENTER_RANGES` (2…7 attempts with the first, days 1…7, gap 0…720) and the two functions below. The shape is checked here; what contradicts what (days, hours,
+ * gap, «who» landing on the same agent) is `findPlanConflicts` in `conflicts.ts`. Both run on every save, whatever sent the plan.
+ */
+export const PLAN_CLOSES_INTO_AR = 'ملغاة سابقاً';
+
+export type PlanCheck = { ok: true; plan: NoAnswerPlan } | { ok: false; field: string; errorAr: string };
+
+/** The shape of ONE plan, as a plan builder sends it: `field` names the place, relative to the plan (`attempts.1.when.minutes`). */
+export function validateNoAnswerPlan(input: unknown): PlanCheck {
+  if (input === null || input === undefined) return { ok: false, field: 'noAnswerPlan', errorAr: 'الخطة ناقصة.' };
+  try {
+    const plan = planOf(input);
+    return plan ? { ok: true, plan } : { ok: false, field: 'noAnswerPlan', errorAr: 'الخطة ناقصة.' };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, field: error.field.replace(/^noAnswerPlan\.?/, '') || 'noAnswerPlan', errorAr: error.errorAr };
+    throw error;
+  }
+}
 
 export type CenterCheck = { ok: true; settings: CenterSettings } | { ok: false; field: string; errorAr: string };
 
@@ -255,7 +292,25 @@ function winbackOf(raw: unknown): CenterWinback | null {
   return { afterDays: whole(w.afterDays, 'winback.afterDays', CENTER_RANGES.winbackAfterDays, '«بينزل بعد كم يوم»'), reasons, discounts };
 }
 
+/** `null` or left out = as today, and nothing is stored for it. */
+function deferredOf(raw: unknown): CenterDeferred | null {
+  if (raw === undefined || raw === null) return null;
+  const d = shapeOf(raw, 'deferred', ['returnLeadDays'], 'المؤجلة بدها: إيمتى بترجع للطابور.');
+  return (RETURN_LEAD_DAYS as readonly unknown[]).includes(d.returnLeadDays)
+    ? { returnLeadDays: d.returnLeadDays as CenterDeferred['returnLeadDays'] }
+    : refuse('deferred.returnLeadDays', 'المؤجل بيرجع بيومه، أو قبله بيوم، أو قبله بيومين.');
+}
+
+function issuesOf(raw: unknown): CenterIssues | null {
+  if (raw === undefined || raw === null) return null;
+  const i = shapeOf(raw, 'issues', ['noAnswerToCadence'], 'الإشكالات إلها مفتاح واحد.');
+  if (typeof i.noAnswerToCadence !== 'boolean') return refuse('issues.noAnswerToCadence', 'المفتاح: نعم أو لا.');
+  return i.noAnswerToCadence ? { noAnswerToCadence: true } : null;
+}
+
 const FIELDS = ['mode', 'manualSubMode', 'pullOrder', 'noAnswerPlan', 'forced', 'winback', 'numbers'] as const;
+/** Fields whose missing value has a meaning of its own, so leaving them out resets nothing that was not asked. */
+const OPTIONAL_FIELDS = ['agentFlow', 'deferred', 'issues'] as const;
 
 export const agentFlowOf = (settings: Pick<CenterSettings, 'agentFlow'>): AgentFlow => (settings.agentFlow === 'NEW' ? 'NEW' : 'OLD');
 
@@ -272,7 +327,7 @@ export function withAgentFlow(settings: CenterSettings, flow: AgentFlow): Center
  */
 export function validateCenterSettings(input: unknown): CenterCheck {
   try {
-    const o = shapeOf(input, 'settings', [...FIELDS, 'agentFlow'], 'الإعدادات لازم تنبعت بخاناتها المعروفة بس.');
+    const o = shapeOf(input, 'settings', [...FIELDS, ...OPTIONAL_FIELDS], 'الإعدادات لازم تنبعت بخاناتها المعروفة بس.');
     const flow = o.agentFlow === undefined ? 'OLD' : oneOf(o.agentFlow, AGENT_FLOWS) ? o.agentFlow : refuse('agentFlow', 'شاشة البنات: «القديمة» أو «الجديدة».');
     const missing = FIELDS.find((k) => o[k] === undefined);
     if (missing) refuse(missing, 'الإعدادات لازم تنبعت كاملة. الخانة اللي بدها تضل متل اليوم بتنبعت فاضية (null).');
@@ -293,6 +348,10 @@ export function validateCenterSettings(input: unknown): CenterCheck {
       winback: winbackOf(o.winback),
       numbers,
     };
+    const deferred = deferredOf(o.deferred);
+    if (deferred) settings.deferred = deferred;
+    const issues = issuesOf(o.issues);
+    if (issues) settings.issues = issues;
     return { ok: true, settings: withAgentFlow(settings, flow) };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, field: error.field, errorAr: error.errorAr };
