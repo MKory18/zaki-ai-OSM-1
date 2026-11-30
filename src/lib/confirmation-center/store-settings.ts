@@ -44,17 +44,6 @@ const readSettings = (value: unknown): CenterSettings | null => {
   return checked.ok ? checked.settings : null;
 };
 
-/** The mode of a store, and who picks in the manual one, set in EVERY version the document keeps — as the flow is: switching
- * the mode keeps the saved rules, and neither a waiting change nor «رجّع» of a rule undoes the switch. */
-export function documentWithMode(doc: CenterDocument | null, to: { mode: CenterMode; manualSubMode: ManualSubMode }, nowMs: number, byUserId: string): CenterDocument {
-  const set = (s: CenterSettings): CenterSettings => ({ ...s, mode: to.mode, manualSubMode: to.manualSubMode });
-  if (!doc) {
-    const now = new Date(nowMs).toISOString();
-    return { v: 1, current: set(CENTER_SETTINGS_TODAY), effectiveAt: now, savedAt: now, byUserId, previous: [] };
-  }
-  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
-}
-
 /** The stored value of the whole key → one store's document. */
 export function storeCenterOf(raw: unknown, storeId: string): StoredCenter {
   if (raw === undefined || raw === null) return { doc: null, unreadable: false };

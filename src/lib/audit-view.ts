@@ -82,7 +82,7 @@ const ACTION_AR: Record<string, string> = {
   CONFIRMATION_CENTER_REVERTED: 'رجوع لنسخة سابقة من إعدادات مركز التأكيد لمتجر (أو إلغاء تعديل معلّق)',
   // The girls' flow of a store (`…/confirmation-center/agent-flow`, 30/11): turned to the new centre or back, with from and to.
   CONFIRMATION_AGENT_FLOW_SWITCHED: 'تشغيل أو إطفاء شاشة البنات الجديدة لمتجر',
-  // The distribution mode of a store (`…/confirmation-center/mode`, 30/11): who switched it, from what, to what.
+  // The distribution mode of a store (`…/confirmation/distribution/mode`, 30/11): who switched it, from what, to what.
   CONFIRMATION_MODE_SWITCHED: 'تبديل وضع توزيع طلبات التأكيد لمتجر',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.
   CONFIRMATION_OWN_RULE_CREATED: 'إنشاء قاعدة خاصة لمركز التأكيد',

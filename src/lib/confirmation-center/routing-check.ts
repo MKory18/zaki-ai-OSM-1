@@ -2,6 +2,7 @@ import type { ValidRule } from '../confirmation-rules';
 import { db } from '../db';
 import { withRoleBook } from '../store-roles';
 import { findConflicts, type CenterConflict } from './conflicts';
+import { agentFlowOn } from './agent-flow';
 import { readDeskAgents, type DeskCountry } from './desk-context';
 import { routingNames, routingWindowsOf } from './rules-view';
 import { centerAt, readStoreCenter } from './store-settings';
@@ -11,6 +12,7 @@ import { centerAt, readStoreCenter } from './store-settings';
  * store has saved — in force and waiting. The same validator as the rules centre's save (`findConflicts`), asked only for the
  * conflict this rule would cause. A store with no forced hour reads nothing more and is never refused here.
  *
+ * ONLY WHEN THE STORE'S NEW FLOW IS ON (`agentFlowOn`, fails closed): with it off nothing is judged and the doors are as before.
  * THROWS on a failed read: the rule is not saved unjudged.
  */
 export async function forcedHourConflictsOf(ask: {
@@ -23,6 +25,8 @@ export async function forcedHourConflictsOf(ask: {
 }): Promise<CenterConflict[]> {
   const { rule } = ask;
   if (rule.kind !== 'ROUTING' || (rule.phase !== null && rule.phase !== 'NEW')) return [];
+  // The girls' new flow is OFF (or unreadable — it fails closed): the old doors behave exactly as they always did.
+  if (!(await agentFlowOn(ask.companyId, ask.storeId))) return [];
   const { doc } = await readStoreCenter(db, ask.companyId, ask.storeId);
   const { rule: inForce, pending } = centerAt(doc, ask.nowMs);
   const judged = [inForce, ...(pending ? [pending.rule] : [])].filter((s) => s.forced.noAnswer || s.forced.winback);
