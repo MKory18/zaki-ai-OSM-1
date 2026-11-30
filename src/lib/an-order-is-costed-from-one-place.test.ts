@@ -70,7 +70,7 @@ const DOORS: Array<{ file: string; asks: RegExp; names: string[]; what: string; 
   { file: 'src/lib/stock-consumption.ts', asks: /fixedCostsOf\(\s*tx\b[\s\S]*costWhenEveryLineHasAFigure\(/, names: ['fixedCostsOf', 'costWhenEveryLineHasAFigure'], what: 'the delivery — the units that left, and the figures on a short shelf' },
   { file: 'src/lib/replacement-order.ts', asks: /fixedCostsOf\(\s*tx\b[\s\S]*costOfACopy\(/, names: ['fixedCostsOf', 'costOfACopy'], what: 'a replacement and a box handed to another customer' },
   { file: 'src/lib/telegram/order-creation.ts', asks: /unitCostsOf\(\s*db\b/, names: ['unitCostsOf'], what: 'Telegram — the same unit cost as every other door since RV574' },
-  { file: 'src/app/api/confirmation/winback/route.ts', asks: /fixedCostsOf\(\s*db\b[\s\S]*costWhenEveryLineHasAFigure\(/, names: ['fixedCostsOf', 'costWhenEveryLineHasAFigure'], what: 'the win-back — the figures when every line has one, else the copied cost (RV575)' },
+  { file: 'src/lib/winback-creator.ts', asks: /fixedCostsOf\(\s*db\b[\s\S]*costWhenEveryLineHasAFigure\(/, names: ['fixedCostsOf', 'costWhenEveryLineHasAFigure'], what: 'the win-back — the figures when every line has one, else the copied cost (RV575)' },
   // 25/11 (F12, the owner's ruling «1 modified»): the 1 ↔ 3 pieces switch costs the new pieces as any door does.
   { file: 'src/app/api/confirmation/winback/list/[id]/route.ts', asks: /fixedCostsOf\(\s*db\b/, names: ['fixedCostsOf'], what: 'the win-back list order switched between 1 and 3 pieces — the fixed figure, else the old order per piece' },
 ];
@@ -251,7 +251,7 @@ describe('the rules the figure follows are written once, in the one file, and ea
   });
 
   it('the win-back takes Σ figure × units when every line has one, else the cancelled order’s cost — never a share of it (RV575 · B1)', () => {
-    const wb = code('src/app/api/confirmation/winback/route.ts');
+    const wb = code('src/lib/winback-creator.ts');
     expect(wb).toMatch(/costWhenEveryLineHasAFigure\(\s*lines\.map\(\(l\) => \(\{ productId: l\.productId, units: l\.quantity \+ \(l\.freeQuantity \?\? 0\) \}\)\),\s*figures,\s*country\.minorUnit\s*\) \?\? order\.estimatedCostOfGoods;/);
     expect(wb, 'الاسترجاع بيقسم الكلفة المنسوخة').not.toMatch(/costOfACopy/);
     expect(wb, 'الاسترجاع لسا بينسخ الكلفة متل ما هي').not.toMatch(/estimatedCostOfGoods: order\.estimatedCostOfGoods/);

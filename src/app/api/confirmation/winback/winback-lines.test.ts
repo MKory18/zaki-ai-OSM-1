@@ -577,7 +577,7 @@ describe('every door that raises an order writes its lines', () => {
     expect(doors.length).toBeGreaterThanOrEqual(6);
     const rels = doors.map((d) => d.rel);
     for (const known of [
-      'src/app/api/confirmation/winback/route.ts',
+      'src/lib/winback-creator.ts',
       'src/app/api/orders/route.ts',
       'src/app/api/orders/ai-intake/route.ts',
       'src/lib/public-order.ts',
@@ -640,7 +640,7 @@ describe('every door that raises an order writes its lines', () => {
   /** The winback's own two writes, named, so a revert cannot pass quietly. */
   it('and the winback writes its lines inside the order’s own transaction', () => {
     const src = stripTemplates(stripComments(readFileSync(
-      join(process.cwd(), 'src/app/api/confirmation/winback/route.ts'), 'utf8'
+      join(process.cwd(), 'src/lib/winback-creator.ts'), 'utf8'
     )));
     const tx = src.slice(src.indexOf('db.$transaction'));
     const body = tx.slice(0, tx.indexOf('\n    });'));

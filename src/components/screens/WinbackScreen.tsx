@@ -11,8 +11,9 @@ import { Money } from '@/components/ui/Money';
 import { Pager } from '@/components/ui/Pager';
 import { ListToolbar, withChosen, type ToolbarFilter } from '@/components/ui/ListToolbar';
 import { useToast } from '@/components/ui/Toast';
-import { useAsk, useTell } from '@/components/ui/Confirm';
+import { useAsk, useConfirm, useTell } from '@/components/ui/Confirm';
 import { WinbackRuleDialog } from '@/components/confirmation/WinbackRuleDialog';
+import { WinbackSettingsCard } from '@/components/confirmation/winback/WinbackSettingsCard';
 import { REJECTION_REASON_AR } from '@/lib/confirmation-workflow';
 import { RiLoader4Line, RiPhoneLine, RiPriceTag3Line, RiSettings3Line } from '@remixicon/react';
 import { usePagedList, type PagedRead, type Paging } from '@/hooks/usePagedList';
@@ -81,12 +82,22 @@ interface Extra {
   canOffer: boolean;
   /** «جدول المحاولات» is on (the server sends it only then): the rule's «no answer» tick and sentence read number-free. Absent = the older words. */
   planOn: boolean;
+  /** The store's NEW win-back rules act (sent only then): no typed discount, the price from the product's offers, each to a private list. */
+  centerRules: CenterRules | null;
 }
+
+interface CenterRules {
+  afterDays: number;
+  reasons: { code: string; label: string; pricing: 'DISCOUNT' | 'NORMAL' }[];
+}
+
+const centerSentence = (r: CenterRules) =>
+  `قواعد المتجر الجديدة: بينزل بعد ${r.afterDays} يوم · ${r.reasons.map((x) => `${x.label} (${x.pricing === 'DISCOUNT' ? 'بخصم العرض' : 'بالسعر العادي'})`).join('، ') || 'ولا سبب'} · السعر من عروض المنتج وبيحسبه النظام.`;
 
 /** Module-level, so the hook's loader keeps one identity — see `usePagedList`. */
 const read = (body: unknown): PagedRead<Row, Extra> => {
-  const b = body as { rows: Row[]; pagination: Paging; facts: WinbackFacts; rule: WinbackRule; canEditRule: boolean; canOffer?: boolean; cadenceOn?: boolean };
-  return { rows: b.rows, pagination: b.pagination, extra: { facts: b.facts, rule: b.rule, canEditRule: b.canEditRule, canOffer: b.canOffer !== false, planOn: b.cadenceOn === true } };
+  const b = body as { rows: Row[]; pagination: Paging; facts: WinbackFacts; rule: WinbackRule; canEditRule: boolean; canOffer?: boolean; cadenceOn?: boolean; centerRules?: CenterRules };
+  return { rows: b.rows, pagination: b.pagination, extra: { facts: b.facts, rule: b.rule, canEditRule: b.canEditRule, canOffer: b.canOffer !== false, planOn: b.cadenceOn === true, centerRules: b.centerRules ?? null } };
 };
 
 const reasonAr = (code: string | null) => (code ? (REJECTION_REASON_AR[code] ?? code) : 'بلا سبب');
@@ -97,6 +108,7 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
   const toast = useToast();
   const ask = useAsk();
   const tell = useTell();
+  const confirmPress = useConfirm();
   const [search, setSearch] = useState('');
   const [view, setView] = useState<View>(DEFAULT_VIEW);
   const [reason, setReason] = useState('all');
@@ -123,8 +135,33 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
     setShipping('all');
   };
 
+  /** Under the store's new rules there is nothing to type: the server prices it from the product's offers. */
+  async function offerFromOffers(r: Row) {
+    const yes = await confirmPress({
+      title: `اعرض على ${r.customer.fullName} من جديد؟`,
+      body: `${r.product ?? '—'}. بينعمل طلب استرجاع على عروض المنتج بسعر يحسبه النظام، وبيروح على قايمة اللي بتاخد استرجاع. الطلب القديم بيضل متل ما هو.`,
+      confirmLabel: 'اعرضه',
+    });
+    if (!yes) return;
+    setOffering(r.id);
+    try {
+      const res = await apiJson<{ order: { orderNumber: string }; listed?: boolean }>('/api/confirmation/winback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: r.id, discount: 0 }),
+      });
+      toast.done(res.listed ? `${res.order.orderNumber} انحط بقايمة استرجاع` : `${res.order.orderNumber} انعمل — ما في موظفة بتاخد استرجاع، وزّعه من «وزّع على الموظفات»`);
+      await list.reload();
+    } catch (e) {
+      await tell({ title: 'تعذّر العرض', body: e instanceof Error ? e.message : 'حدث خطأ', tone: 'danger' });
+    } finally {
+      setOffering(null);
+    }
+  }
+
   async function offer(r: Row) {
     if (!r.verdict.eligible) return;
+    if (list.extra?.centerRules) return offerFromOffers(r);
     const max = r.verdict.maxDiscount;
     const answer = await ask({
       title: `اعرض على ${r.customer.fullName} من جديد؟`,
@@ -177,7 +214,7 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
     );
   }
 
-  const { facts, rule, canEditRule, canOffer, planOn } = extra;
+  const { facts, rule, canEditRule, canOffer, planOn, centerRules } = extra;
   const filters: ToolbarFilter[] = [
     {
       key: 'view',
@@ -230,7 +267,9 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
   ];
 
   // Both kinds while the owner's switch is on; off, the sentence the screen always printed.
-  const explain = rule.afterShipping
+  const explain = centerRules
+    ? `طلباتٌ ضاعت ومضى عليها ${centerRules.afterDays} يوماً على الأقلّ، حسب قواعد المتجر. العرضُ يُنشئ طلبَ استرجاعٍ على عروض المنتج في قايمة خاصة، والقديمُ يبقى كما هو.`
+    : rule.afterShipping
     ? `طلباتٌ أُلغيت لسببٍ يزول بالوقت أو بالسعر قبل أن تُشحن، أو شُحنت ثمّ رجعت واستلمها المستودع، ومضى على الإلغاء أو الاستلام ${rule.coolingDays} يوماً على الأقلّ. العرضُ يُنشئ طلباً جديداً في الطابور، والقديمُ يبقى كما هو.`
     : `طلباتٌ أُلغيت لسببٍ يزول بالوقت أو بالسعر، ومضى على إلغائها ${rule.coolingDays} يوماً على الأقلّ. العرضُ يُنشئ طلباً جديداً في الطابور، والقديمُ يبقى ملغى.`;
 
@@ -248,7 +287,7 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
         <section className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 className="text-note font-semibold text-[var(--sys-heading)]">القاعدة</h2>
-            <p className="mt-1 text-note leading-6 text-[var(--sys-muted-foreground)]">{ruleSentence(rule, { planOn })}</p>
+            <p className="mt-1 text-note leading-6 text-[var(--sys-muted-foreground)]">{centerRules ? centerSentence(centerRules) : ruleSentence(rule, { planOn })}</p>
           </div>
           {canEditRule && (
             <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(true)}>
@@ -258,6 +297,9 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
           )}
         </section>
       </Card>
+      {/* This store's own win-back rules (stage 6): drawn only for whoever its settings door lets read it. */}
+      <WinbackSettingsCard onSaved={() => list.reload()} />
+
       {canEditRule && (
         <WinbackRuleDialog
           rule={rule}
@@ -367,7 +409,7 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
                   )}
                   <span className="inline-flex items-center gap-1 text-xs text-[var(--sys-muted-foreground)]">
                     <RiPriceTag3Line className="w-4 h-4" aria-hidden />
-                    أقصى خصم <Money value={r.verdict.maxDiscount} />
+                    {centerRules ? 'السعر من عروض المنتج' : <>أقصى خصم <Money value={r.verdict.maxDiscount} /></>}
                   </span>
                 </>
               ) : (

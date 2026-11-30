@@ -419,7 +419,8 @@ describe('and it is the same reader as the list', () => {
   });
 
   it('and both doors read the rule through the one function, never a constant of their own', () => {
-    const route = readFileSync(join(process.cwd(), 'src/app/api/confirmation/winback/route.ts'), 'utf8');
+    // Stage 6 of the confirmation centre: the creator moved to `winback-creator.ts`; the door and the creator are read as one.
+    const route = ['src/app/api/confirmation/winback/route.ts', 'src/lib/winback-creator.ts'].map((f) => readFileSync(join(process.cwd(), f), 'utf8')).join('\n');
     // 25/11 (F12): old 2 (the list, and the offer); new 3 — the bulk run reads the same rule through the same function for its pool,
     // and each order it makes is still judged by the offer's own read.
     expect((route.match(/winbackRule\(companyId\)/g) ?? []).length).toBe(3); // the list, the offer, and the bulk run's pool

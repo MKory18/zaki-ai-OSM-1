@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { REJECTION_REASONS } from './confirmation-workflow';
+import { REJECTION_REASONS, WINBACK_NO_ANSWER_CLOSE } from './confirmation-workflow';
 import { orderSearchOr } from './order-filters';
 import { typed } from './text-search';
 import { receiptCameBackWhere } from './written-off';
@@ -81,7 +81,8 @@ export const isView = (v: unknown): v is View => typeof v === 'string' && (VIEWS
 export const isPeriod = (v: unknown): v is Period => typeof v === 'string' && (PERIODS as readonly string[]).includes(v);
 export const isShippingKind = (v: unknown): v is ShippingKind =>
   typeof v === 'string' && (SHIPPING_KINDS as readonly string[]).includes(v);
-export const isReason = (v: unknown): v is string => typeof v === 'string' && (REJECTION_REASONS as readonly string[]).includes(v);
+export const isReason = (v: unknown): v is string =>
+  typeof v === 'string' && ((REJECTION_REASONS as readonly string[]).includes(v) || v === WINBACK_NO_ANSWER_CLOSE.reason);
 export const MAX_PRODUCT_LENGTH = 120;
 export const MAX_SEARCH_LENGTH = 100;
 
@@ -159,13 +160,17 @@ const stillCooling = (rule: WinbackRule, now: Date): Where => ({
  * No reason gates it — the courier's feed records none — except the four nobody may ring. A return usually
  * carries no reason at all, and a NULL is never `notIn` anything, so NULL is named on its own.
  */
-const returnCandidate = (): Where => ({
+const returnCandidate = (rule: WinbackRule): Where => ({
   ...cameBack(),
   // A receipt that says nothing came back (a zero count, a write-off) closes the order; nobody holds goods to resell.
   returnReceipt: { is: receiptCameBackWhere() },
   replacedBy: null,
   replacesOrderId: null,
-  OR: [{ rejectionReason: null }, { rejectionReason: { notIn: [...NEVER_WINBACK_REASONS] } }],
+  OR: [{ rejectionReason: null }, { rejectionReason: { notIn: [...NEVER_WINBACK_REASONS, ...(rule.alsoNever?.reasons ?? [])] } }],
+  // A store's new rules also keep a parcel the courier could not take to its area out (`rule.alsoNever`; absent = this clause is not there).
+  ...(rule.alsoNever?.deliveryFailures.length
+    ? { AND: [{ OR: [{ deliveryFailureReason: null }, { deliveryFailureReason: { notIn: [...rule.alsoNever.deliveryFailures] } }] }] }
+    : {}),
 });
 
 /** A return cools from its receipt: the same strict line as a loss, `received > now - days`, and its opposite. */
@@ -201,11 +206,11 @@ export function viewWhere(view: View, rule: WinbackRule, now: Date): Where {
   if (rule.afterShipping !== true) return lostView(view, rule, now);
   switch (view) {
     case 'ready':
-      return { OR: [lostView('ready', rule, now), { AND: [returnCandidate(), returnCooled(rule, now)] }] };
+      return { OR: [lostView('ready', rule, now), { AND: [returnCandidate(rule), returnCooled(rule, now)] }] };
     case 'cooling':
-      return { OR: [lostView('cooling', rule, now), { AND: [returnCandidate(), returnCooling(rule, now)] }] };
+      return { OR: [lostView('cooling', rule, now), { AND: [returnCandidate(rule), returnCooling(rule, now)] }] };
     case 'skipped':
-      return { NOT: { OR: [candidate(rule), returnCandidate()] } };
+      return { NOT: { OR: [candidate(rule), returnCandidate(rule)] } };
   }
 }
 
