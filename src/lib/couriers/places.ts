@@ -1,5 +1,6 @@
 import bashaVillages from '../../../reference/couriers/basha-villages.json';
 import { foldArabic } from '../address';
+import { normalizePlace } from '../regions';
 import type { CourierPlaces } from './place-note';
 
 /**
@@ -184,6 +185,30 @@ function builtOf(provider: CourierIdentity | null | undefined): BuiltList | null
     BUILT.set(key, built);
   }
   return built;
+}
+
+/**
+ * A WRITTEN CITY, ANSWERED ONLY WITH A NAME WE ALREADY HOLD — for a reader outside this system (the media buyer's feed).
+ *
+ * `customer.city` is free text: a village, a street or a note can be typed there. So the text itself is never handed out. What comes back is either a city of
+ * the courier's own list inside the order's governorate (their spelling), or the governorate's own name, or null. Equality after the Arabic spellings are
+ * folded together — never «contains»: «ريف دمشق بلدة معربا شارع …» is not a city name, and the answer to it is null.
+ */
+export function knownCityName(
+  provider: CourierIdentity | null | undefined,
+  regionName: string | null | undefined,
+  written: string | null | undefined,
+): string | null {
+  const region = regionName?.trim();
+  const typed = foldArabic(written ?? '');
+  if (!region || !typed) return null;
+
+  const foldedRegion = foldArabic(region);
+  const listed = builtOf(provider)?.list.find((v) => foldArabic(v.regionName) === foldedRegion && foldArabic(v.cityName) === typed);
+  if (listed) return listed.cityName.trim();
+
+  // «محافظة حمص» and «مدينة حمص» are the governorate «حمص» written out (`regions.normalizePlace`).
+  return normalizePlace(written ?? '') === normalizePlace(region) ? region : null;
 }
 
 /**

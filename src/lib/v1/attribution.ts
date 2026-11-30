@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client';
+import { isAutomated } from '../couriers';
+import { knownCityName } from '../couriers/places';
 import { db } from '../db';
 import { minorUnitFor } from '../currencies';
 import { deriveCoreState, type CoreState } from '../order-state';
@@ -20,6 +22,10 @@ import { amountString, isoWithOffset } from './shape';
  * No name, no phone, no address, no note, and not the sealed click id
  * either. The SELECT below is the proof: a field that is never read cannot
  * be spread into an answer later. `capi_ref` is null — see its comment.
+ *
+ * ONE COLUMN of the customer is read, since the media buyer's per-region
+ * rates (30/11): `city`. It is free text, so it is never handed out as
+ * written — only a name we already hold, or null (`knownCityName`).
  *
  * ── EVERY FIGURE IS ONE THIS SYSTEM ALREADY HOLDS ──
  *
@@ -137,9 +143,12 @@ const LOG_MARKS: Record<'confirmed' | 'shipped' | 'delivered' | 'returned' | 'ca
 /**
  * WHAT IS READ — and, by omission, what is not.
  *
- * `customerId` is not here, nor `customer`, `deliveryAddress`, the notes,
- * `ctwaClidEnc` or `psidEnc`. `the-media-buyers-door.test.ts` holds this
- * object to that.
+ * `customerId` is not here, nor `deliveryAddress`, the notes,
+ * `ctwaClidEnc` or `psidEnc`, and of `customer` the `city` column alone.
+ * `the-media-buyers-door.test.ts` holds this object to that.
+ *
+ * The courier's `apiCredentials` is the sealed account `adapterFor` opens to
+ * say whether the courier is really connected (`has_api`); it is never answered.
  */
 export const ATTRIBUTION_SELECT = {
   id: true,
@@ -169,6 +178,13 @@ export const ATTRIBUTION_SELECT = {
   adName: true,
   landingUrl: true,
   landingPageId: true,
+  // Who carries the parcel, its barcode and where it goes (30/11).
+  trackingNumber: true,
+  region: { select: { name: true } },
+  customer: { select: { city: true } },
+  deliveryProvider: {
+    select: { code: true, name: true, isActive: true, apiEnabled: true, adapterCode: true, apiConfig: true, apiCredentials: true },
+  },
   product: { select: { sku: true } },
   channel: { select: { kind: true } },
   campaign: { select: { externalId: true } },
@@ -189,7 +205,16 @@ export function numericId(v: string | null | undefined): string | null {
   return typeof v === 'string' && /^\d{6,25}$/.test(v.trim()) ? v.trim() : null;
 }
 
-/** One order as the media buyer reads it. Pure: no database, no clock. */
+/**
+ * The company carrying this order, or null while none is assigned. `has_api` is true only when its statuses really come from its own system: switched on,
+ * its API on, and an automated adapter with an account to call (`adapterFor` — a courier with none stays manual).
+ */
+function courierOf(p: Row['deliveryProvider']): { code: string; name: string; has_api: boolean } | null {
+  if (!p) return null;
+  return { code: p.code, name: p.name, has_api: p.isActive && p.apiEnabled && isAutomated(p) };
+}
+
+/** One order as the media buyer reads it. No database, no clock. */
 export function attributionItem(o: Row, origin: string | null | undefined) {
   const zone = o.store?.country?.timezone ?? 'UTC';
   const at = (d: Date | null | undefined) => (d ? isoWithOffset(d, zone) : null);
@@ -255,6 +280,11 @@ export function attributionItem(o: Row, origin: string | null | undefined) {
      * the key stays and says «nothing».
      */
     capi_ref: null,
+    // The courier funnel and the per-region delivery/return rates (optional in v1: added, nothing above changed).
+    courier: courierOf(o.deliveryProvider),
+    barcode: o.trackingNumber?.trim() || null,
+    city: knownCityName(o.deliveryProvider, o.region?.name, o.customer?.city),
+    region: o.region?.name?.trim() || null,
   };
 }
 

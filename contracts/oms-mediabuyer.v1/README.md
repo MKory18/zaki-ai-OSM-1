@@ -24,6 +24,9 @@ across unchanged.
   `notify.send`, belongs to the message door of the next PR — it is a message, never a write to an order.
 - **No customer.** No name, phone, address — not in any field, not under any
   name. `capi_ref` is null or an opaque `enc:` reference, never a readable phone.
+  `city` and `region` (attribution, 30/11) are names the OMS already holds — its
+  governorate table and the courier's own list — never the text the customer wrote;
+  anything else is null.
 - **Bounded.** `updated_since` required and at most 31 days back, `limit` ≤ 200,
   cursor paging, 30 calls a minute on the media buyer's key.
   `ad-spend`: `date_from` and `date_to` required, at most 31 days apart, `limit` ≤ 500, `as_of` = the last pull from Meta
