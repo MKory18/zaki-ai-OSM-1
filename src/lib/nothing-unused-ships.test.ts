@@ -235,6 +235,9 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
+  // D4-list: Z1 removes this line when it mounts
+  'src/components/confirmation/distribution/list/DistributionOrdersList.tsx:DistributionOrdersList':
+    'قائمة طلبات التوزيع: مكوّن قائم بذاته تركّبه صفحة التوزيع (Z1) وتشيل هالسطر',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *
