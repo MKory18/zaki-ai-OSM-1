@@ -60,3 +60,24 @@ Migration prefixes: foundation `20261130100000` · engine `…110000` · winback
 ## Ramp
 
 Wave 1 has 14 independent rows (R1, E1, S3, W6, A7, R5, R5-plan, D4×6, B0) — that is the honest count for the confirmation work; it is not split further because the remaining parts share files. Wave 1a (started 30/11): R1, S3, W6, A7, R5, E1, R5-plan, D4-list, D4-journey, D4-strip. Next: D4-board, D4-manual, D4-mode, B0. Start 10, then the rest as agents finish. Each wave of 10 that merges with no conflicts and no red `main` → pull the next rows (wave 2 as soon as its dependencies are merged, then the backlog rows B0 produces). The number of agents never exceeds the number of independent rows.
+
+## Status — 30/11 (orchestrator; the source of truth is the PR)
+
+**Merged (confirmation work):** F0 #505 · R1 #507 · E1 #513 · D4-journey #515 · X1 #516 · W6 #510 · D4-strip #514 · X6 #517 · D4-mode #519 · X7 #523 · S3 #509 · D4-board #520 · S3b #524 · D4-manual #521 · X4 #526 · A7 #511 · R5 #508 · D4-list #527 · X2 #533 · Z1 #534. Docs: B0 #518, deploy logs #522/#525.
+**In flight:** R5-plan #531 (merge main, CI) → X3 (mounts `PlanBuilder` and `WinbackRulesSection` in the rules center) → PARITY.
+**Out of scope (owner, 30/11):** the backlog. BK rows are not taken; #529, #530, #532 stay open and unmerged; BK sessions archived.
+
+### PARITY — the last row (owner decision, final gate)
+Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-center/preview.html` and the 27/11 prompt (`docs/confirmation-center/SPEC_finish_to_the_end.md`, PART B) and walks every screen and control for the three roles (owner, supervisor, agent) on desktop and at 390 px against the built screens: same structure, order, labels and look (collapsed cards, chips, fixed pull bar, grouped outcome buttons, call tracker, board, save bar with conflicts) plus every quality gate of section 6. Output: a PASS/FAIL list with file paths; every FAIL is fixed in its own PR; the confirmation work is done only when the list is all PASS. Then the girls' switch plan (PART A): ON after 22:00 Damascus only when stages 3–6 are live, one-click OFF.
+
+## Decisions log (owner, 30/11 — final, no more questions)
+
+1. R5-plan and D4-list pushes approved; PRs merged when CI green. #508 and #511 reviewed by an independent reviewer (migration additive + rollback.sql; «sends no customer and moves nothing» real; ships OFF) and merged in the order A7 → R5.
+2. Rows after that: X2, X3, Z1, then PARITY. The merge queue is ONE PR at a time, green CI only, latest main merged before each merge.
+3. After each merged batch a «Deploy:» line goes into `docs/agents/DEPLOY.md` (the local session deploys from it).
+4. The girls' switch stays OFF until stages 3–6 are merged and deployed; then PART A: ON after 22:00 Damascus, one-click OFF.
+5. Rows touching money arithmetic, order creation, a destructive migration or customer data to a model stay «owner-reviewed only» (AGENTS.md fixed blockers).
+6. `CSS_BUDGET_KB` is never raised (X7 bought ~3 KB; Z1 left ~2.3 KB). Hygiene files are edited by each row for its own lines only; every PR merges latest main first.
+7. R5 review: the duplicate `/api/settings/confirmation-center/mode` door was deleted (D4-mode is the single mode door); the new forced-hour refusal in the old special-rules doors is gated on `agentFlowOn`; SaveBar test is required. Switching a store INTO AI needs full access (X2).
+8. BK-40 measured: 800/900 already render as the 700 face from the same two files (63,784 B), zero pixel diff — nothing to lazy-load, look kept as is. BK-161 decided role-based (owner of the order, confirmation team-lead, owner/admin); `#532` is open, unmerged (backlog out of scope).
+9. #534 was merged with **squash** (a build folder had been committed in its history by mistake).
