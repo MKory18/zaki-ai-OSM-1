@@ -235,6 +235,9 @@ function exportedComponents(src: string): string[] {
  * to make it. What it IS allowed to do is stop the number growing quietly.
  */
 const RENDERED_BY_NOTHING: Record<string, string> = {
+  // The centre's stage 7 (30/11), built beside stage 4: «التوزيع» mounts it, and the request that mounts it takes this line out.
+  'src/components/confirmation/ai/AiDistributionPanel.tsx:AiDistributionPanel':
+    'بطاقة «الوضع الذكي» وسجل قراراته (مركز التأكيد، المرحلة 7) — جاهزة ومفحوصة، وبتركّبها شاشة «التوزيع» (المرحلة 4) اللي بتنبني بفرع تاني',
   /*
    * `Skeleton` CAME OFF THIS LIST BY STOPPING BEING AN EXPORT.
    *

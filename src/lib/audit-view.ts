@@ -90,6 +90,8 @@ const ACTION_AR: Record<string, string> = {
   CONFIRMATION_JOB_ROLE_CHANGED: 'تغيير دور أو مناوباته',
   CONFIRMATION_JOB_ROLE_STOPPED: 'توقيف دور بمركز التأكيد',
   CONFIRMATION_JOB_ROLE_STARTED: 'ترجيع دور بمركز التأكيد',
+  // «نفّذ الاقتراح» (stage 7): a person handed an order to the agent the AI suggested; the row carries the decision and its reason.
+  ORDER_AI_SUGGESTION_APPLIED: 'تنفيذ اقتراح توزيع من الذكاء',
   INTEGRATION_SETTING_SAVED: 'حفظ إعداد ربط (واتساب أو تيليجرام)',
   INTEGRATION_SETTING_CLEARED: 'مسح إعداد ربط محفوظ بالموقع',
   LEAD_CONVERTED: 'تحويل ليد لطلب',

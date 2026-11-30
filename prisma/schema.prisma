@@ -5512,3 +5512,37 @@ model ProductVerifyPageSlug {
   @@index([pageId])
   @@map("product_verify_page_slugs")
 }
+
+// THE DECISION LOG OF THE CONFIRMATION CENTRE'S AI MODE (stage 7): every decision the model made — order, agent, discount,
+// reason — and what became of it (`confirmation-center/ai-log.ts`). No customer data: ids, codes and the model's reason,
+// made from a payload with no customer in it. Rows are never deleted. No foreign key on purpose: a log line must never
+// fail an order's own door, and a store that has lines is not empty (`geo-removal.ts`).
+model AiDistributionDecision {
+  id          String    @id @default(uuid())
+  companyId   String    @map("company_id")
+  storeId     String    @map("store_id")
+  /// One ask = one batch.
+  batchId     String    @map("batch_id")
+  /// Null on an ask that got no answer, or on a decision naming nothing the ask showed.
+  orderId     String?   @map("order_id")
+  agentId     String?   @map("agent_id")
+  bucket      String?
+  /// The minute of the store's day the AI named; null = now.
+  atMinute    Int?      @map("at_minute")
+  /// `{ offerId, kind, value }` — a winback discount, the rule's or less. Never a price, and nothing is priced from it.
+  discount    Json?
+  reason      String?
+  /// SUGGESTED · APPLIED · DISCARDED · STALE · FAILED
+  status      String
+  refusalCode String?   @map("refusal_code")
+  provider    String?
+  model       String?
+  createdById String    @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  decidedById String?   @map("decided_by_id")
+  decidedAt   DateTime? @map("decided_at")
+
+  @@index([companyId, storeId, createdAt])
+  @@index([companyId, storeId, status])
+  @@map("ai_distribution_decisions")
+}

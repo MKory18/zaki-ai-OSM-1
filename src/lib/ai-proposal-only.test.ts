@@ -41,7 +41,9 @@ import path from 'node:path';
 
 /** Files that invoke a model, by call or by talking to a provider host. */
 const CALLS_A_MODEL =
-  /\b(aiChat|askAiAssistant|generateAiBusinessAnalysis|aiAssistedParse)\s*(?:<[^>]*>)?\s*\(/;
+  // `askDistributionModel` (the confirmation centre's AI mode, stage 7) joined the list, so the file that asks it is swept
+  // too: nothing new is allowed, one more door is watched.
+  /\b(aiChat|askAiAssistant|generateAiBusinessAnalysis|aiAssistedParse|askDistributionModel)\s*(?:<[^>]*>)?\s*\(/;
 const PROVIDER_HOST =
   /openrouter\.ai|api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis|api\.deepseek\.com|api\.groq\.com/;
 
@@ -207,6 +209,9 @@ describe('مسحُ كلّ ما يسأل نموذجاً', () => {
     expect(found).toContain('src/app/api/ai/daily-summary/route.ts');
     expect(found).toContain('src/app/api/orders/ai-intake/route.ts');
     expect(found).toContain('src/app/api/growth/intelligence/ask/route.ts');
+    // The confirmation centre's AI mode: the asker and the orchestrator of an ask, both swept.
+    expect(found).toContain('src/lib/confirmation-center/ai-model.ts');
+    expect(found).toContain('src/lib/confirmation-center/ai-suggest.ts');
     expect(found.length).toBeGreaterThanOrEqual(7);
   });
 
