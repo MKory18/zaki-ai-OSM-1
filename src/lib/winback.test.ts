@@ -32,7 +32,10 @@ import {
  * nobody decides which side of it that reason is on.
  */
 
-const route = () => stripComments(repoFile('src/app/api/confirmation/winback/route.ts'));
+// Stage 6 of the confirmation centre: the one creator (`offerOne`) moved out of the route into `winback-creator.ts`, which the
+// scheduler calls too. The door and its creator are read as one source, the door first — so every claim below is asked of both.
+const route = () =>
+  stripComments(repoFile('src/app/api/confirmation/winback/route.ts')) + '\n' + stripComments(repoFile('src/lib/winback-creator.ts'));
 const screen = () => stripComments(repoFile('src/components/screens/WinbackScreen.tsx'));
 
 const DAY = 86_400_000;

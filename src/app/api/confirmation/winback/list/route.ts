@@ -6,6 +6,8 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { LIST_DAYS, listRowsWhere } from '@/lib/winback-private-list';
 import { readWinbackPrices, priceOf } from '@/lib/winback-prices';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
+import { winbackPolicy } from '@/lib/winback-policy';
+import { hasWinbackTerms } from '@/lib/winback-offers';
 
 /**
  * GET /api/confirmation/winback/list — «قايمة الاسترجاع تبعي»: HER private win-back list (`winback-private-list.ts`).
@@ -42,6 +44,7 @@ export async function GET(req: Request) {
           currency: true,
           confirmationStatus: true,
           winbackListAt: true,
+          winbackTerms: true,
           version: true,
           customer: { select: { rawPhone: true } },
           _count: { select: { contactAttempts: true } },
@@ -52,6 +55,9 @@ export async function GET(req: Request) {
     ]);
     // The customer's number, for «اتصال» on her own list (the owner, 26/11) — counted against her like every list that hands one out.
     await noteCustomersHandedOut({ companyId, storeId, user, where: 'قايمة الاسترجاع', rows: rows.map((o) => ({ phone: o.customer?.rawPhone ?? '' })) });
+    // A row made under the store's new win-back rules, while they act, is worked on «كرت طلب الاسترجاع»: its offers, never the 1/3 switch.
+    // Asked only when such a row is on the list.
+    const newRules = rows.some((o) => hasWinbackTerms(o)) ? await winbackPolicy(db, companyId, storeId) : null;
     return NextResponse.json({
       listDays: LIST_DAYS,
       rows: rows.map((o) => {
@@ -73,8 +79,9 @@ export async function GET(req: Request) {
           touched: o._count.contactAttempts > 0 || o.confirmationStatus !== 'NEW',
           oldOrderNumber: src?.orderNumber ?? null,
           oldPieces,
-          options: entry && entry.currency === o.currency ? { one: priceOf(entry, 1), three: priceOf(entry, 3) } : null,
+          options: entry && entry.currency === o.currency && !(newRules && hasWinbackTerms(o)) ? { one: priceOf(entry, 1), three: priceOf(entry, 3) } : null,
           leavesAt: o.winbackListAt ? new Date(o.winbackListAt.getTime() + LIST_DAYS * 86_400_000).toISOString() : null,
+          ...(newRules && hasWinbackTerms(o) ? { offersCard: true } : {}),
         };
       }),
     });

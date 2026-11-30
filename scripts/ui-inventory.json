@@ -245,6 +245,37 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/winback/WinbackOrderCard.tsx": {
+    "buttons": 5,
+    "inputs": 3,
+    "columns": 0,
+    "cards": 3,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/winback/WinbackRulesSection.tsx": {
+    "buttons": 3,
+    "inputs": 4,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0,
+    "checkboxes": 1
+  },
+  "src/components/confirmation/winback/WinbackSettingsCard.tsx": {
+    "buttons": 2,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/dashboard/DailyChart.tsx": {
     "buttons": 0,
     "inputs": 0,
@@ -2012,7 +2043,7 @@
     "tabs": 0
   },
   "src/components/screens/WinbackListScreen.tsx": {
-    "buttons": 4,
+    "buttons": 5,
     "inputs": 0,
     "columns": 6,
     "cards": 1,
