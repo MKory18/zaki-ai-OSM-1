@@ -4,6 +4,6 @@ import { ConfirmationMineScreen } from '@/components/screens/ConfirmationMineScr
 
 export default async function Page() {
   const { user } = await guardRoute('/confirmation/mine');
-  // «شغلي» or «طلباتي»: decided here, on the server, for this person (`screen-layout.ts`); anything wrong is «طلباتي».
-  return <ConfirmationMineScreen layout={deskLayoutFor(user)} />;
+  // «شغلي» or «طلباتي»: decided here, on the server, for this person and the store she stands in (`screen-layout.ts`); anything wrong is «طلباتي».
+  return <ConfirmationMineScreen layout={await deskLayoutFor(user)} />;
 }
