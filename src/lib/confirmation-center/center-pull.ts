@@ -3,8 +3,10 @@ import { duePostponedWhere, pickPromiseArrived, pickRetryWithDue, readyToPullWhe
 import { db } from '../db';
 import type { CenterAgent } from './conflicts';
 import { readDeskAgents, type DeskCountry } from './desk-context';
+import { agentFlowOn } from './agent-flow';
+import { firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
 import { decidePull, type PullDecision } from './pull-decision';
-import type { PullBucket } from './settings-model';
+import { PULL_BUCKETS, type NoAnswerPlan, type PullBucket } from './settings-model';
 import { centerAt, readStoreCenter, type CenterDocument } from './store-settings';
 
 /**
@@ -67,14 +69,20 @@ export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> 
   try {
     const settings = centerAt(await storedDocument(ask.companyId, ask.storeId, ask.now.getTime()), ask.now.getTime()).rule;
     if (settings.mode !== 'RULES') return null;
-    if (settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null) return null;
+    // The saved no-answer plan runs only when the agents' new flow is on in this store; off, the pull is today's, line for line.
+    const plan = settings.noAnswerPlan !== null && (await agentFlowOn(ask.companyId, ask.storeId)) ? settings.noAnswerPlan : null;
+    if (settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null && plan === null) return null;
     const desk = await readDeskAgents(ask.companyId, ask.storeId, ask.country);
     const onDuty = await checkedInToday(desk, ask.companyId, ask.country.timezone, ask.now);
     // Somebody who may pull and is not of the desk (full access) has no seat: no turn, no winback.
     const puller = desk.find((a) => a.id === ask.userId) ?? { id: ask.userId, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
     const local = zonedParts(ask.now, ask.country.timezone);
-    const decision = decidePull(settings, { onDuty, puller, minute: local.hour * 60 + local.minute });
-    return decision ? pickByDecision(decision) : null;
+    const decision =
+      decidePull(settings, { onDuty, puller, minute: local.hour * 60 + local.minute }) ??
+      (plan ? { choices: PULL_BUCKETS.map((bucket) => ({ bucket, reason: 'PULL_ORDER' as const })), forced: [], newAhead: null } : null);
+    if (!decision) return null;
+    const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
+    return pickByDecision(decision, byPlan);
   } catch (error) {
     // The class of the failure only: nothing of a person or an order reaches the log.
     console.warn('[confirmation/pull] the store’s own order could not be read — dealing by the usual order:', error instanceof Error ? error.name : 'unknown');
@@ -126,11 +134,38 @@ async function firstOf(
   return (boosted ? await find([where, boosted, ...(ask.only ? [ask.only] : [])]) : null) ?? find(base);
 }
 
-/** The buckets asked in the decision's order; the first that answers deals. */
-export function pickByDecision(decision: PullDecision): CenterPick {
+/** How many of the oldest rung orders the plan looks at to find the one that is due and hers. */
+const PLAN_WINDOW = 60;
+
+type Bucket = (typeof BUCKET)[PullBucket];
+
+/**
+ * «لا رد المستحق» UNDER THE SAVED PLAN: the same pool as the usual bucket (the engine's own readiness predicate, orders already rung), but an order is dealt only when
+ * the plan says its next attempt is due and it is this puller's (`no-answer-plan/`). The history is read from the lines the order already has.
+ */
+function planBucket(plan: NoAnswerPlan, ctx: { desk: readonly CenterAgent[]; onDuty: readonly CenterAgent[]; puller: CenterAgent; timezone: string }): Bucket {
+  const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
+  const known = new Map(ctx.desk.map((a) => [a.id, a]));
+  const deskOf = (id: string): CenterAgent => known.get(id) ?? { id, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+  return async (tx, ask) => {
+    const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
+    const rows = await tx.order.findMany({
+      where: ask.only ? { AND: [where, ask.only] } : where,
+      orderBy: [{ createdAt: 'asc' }],
+      take: PLAN_WINDOW,
+      select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
+    });
+    const orders: PlanOrder[] = rows.map((r) => ({ id: r.id, lines: r.contactAttempts }));
+    const due = firstDueFor(orders, plan, world, ctx.puller.id, ask.now, deskOf);
+    return due ? { id: due.id, step: 'RETRY_DUE' } : null;
+  };
+}
+
+/** The buckets asked in the decision's order; the first that answers deals. `byPlan` replaces the no-answer bucket when the saved plan runs. */
+export function pickByDecision(decision: PullDecision, byPlan?: Bucket): CenterPick {
   return async (tx, ask) => {
     for (const choice of decision.choices) {
-      const got = await BUCKET[choice.bucket](tx, ask);
+      const got = await (choice.bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[choice.bucket])(tx, ask);
       if (got) return { ...got, forced: choice.reason === 'FORCED_HOUR' };
     }
     return null;
