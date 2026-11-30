@@ -5,7 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
 import { AlreadyBlocked, blockPhone } from '@/lib/blacklist';
-import { CONFIRMATION_STATUSES, CONFIRMATION_STATUS_AR, FOLLOW_UP_REASONS, NO_ANSWER_CLOSE, NO_ANSWER_CLOSE_REASONS, REJECTION_REASONS, isValidTransition, type ConfirmationStatus } from '@/lib/confirmation-workflow';
+import { CONFIRMATION_STATUSES, CONFIRMATION_STATUS_AR, FOLLOW_UP_REASONS, NO_ANSWER_CLOSE, NO_ANSWER_CLOSE_REASONS, REJECTION_REASONS, TERMINAL_CONFIRMATION_STATUSES, isValidTransition, type ConfirmationStatus } from '@/lib/confirmation-workflow';
 import { logAudit } from '@/lib/audit';
 import { apiError } from '@/lib/api-error';
 import { can, authorize } from '@/lib/authorization';
@@ -30,6 +30,7 @@ import { logDeskRefusal } from '@/lib/desk-refusals';
 import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
+import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor, WINBACK_NO_ANSWER_ATTEMPT_AR } from '@/lib/winback-confirm-guard';
 
 /**
  * With «جدول المحاولات» on, the two no-answer close codes (`NO_ANSWER_CLOSE_REASONS`) are reasons only the system writes (the contact door closes at the fifth COUNTED attempt over two days, in its own transaction):
@@ -316,6 +317,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         return NextResponse.json({ error: 'إجراء غير معروف' }, { status: 400 });
     }
 
+    /*
+     * ── A WIN-BACK UNDER ITS STORE'S NEW RULES (the confirmation centre, 2.5-D) ──
+     *
+     * Three ways it ends for her: «تأكيد» (only on an offer the server priced — asked inside the confirming transaction below), an
+     * appointment (this door, as any date), or «لا يرد», which is FINAL and is the contact door's alone: it writes the attempt and ends
+     * the order in one transaction. So no side door here — not a status move to «لا يرد», not a date whose reason is «لا يرد».
+     * Null for every other order (nothing is read) and while the rules are not acting.
+     */
+    const winbackRules = await winbackRulesFor(db, companyId, order, now);
+    if (winbackRules && !TERMINAL_CONFIRMATION_STATUSES.includes(from)) {
+      if (action === 'contact_result' && target === 'NO_ANSWER') {
+        return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
+      }
+      if (nextFollowUpAt && followUpReason === 'NO_ANSWER') {
+        return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
+      }
+    }
+
     // Follow-up scheduling validation (POSTPONED / FOLLOW_UP_REQUIRED / future contact)
     const followUpDate: Date | null = null;
     if (action === 'schedule_follow_up' || (action === 'contact_result' && nextFollowUpAt)) {
@@ -564,6 +583,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             if (acknowledgeTwin !== true) throw new TwinConfirmedRefusal(twins);
             knew = twins;
           }
+          // The quality gate of a win-back under the new rules: the offer she picked, at the price the server computes now — or no yes.
+          if (winbackRules) {
+            await assertWinbackConfirmPrice(tx, { companyId, orderId: id, policy: winbackRules, minorUnit: country.minorUnit, currencyCode: country.currencyCode, now });
+          }
         }
 
         const res = await tx.order.updateMany({
@@ -727,6 +750,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // A «لا يرد» the proof refused (thrown inside the transaction, nothing written): a 409 she can act on.
     const proofRefused = await answerCallProofRefusal(error);
     if (proofRefused) return proofRefused;
+    // A win-back whose price is not a server offer's (thrown inside the transaction, nothing written).
+    const winbackRefused = answerWinbackPriceRefusal(error);
+    if (winbackRefused) return winbackRefused;
     if (error?.message?.startsWith('VERSION_CONFLICT')) {
       return NextResponse.json(
         {

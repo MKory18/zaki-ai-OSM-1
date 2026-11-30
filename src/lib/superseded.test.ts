@@ -415,7 +415,7 @@ describe('5 · nobody writes the question again in their own words', () => {
 
 describe('5b · the win-back can never make a loss "superseded"', () => {
   it('writes the link and an activity of its own, and none of the three reasons', () => {
-    const src = stripComments(repoFile('src/app/api/confirmation/winback/route.ts'));
+    const src = stripComments(repoFile('src/lib/winback-creator.ts'));
     expect(src).toMatch(/replacesOrderId: order.id/);
     expect(src).toMatch(/action: 'WINBACK_OFFERED'/);
     for (const word of SUPERSEDING_ACTIONS) expect(src, word).not.toContain(word);

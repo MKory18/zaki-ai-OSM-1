@@ -151,7 +151,7 @@ describe('a door that continues an order already placed does not re-ask', () => 
    * the hole I thought I had found in Telegram.
    */
   it.each([
-    'src/app/api/confirmation/winback/route.ts',
+    'src/lib/winback-creator.ts',
     'src/lib/replacement-order.ts',
   ])('%s carries the existing customer rather than a phone', (file) => {
     const src = stripComments(repoFile(file));
