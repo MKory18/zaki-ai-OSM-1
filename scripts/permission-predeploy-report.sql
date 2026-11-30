@@ -82,6 +82,10 @@ WITH req(action, needs) AS (VALUES
   ('confirmation.winback','confirmation.supervise'),
   ('confirmation.reassign','confirmation.supervise'),
   ('confirmation.issues_correct','confirmation.issues'),
+  -- 30/11. The confirmation centre's two boxes sit behind «عرض قواعد مركز التأكيد»; migration 20261130100000 gives them to the holders of the
+  -- old settings keys, so a role holding settings.manage without settings.view is what shows here.
+  ('confirmation.rules_edit','confirmation.rules_view'),
+  ('confirmation.mode_switch','confirmation.rules_view'),
   ('control.change_requests','control.change_requests_view'),
   -- PR-9. finance.cashbox needs finance.cashbox_view, which the migration 20261030150000 gives to every holder of it: so
   -- before that migration has run the pair is not reported (every cashier would be), after it, it is.
