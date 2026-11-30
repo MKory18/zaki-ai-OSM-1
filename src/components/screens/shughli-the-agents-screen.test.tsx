@@ -433,11 +433,12 @@ describe('the pull bar', () => {
     expect(bar().queryByRole('button', { name: /اسحبي/ })).toBeNull();
   });
 
-  it('«البنات بيختاروا» keeps the pull until the picking list exists — nobody is left with no way to an order', async () => {
+  it('«البنات بيختاروا» swaps the pull button for the queue list with «اسحبيه» (PX5)', async () => {
     day = { ...MY_DAY, mode: 'MANUAL', manualSubMode: 'AGENTS_PICK' };
     await draw();
-    await waitFor(() => expect(screen.getByRole('region', { name: 'سحب طلب جديد' }).textContent).toContain('البنات بيختاروا'));
-    expect(bar().getByRole('button', { name: 'اسحبي الطلب التالي' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'سحب طلب جديد' }).textContent).toContain('الطابور'));
+    expect(bar().queryByRole('button', { name: /اسحبي الطلب التالي|اسحبي التالي/ })).toBeNull();
+    expect(screen.getByRole('region', { name: 'سحب طلب جديد' }).textContent).not.toContain('لسا مش بهالشاشة');
   });
 });
 
