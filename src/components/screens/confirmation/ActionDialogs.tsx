@@ -8,7 +8,7 @@ import { ProductPicker } from '@/components/ui/ProductPicker';
 import { useProducts } from '@/hooks/useProducts';
 import { useRegions } from '@/hooks/useRegions';
 import { Modal } from '@/components/ui/Modal';
-import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS } from '@/lib/postpone-reasons';
+import { NO_ANSWER_NOT_A_POSTPONE_HINT, POSTPONE_REASONS, PREFERRED_TIMES } from '@/lib/postpone-reasons';
 import { Button } from '@/components/ui/Button';
 
 /**
@@ -81,8 +81,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export { POSTPONE_REASONS };
-
-const PREFERRED_TIMES = ['صباحاً (9-12)', 'ظهراً (12-3)', 'عصراً (3-6)', 'مساءً (6-9)'] as const;
 
 export interface PostponeValue {
   date: string;

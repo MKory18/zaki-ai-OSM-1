@@ -98,7 +98,7 @@ export interface CardPresses<O> {
   onContacted?: (order: O, method: 'PHONE' | 'SMS' | 'WHATSAPP') => void;
 }
 
-const RISK_LABEL: Record<string, { text: string; cls: string }> = {
+export const RISK_LABEL: Record<string, { text: string; cls: string }> = {
   SAFE: { text: 'خطورة منخفضة', cls: 'bg-[var(--sys-success-soft)] text-[var(--sys-success)] border-[var(--sys-success)]/30' },
   WATCH: { text: 'تحت المراقبة', cls: 'bg-[var(--sys-warning-soft)] text-[var(--sys-warning)] border-[var(--sys-warning)]/30' },
   HIGH: { text: 'خطورة عالية', cls: 'bg-[var(--sys-destructive-soft)] text-[var(--sys-destructive)] border-[var(--sys-destructive-border)]' },
@@ -146,7 +146,7 @@ const SOURCE_AR: Record<string, string> = {
   MANUAL: 'إدخال يدوي',
 };
 
-function sourceLabel(order: CardOrder): string {
+export function sourceLabel(order: CardOrder): string {
   if (order.moderator?.name) return `مودريتور: ${order.moderator.name}`;
   if (order.source === 'MANUAL' && order.createdBy?.name) return `إدخال يدوي: ${order.createdBy.name}`;
   if (order.channel?.name) return order.channel.name;
@@ -653,7 +653,7 @@ export function OrderCard<O extends CardOrder>({
  * it. Once she has done something, the clock stops and reports what it took
  * — a record, not a nag.
  */
-function ResponseClock({
+export function ResponseClock({
   claimedAt,
   firstActionAt,
   serverNow,

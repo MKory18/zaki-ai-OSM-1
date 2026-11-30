@@ -12,6 +12,9 @@ export const POSTPONE_REASONS = [
   { value: 'OTHER', label: 'سبب آخر' },
 ] as const;
 
+/** «الوقت المفضّل للعميل» — the four windows a postponement is saved with; the dialog and «شغلي» offer the same ones. */
+export const PREFERRED_TIMES = ['صباحاً (9-12)', 'ظهراً (12-3)', 'عصراً (3-6)', 'مساءً (6-9)'] as const;
+
 /**
  * Request C2 (18/11): with «إثبات المكالمات وجدول المحاولات» on, «لا يرد» is not a reason to postpone — the confirmation door refuses it (409) and the dialog does not
  * offer it, saying why in this one line. The plan off: the list above, as ever.

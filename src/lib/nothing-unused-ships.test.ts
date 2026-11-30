@@ -276,6 +276,9 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
   // D4-manual: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/manual/AgentPick.tsx:AgentPick':
     '«البنات بيختاروا»: قائمة الطابور مع «اسحبيه» تحلّ محلّ صندوق السحب — مبنيّ ومختبَر، وZ1/S-شغلي يركّبه',
+  // D4-board: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/board/DistributionBoard.tsx:DistributionBoard':
+    'لوحة التوزيع: عمود لكل موظفة مداومة + الطابور، سحب على الكمبيوتر وضغط «حوّل لـ» على الموبايل — مبنيّة ومختبَرة، وZ1 يركّبها بجنب القائمة',
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
 
