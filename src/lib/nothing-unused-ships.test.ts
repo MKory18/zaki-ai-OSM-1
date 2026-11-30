@@ -261,6 +261,12 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    * waiting for the route that renders it — and the entry now says that
    * instead of implying it is spare.
    */
+  // D4-mode: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/mode/ModeBar.tsx:ModeBar':
+    'شريط وضع التوزيع (ثلاثة أزرار + اليدوي الفرعي) — مبنيّ ومختبَر، وZ1 يركّبه في أعلى «التوزيع»',
+  // D4-mode: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/mode/ModeIndicator.tsx:ModeIndicator':
+    'شارة «شغّال هلّق» الدائمة — مبنيّة ومختبَرة، وZ1 يركّبها في أعلى كل شاشة تأكيد للمالك والمشرف',
   // D4-journey: Z1 removes this line when it mounts.
   'src/components/confirmation/distribution/journey/OrderJourney.tsx:OrderJourney':
     'سير الطلب و«ليش هون» في الصف الموسَّع — مبنيّ ومختبَر، وZ1 يركّبه في خانة قائمة التوزيع',
