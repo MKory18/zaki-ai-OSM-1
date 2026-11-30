@@ -13,6 +13,7 @@ import { apiJson } from '@/lib/api-client';
 import { routeLabel } from '@/lib/route-registry';
 import { Button } from '@/components/ui/Button';
 import { RejectDialog } from '@/components/screens/confirmation/ActionDialogs';
+import { WinbackOrderCard } from '@/components/confirmation/winback/WinbackOrderCard';
 import { sendContactLine } from '@/lib/contact-line';
 import { markOnCall } from '@/lib/exposure';
 import { RiPhoneLine, RiWhatsappLine } from '@remixicon/react';
@@ -43,6 +44,8 @@ interface Row {
   phone?: string | null;
   /** Contact attempts on the order: without one, the reasons that need a word with him are shut in «إلغاء نهائي». */
   attempts?: number;
+  /** Sent only for a row under the store's new win-back rules while they act: it is worked on its card, never with the presses below. */
+  offersCard?: boolean;
 }
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '—');
@@ -58,6 +61,8 @@ export function WinbackListScreen() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ending, setEnding] = useState<Row | null>(null);
+  /** The row whose «كرت الاسترجاع» is open under the list — one at a time. */
+  const [opened, setOpened] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -113,16 +118,25 @@ export function WinbackListScreen() {
 
   const actions = (r: Row) => (
     <div className="flex flex-wrap items-center gap-2">
-      {r.phone ? (
-        <Button size="sm" variant="secondary" onClick={() => call(r)}>
-          <RiPhoneLine className="w-4 h-4 ml-1" /> اتصال
+      {r.offersCard ? (
+        // Her call, her pick, «تأكيد», the appointment and «ما ردّ» are all on the order's card.
+        <Button size="sm" onClick={() => setOpened(opened === r.id ? null : r.id)} aria-expanded={opened === r.id}>
+          {opened === r.id ? 'سكّري الكرت' : 'افتحي كرت الاسترجاع'}
         </Button>
       ) : (
-        <span className="text-note text-[var(--sys-muted)]">ما في رقم</span>
+        <>
+          {r.phone ? (
+            <Button size="sm" variant="secondary" onClick={() => call(r)}>
+              <RiPhoneLine className="w-4 h-4 ml-1" /> اتصال
+            </Button>
+          ) : (
+            <span className="text-note text-[var(--sys-muted)]">ما في رقم</span>
+          )}
+          <Button size="sm" disabled={busy !== null} onClick={() => confirm(r)}>
+            تأكيد
+          </Button>
+        </>
       )}
-      <Button size="sm" disabled={busy !== null} onClick={() => confirm(r)}>
-        تأكيد
-      </Button>
       <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setEnding(r)}>
         إلغاء نهائي
       </Button>
@@ -168,7 +182,9 @@ export function WinbackListScreen() {
                   key: 'pieces',
                   label: 'العرض',
                   render: (r: Row) =>
-                    r.options ? (
+                    r.offersCard ? (
+                      `${r.pieces} قطع — من عروض المنتج`
+                    ) : r.options ? (
                       <Segmented
                         size="sm"
                         aria-label={`عدد القطع — ${r.orderNumber}`}
@@ -193,6 +209,7 @@ export function WinbackListScreen() {
           )}
         </CardContent>
       </Card>
+      {opened && (rows ?? []).some((r) => r.id === opened && r.offersCard) && <WinbackOrderCard key={opened} orderId={opened} onDone={() => void load()} />}
       {ending && (
         <RejectDialog
           open

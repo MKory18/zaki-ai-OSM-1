@@ -258,6 +258,9 @@ const RENDERED_BY_NOTHING: Record<string, string> = {
    * waiting for the route that renders it — and the entry now says that
    * instead of implying it is spare.
    */
+  // D4-journey: Z1 removes this line when it mounts.
+  'src/components/confirmation/distribution/journey/OrderJourney.tsx:OrderJourney':
+    'سير الطلب و«ليش هون» في الصف الموسَّع — مبنيّ ومختبَر، وZ1 يركّبه في خانة قائمة التوزيع',
   'src/components/storefront/ShopSkeleton.tsx:ProductSkeleton':
     'هيكلُ تحميلِ صفحةِ المنتج — مبنيٌّ ومحروسٌ في shop-budget (وجودُه و aria-busy و sf-product)، ولا مسارَ يرسمه بعد',
 
@@ -672,10 +675,11 @@ function deadLibExports(): string[] {
  * work is not allowed to touch.
  */
 const PLANNED_BUT_UNUSED: Record<string, string> = {
+  'src/lib/winback-offers.ts:neverDrops': 'المرحلة 6 (30/11): «ما بينعرض أبداً» (رقم غلط/وهمي/مكرر/برّا التغطية) — الاختبارات بتقرأه، وصف X2 (المحرّر والمدقّق) بيربطه',
+  'src/lib/winback-offers.ts:reasonDrops': 'المرحلة 6 (30/11): هل سبب الإلغاء بينزل للاسترجاع بقواعد المتجر — الاختبارات بتقرأه، وصفّا X2 وX4 بيعرضوه على الكرت',
   'src/lib/confirmation-center-split-keys.ts:CENTER_PERMISSION_KEYS': 'الأساس (30/11): قائمة مفاتيح مركز التأكيد الثلاثة — صفوف R5 وD4 بتقرأها لشاشة القواعد والتوزيع',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_KEYS': 'الأساس (30/11): اللي بتاخده المشرفة — الـmigration والتست بيقروها، والشاشات اللاحقة بتعرضها',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_ROLE': 'الأساس (30/11): اسم دور المشرفة — الـmigration والتست بيقروه، والشاشات اللاحقة بتعرضه',
-  'src/lib/confirmation-center/agent-flow.ts:agentFlowOn': 'الأساس (30/11): سؤال «الشاشة الجديدة شغّالة بهالمتجر؟» — صف X1 بيربطه بـcenterPickFor، وصفوف S3 وD4 بيسألوه',
   'src/lib/no-answer-rounds-switch.ts:saveRoundsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns-switch.ts:saveReturnsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns.ts:firstRetryByDue': 'مواصفة ترتيب الإعادات التي تثبّتها فحوص no-answer-retry-order؛ الإنتاج يقرأ نفس الترتيب عبر firstRetryWithDue (الخطوة D1) — تبقى الدالة المرجع',

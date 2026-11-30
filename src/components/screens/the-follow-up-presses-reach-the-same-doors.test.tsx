@@ -31,7 +31,7 @@ const { api, ask, tell, toast } = vi.hoisted(() => ({
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => true }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => toast }));
-vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => ask, useTell: () => tell }));
+vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => ask, useTell: () => tell, useConfirm: () => vi.fn() }));
 vi.mock('@/components/orders/OrderRef', () => ({
   OrderRef: ({ id, number }: { id: string; number: string }) => <a href={`/orders/${id}`}>{number}</a>,
 }));

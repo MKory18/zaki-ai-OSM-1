@@ -75,7 +75,9 @@ describe('an order closed by the no-answer rule', () => {
 });
 
 describe('the winback route', () => {
-  const src = stripComments(repoFile('src/app/api/confirmation/winback/route.ts'));
+  // The door and its creator (`winback-creator.ts`, moved out of the route in the confirmation centre's stage 6), read as one.
+  const src =
+    stripComments(repoFile('src/app/api/confirmation/winback/route.ts')) + '\n' + stripComments(repoFile('src/lib/winback-creator.ts'));
 
   it('reads the closing moment by both words, in the listing and in the offer', () => {
     const lookups = [...src.matchAll(/newValue:\s*([^,\n]+)/g)].map((m) => m[1].trim());
