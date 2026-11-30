@@ -61,7 +61,7 @@ export function ConfirmationDistributionScreen() {
 
   return (
     <PageShell title={routeLabel('/confirmation/distribution')} width="wide" badge={<>{phone && <ViewToggle view={view} onChange={setView} phone />}<ModeIndicatorGate /></>}>
-      <div className={`${phone ? 'space-y-3' : 'space-y-4'} min-w-0`} dir="rtl">
+      <div className={`${phone ? 'space-y-2' : 'space-y-4'} min-w-0`} dir="rtl">
         <ModeBar />
         {mode?.mode === 'AI' && <AiDistributionPanel />}
         {mode?.mode === 'MANUAL' && mode.manualSubMode === 'SUPERVISOR_ASSIGNS' && <SupervisorAssign onChanged={refresh} />}
