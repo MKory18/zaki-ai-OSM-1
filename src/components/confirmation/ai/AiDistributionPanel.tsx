@@ -34,7 +34,7 @@ const ASK_WAIT_MS = 45_000;
 /** «خلّي الذكاء يوزّع» hands the orders over one by one. */
 const APPLY_WAIT_MS = 60_000;
 
-const muted = 'text-xs text-[var(--sys-muted-foreground)]';
+const muted = 'text-note text-[var(--sys-muted-foreground)]';
 
 function facts(row: AiViewRow): string {
   return [row.bucketAr, row.atAr ? `الساعة ${row.atAr}` : null, row.discountAr].filter(Boolean).join(' · ');

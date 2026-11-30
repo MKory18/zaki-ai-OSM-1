@@ -355,6 +355,8 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       // ADDED 2026-11-20 (request Q3c): the door of «مين بيقدر يعدّل» reads the stored document for the authors' ids of its versions — a door, not a screen.
       'app/api/settings/confirmation-rule/editors/route.ts',
       'app/api/settings/confirmation-rule/route.ts',
+      // ADDED 2026-11-30 (stage 7, AI mode): the AI desk reads the base rule once (hand limit, no-answer plan) to hold every proposal to it — server only, never a screen.
+      'lib/confirmation-center/ai-state.ts',
       'lib/confirmation-center/settings-model.ts',
       // ADDED 2026-11-21 (request Q4c): the lib of those doors — the base rule for the preview, the ranges of the numbers the dialog offers. Server only.
       'lib/confirmation-own-rules.ts',

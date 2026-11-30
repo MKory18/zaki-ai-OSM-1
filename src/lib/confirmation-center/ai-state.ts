@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { can } from '../authorization';
 import { zonedParts } from '../business-calendar';
+import { realStoresOnly } from '../test-store';
 import { confirmationRuleOnce } from '../confirmation-rule-settings';
 import {
   CLAIM_CAPS,
@@ -281,7 +282,7 @@ export async function readAiFacts(ask: AiAsk, rows: readonly AiQueueRow[], agent
   const [history, confirmed, refused, calls, lost, winbacks] = await Promise.all([
     db.order.groupBy({
       by: ['customerId', 'shippingStatus'],
-      where: { companyId, customerId: { in: customerIds }, shippingStatus: { in: ['DELIVERED', ...RETURNED] } },
+      where: { companyId, ...realStoresOnly(), customerId: { in: customerIds }, shippingStatus: { in: ['DELIVERED', ...RETURNED] } },
       _count: { _all: true },
     }),
     db.order.groupBy({
