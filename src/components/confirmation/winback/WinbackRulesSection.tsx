@@ -35,7 +35,7 @@ interface Preview {
   warnings: string[];
 }
 
-const field = 'h-11 md:h-9 rounded-md border border-[var(--sys-border-strong)] bg-[var(--sys-card)] px-2 text-sm';
+const field = 'h-11 md:h-10 rounded-md border border-[var(--sys-border-strong)] bg-[var(--sys-card)] px-2 text-sm';
 const PREVIEW_AFTER_MS = 500;
 
 export function WinbackRulesSection({ value, onChange, canEdit }: WinbackRulesSectionProps) {

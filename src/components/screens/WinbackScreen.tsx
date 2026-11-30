@@ -409,7 +409,12 @@ export function WinbackScreen({ embedded = false }: { embedded?: boolean } = {})
                   )}
                   <span className="inline-flex items-center gap-1 text-xs text-[var(--sys-muted-foreground)]">
                     <RiPriceTag3Line className="w-4 h-4" aria-hidden />
-                    {centerRules ? 'السعر من عروض المنتج' : <>أقصى خصم <Money value={r.verdict.maxDiscount} /></>}
+                    {centerRules && 'السعر من عروض المنتج'}
+                    {!centerRules && (
+                    <>
+                    أقصى خصم <Money value={r.verdict.maxDiscount} />
+                    </>
+                    )}
                   </span>
                 </>
               ) : (

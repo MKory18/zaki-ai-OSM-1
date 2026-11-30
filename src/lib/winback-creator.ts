@@ -227,8 +227,9 @@ export async function offerOne(
     if (policy) {
       if (new Set(lines.map((l) => l.productId)).size !== 1) return refusal(409, 'MIXED_PRODUCTS', 'الطلب فيه أكتر من منتج');
       const productId = lines[0].productId;
+      const lostCost = order.estimatedCostOfGoods;
       const original = {
-        estimatedCostOfGoods: order.estimatedCostOfGoods,
+        estimatedCostOfGoods: lostCost,
         quantity,
         freeQuantity: order.freeQuantity,
         items: sourceLines,
@@ -373,10 +374,6 @@ export async function offerOne(
           regionId: order.regionId,
           ...refs,
           replacesOrderId: order.id,
-          // F12: a bulk-run order is born a win-back order — out of the general pull until it is on a list (`handToList`).
-          // Under the new rules every win-back is born so: it goes to a private list, never the pool.
-          ...(priced || offered ? { winbackListAt: now } : {}),
-          ...(terms ? { winbackTerms: terms as unknown as Prisma.InputJsonValue } : {}),
           customerId: order.customerId,
           productId: order.productId,
           // The cancelled order's offer was for ITS quantity; a priced offer is one of the owner's two options, not that offer.
@@ -398,6 +395,10 @@ export async function offerOne(
           // Who made the offer — the account that ENTERED this order (RV8). The ORIGINAL's creator is not copied.
           createdById: user.id,
           estimatedCostOfGoods,
+          // F12: a bulk-run order is born a win-back order — out of the general pull until it is on a list (`handToList`).
+          // Under the new rules every win-back is born so: it goes to a private list, never the pool.
+          ...(priced || offered ? { winbackListAt: now } : {}),
+          ...(terms ? { winbackTerms: terms as unknown as Prisma.InputJsonValue } : {}),
           // Straight into the pool, held by nobody: whoever is free calls it,
           // and it is an ordinary new order from there on. No second queue.
           status: 'NEW',

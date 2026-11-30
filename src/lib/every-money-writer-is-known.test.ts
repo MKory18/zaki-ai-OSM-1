@@ -112,6 +112,8 @@ const WRITERS = [
    */
   'src/app/api/orders/[id]/delivery-included/route.ts',
   'src/lib/winback-creator.ts',
+  // Stage 6 of the confirmation centre: the card's offer pick re-writes a win-back order's lines at the server's offer price, through `computeCod` and `roundMinor`.
+  'src/lib/winback-card.ts',
   // 25/11 (F12, the owner's ruling «1 modified»): the 1 ↔ 3 pieces switch of a win-back list order — its total is the owner's setting,
   // through `computeCod`, never a figure from the request.
   'src/app/api/confirmation/winback/list/[id]/route.ts',

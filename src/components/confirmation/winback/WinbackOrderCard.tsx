@@ -12,6 +12,7 @@ import { OrderRef } from '@/components/orders/OrderRef';
 import { ContactButtons } from '@/components/orders/ContactButtons';
 import { useCallProofClock } from '@/components/confirmation/useCallProofClock';
 import { apiJson } from '@/lib/api-client';
+import { arDateTime } from '@/lib/format';
 import { CONFIRMATION_STATUS_AR, type ConfirmationStatus } from '@/lib/confirmation-workflow';
 import type { WinbackCard } from '@/lib/winback-card';
 
@@ -211,7 +212,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
             </p>
             {order.status === 'POSTPONED' && order.appointmentAt && (
               <p className="text-note text-[var(--sys-warning)]">
-                موعده: <span dir="ltr">{new Date(order.appointmentAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                موعده: <span dir="ltr">{arDateTime(order.appointmentAt)}</span>
                 {order.preferredTime ? ` — ${order.preferredTime}` : ''}
               </p>
             )}
@@ -227,6 +228,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
                   orderId={order.id}
                   context={{ orderNumber: order.orderNumber, customerName: customer.name, currency: order.currency, amount: order.total, address: customer.address, products: order.product }}
                   callHref={card.callHelperLink}
+                  countryCode={card.dialCode}
                   // The line this press writes is what opens «تأكيد» and starts the proof: read the card again.
                   onContacted={() => {
                     window.setTimeout(() => void load(), 800);

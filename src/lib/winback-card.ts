@@ -115,6 +115,8 @@ export interface WinbackCard {
   attempts: number;
   callProof: (CallProofState & { serverNow: number }) | null;
   callHelperLink: string | null;
+  /** The country's dial code, for the WhatsApp link of a local number. */
+  dialCode: string | null;
 }
 
 export type CardRead = CardRefusal | { ok: true; card: WinbackCard | { active: false } };
@@ -183,6 +185,7 @@ export async function readWinbackCard(ctx: CardCtx, orderId: string, now: Date =
       attempts: attempts.length,
       callProof,
       callHelperLink,
+      dialCode: ruleFor(ctx.country.code)?.dialCode ?? null,
     },
   };
 }

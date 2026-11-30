@@ -376,6 +376,8 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'lib/reserve-returning-customers.ts',
       // ADDED 2026-11-21 (request Q5b): the ROUTING rules' filter asks `ruleFor` with the DEFAULT rule (its `onlyFor` answer never reads a number) — the engine, never a screen.
       'lib/routing-rules.ts',
+      // ADDED 2026-11-30 (stage 6): the win-back card reads the call-proof seconds the order's rule holds, server only — the engine's service, never a screen.
+      'lib/winback-card.ts',
     ]);
     // …and no screen at all: a component or a client file that read it would put the reader (and the database client behind it) into a bundle.
     expect(importers.filter((f) => f.startsWith('components/') || /^'use client'/m.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);

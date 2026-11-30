@@ -39,7 +39,7 @@ vi.mock('next/link', () => ({
 }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => true }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ done: vi.fn(), warn: vi.fn(), failed: vi.fn() }) }));
-vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => vi.fn(), useTell: () => vi.fn() }));
+vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => vi.fn(), useTell: () => vi.fn(), useConfirm: () => vi.fn() }));
 
 import { DiscountAlertsScreen } from './DiscountAlertsScreen';
 import { WinbackScreen } from './WinbackScreen';
