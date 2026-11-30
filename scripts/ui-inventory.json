@@ -317,7 +317,7 @@
     "tabs": 0
   },
   "src/components/confirmation/rules/AgentsColumn.tsx": {
-    "buttons": 6,
+    "buttons": 5,
     "inputs": 3,
     "columns": 0,
     "cards": 1,
