@@ -54,7 +54,7 @@ export function ForcedEditor({ settings, view, table, onChange, canEdit }: { set
 }
 
 /** «جدول اليوم», time × agent, as the server computed it — a list of hours so a phone never scrolls sideways. */
-export function TodayHours({ table }: { table: TodayTable }) {
+function TodayHours({ table }: { table: TodayTable }) {
   const nameOf = new Map(table.agents.map((a) => [a.id, a.name]));
   return (
     <section className="space-y-2" aria-label="جدول اليوم" data-today-table>

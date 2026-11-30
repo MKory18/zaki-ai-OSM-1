@@ -1,7 +1,7 @@
 import { NEVER_WINBACK_REASONS, SELECTABLE_WINBACK_REASONS, winbackLabel } from '../winback';
 import { hhmmToMinutes } from '../work-hours';
-import type { AttemptWho, CenterSettings, ForcedRotation, OfferDiscount } from './settings-model';
-import { ATTEMPT_WHO_AR } from './settings-model';
+import type { AttemptWho, CenterSettings, ForcedRotation, NoAnswerPlan, OfferDiscount } from './settings-model';
+import { ATTEMPT_WHO_AR, CENTER_SETTINGS_TODAY } from './settings-model';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -174,6 +174,12 @@ export function findPermissionConflicts(holders: readonly GrantHolder[]): Center
       ...(p.modeSwitch ? [one('MODE_SWITCH_WITHOUT_VIEW', `${p.name} معها «تبديل وضع التوزيع» بلا «عرض القواعد»، فما بتقدر تبدّل. أعطيها «العرض» أو شيل «التبديل» من «الصلاحيات».`)] : []),
     ];
   });
+}
+
+/** The conflicts of ONE plan beside the forced hours it will run with — for a plan builder to show as the owner types. The save judges the same way. */
+export function findPlanConflicts(plan: NoAnswerPlan, ctx: ConflictContext & { forcedNoAnswer: ForcedRotation | null }): CenterConflict[] {
+  const settings: CenterSettings = { ...structuredClone(CENTER_SETTINGS_TODAY), noAnswerPlan: plan, forced: { noAnswer: ctx.forcedNoAnswer, winback: null } };
+  return findConflicts(settings, ctx).filter((c) => c.section === 'plan');
 }
 
 export function findConflicts(settings: CenterSettings, ctx: ConflictContext): CenterConflict[] {

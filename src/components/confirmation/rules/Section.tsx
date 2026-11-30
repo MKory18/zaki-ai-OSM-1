@@ -1,5 +1,6 @@
 'use client';
 
+import { Card } from '@/components/ui/Card';
 import React from 'react';
 import { RiArrowDownSLine } from '@remixicon/react';
 
@@ -26,10 +27,11 @@ export function Section({
   children: React.ReactNode;
 }) {
   return (
+    <Card plain className="min-w-0">
     <details
       id={`rules-${id}`}
       data-section={id}
-      className="min-w-0 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-card)]"
+      className="min-w-0"
       open={open}
       onToggle={(e) => {
         if (e.currentTarget.open !== open) onToggle(e.currentTarget.open);
@@ -53,5 +55,6 @@ export function Section({
       </summary>
       <div className="min-w-0 space-y-3 border-t border-[var(--sys-border)] p-3">{children}</div>
     </details>
+    </Card>
   );
 }

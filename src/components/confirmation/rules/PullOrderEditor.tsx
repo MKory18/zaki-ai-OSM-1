@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { RiArrowDownSLine, RiArrowUpSLine, RiDraggable, RiLockLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { IconButton } from '@/components/ui/IconButton';
 import type { CenterSettings, PullBucket } from '@/lib/confirmation-center/settings-model';
 import { AS_TODAY, BUCKET_AR } from './words';
@@ -56,8 +57,9 @@ export function PullOrderEditor({ settings, onChange, canEdit }: { settings: Cen
                   if (dragging !== null) move(dragging, i);
                   setDragging(null);
                 }}
-                className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-surface)] px-3"
+                className="min-w-0"
               >
+<Card plain className="flex min-h-11 items-center gap-2 px-3">
                 {i === 0 ? <RiLockLine className="h-4 w-4 shrink-0" aria-hidden /> : <RiDraggable className="h-4 w-4 shrink-0" aria-hidden />}
                 <span className="min-w-0 flex-1 text-sm text-[var(--sys-foreground)]">{`${i + 1}. ${BUCKET_AR[bucket]}`}</span>
                 {i === 0 ? (
@@ -74,6 +76,7 @@ export function PullOrderEditor({ settings, onChange, canEdit }: { settings: Cen
                     </span>
                   )
                 )}
+</Card>
               </li>
             ))}
           </ol>

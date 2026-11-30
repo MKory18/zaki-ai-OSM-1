@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import { Card } from '@/components/ui/Card';
 import { CallProofCard } from '@/components/settings/CallProofCard';
 import { IntakeFilterCard } from '@/components/settings/IntakeFilterCard';
 import { QueuePriorityCard } from '@/components/settings/QueuePriorityCard';
@@ -75,9 +76,9 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
   return (
     <div className="space-y-4" data-rules-center>
       {ready && (
-        <p className="rounded-lg border border-[var(--sys-border)] bg-[var(--sys-surface)] p-3 text-sm font-medium text-[var(--sys-foreground)]" data-mode-now>
+        <Card plain padding="sm"><p className="text-sm font-medium text-[var(--sys-foreground)]" data-mode-now>
           {`شغّال هلّق: ${MODE_AR[view.settings.mode]}${view.settings.mode === 'MANUAL' ? ` — ${SUB_MODE_AR[view.settings.manualSubMode]}` : ''}${view.modeSince ? ` · من ${arDateTime(view.modeSince)}` : ''}`}
-        </p>
+        </p></Card>
       )}
       {center.failed && <LoadFailed message={center.failed} onRetry={() => void center.load()} />}
       {ready && !canEdit && (

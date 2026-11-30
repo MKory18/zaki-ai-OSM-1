@@ -158,6 +158,27 @@ export const CENTER_RANGES = Object.freeze({
   winbackDiscounts: { min: 0, max: 500 },
 });
 
+/**
+ * THE NO-ANSWER PLAN'S CONTRACT (R5 → R5-plan builds the screen, E1 runs it): `NoAnswerPlan`, `PlanAttempt`, `AttemptWhen`, `AttemptWho` above, the ranges in
+ * `CENTER_RANGES` (2…7 attempts with the first, days 1…7, gap 0…720) and the two functions below. The shape is checked here; what contradicts what (days, hours,
+ * gap, «who» landing on the same agent) is `findPlanConflicts` in `conflicts.ts`. Both run on every save, whatever sent the plan.
+ */
+export const PLAN_CLOSES_INTO_AR = 'ملغاة سابقاً';
+
+export type PlanCheck = { ok: true; plan: NoAnswerPlan } | { ok: false; field: string; errorAr: string };
+
+/** The shape of ONE plan, as a plan builder sends it: `field` names the place, relative to the plan (`attempts.1.when.minutes`). */
+export function validateNoAnswerPlan(input: unknown): PlanCheck {
+  if (input === null || input === undefined) return { ok: false, field: 'noAnswerPlan', errorAr: 'الخطة ناقصة.' };
+  try {
+    const plan = planOf(input);
+    return plan ? { ok: true, plan } : { ok: false, field: 'noAnswerPlan', errorAr: 'الخطة ناقصة.' };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, field: error.field.replace(/^noAnswerPlan\.?/, '') || 'noAnswerPlan', errorAr: error.errorAr };
+    throw error;
+  }
+}
+
 export type CenterCheck = { ok: true; settings: CenterSettings } | { ok: false; field: string; errorAr: string };
 
 type Range = { min: number; max: number };

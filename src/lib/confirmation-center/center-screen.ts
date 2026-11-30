@@ -77,7 +77,7 @@ export async function readCenterScreen(ask: {
 }
 
 /** People who hold «تعديل» or «تبديل» without «عرض» — whom the doors refuse. Said without their names to a viewer who may not read names. */
-async function readGrantNotices(companyId: string, storeId: string, seesNames: boolean): Promise<CenterConflict[]> {
+export async function readGrantNotices(companyId: string, storeId: string, seesNames: boolean): Promise<CenterConflict[]> {
   const people = await resolveAudience({ companyId, storeId, audience: { anyPermission: ['confirmation.rules_edit', 'confirmation.mode_switch'] } });
   return findPermissionConflicts(
     people.map((p, i) => ({

@@ -1,6 +1,6 @@
 import { zonedParts } from '../business-calendar';
 import type { ConfirmationRuleNumbers } from '../confirmation-rule-settings';
-import { ruleAudience, validateConfirmationRuleRow, type ConfirmationRuleRow, type ValidRule } from '../confirmation-rules';
+import { CONFIRMATION_RULE_KINDS, ruleAudience, validateConfirmationRuleRow, type ConfirmationRuleRow, type ValidRule } from '../confirmation-rules';
 import { db } from '../db';
 import { CHANNEL_KIND_AR } from '../order-channel-kinds';
 import { withRoleBook } from '../store-roles';
@@ -124,7 +124,7 @@ export async function routingNames(companyId: string, productIds: readonly strin
  */
 export async function readRoutingWindows(ask: { companyId: string; storeId: string; now: Date; timezone: string }): Promise<RoutingWindow[]> {
   const rows = await db.confirmationRule.findMany({
-    where: { companyId: ask.companyId, kind: 'ROUTING', isActive: true, OR: [{ storeId: null }, { storeId: ask.storeId }] },
+    where: { companyId: ask.companyId, kind: { in: [...CONFIRMATION_RULE_KINDS] }, isActive: true, OR: [{ storeId: null }, { storeId: ask.storeId }] },
     take: 200,
     select: {
       id: true, companyId: true, storeId: true, name: true, kind: true, userIds: true, productId: true, channelKind: true, phase: true,
@@ -132,8 +132,9 @@ export async function readRoutingWindows(ask: { companyId: string; storeId: stri
       jobRoleIds: true, excludeShiftRoleIds: true,
     },
   });
-  if (rows.length === 0) return [];
-  const valid = (await withRoleBook(db, ask.companyId, rows as unknown as ConfirmationRuleRow[])).flatMap((row) => {
+  const routing = rows.filter((row) => row.kind === 'ROUTING');
+  if (routing.length === 0) return [];
+  const valid = (await withRoleBook(db, ask.companyId, routing as unknown as ConfirmationRuleRow[])).flatMap((row) => {
     const checked = validateConfirmationRuleRow(row);
     return checked.ok ? [checked.rule] : [];
   });

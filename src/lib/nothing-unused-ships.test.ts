@@ -505,6 +505,7 @@ const NO_CALLER_FOUND: Record<string, string> = {
   // 21/11 (W7c): '/api/inventory/pairs' and '/api/inventory/pairs/[id]' (W7a) left — the twin picker of the transfer form (`inventory/TransferAcross.tsx`) proposes, saves and removes pairs.
   // 21/11 (W7c): '/api/inventory/transfers/[id]/approve' (W7b) left — the owner's «اعتمد وابعت» on the screen «نقل البضاعة» (`screens/StockTransfersScreen.tsx`) calls it.
   // 28/11 (the confirmation centre's rebuild, stage 1): a store's own centre settings, built ahead of its screen — «مركز القواعد» (stage 5) calls it, and it leaves this list then.
+  '/api/settings/confirmation-center/mode': 'مفتاح وضع التوزيع لكل متجر (30/11) — شريط الوضع بشاشة «التوزيع» (صف D4) هو اللي بيناديه، ومركز القواعد بيحفظ الوضع من مسار الحفظ نفسه',
   '/api/settings/confirmation-center/seats': 'أدوار مكتب التأكيد وقواعد كل دور (المرحلة 1-ب) — شاشتها «مركز القواعد» بالمرحلة 5، وبتطلع من القايمة وقتها',
   '/api/orders/[id]/finance': 'لقطةُ مالِ الطلبِ ودفترُه — لا نافذةَ تطلبها، وشاشةُ الطلب تقرأ /api/orders/[id] وحدها',
   '/api/orders/[id]/call-logs': 'المسارُ باقٍ وتعليقُ OrderDetailModal نفسه يقول إنه عاش هناك ولم يرسمه شيء',
@@ -675,6 +676,9 @@ const PLANNED_BUT_UNUSED: Record<string, string> = {
   'src/lib/confirmation-center-split-keys.ts:CENTER_PERMISSION_KEYS': 'الأساس (30/11): قائمة مفاتيح مركز التأكيد الثلاثة — صفوف R5 وD4 بتقرأها لشاشة القواعد والتوزيع',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_KEYS': 'الأساس (30/11): اللي بتاخده المشرفة — الـmigration والتست بيقروها، والشاشات اللاحقة بتعرضها',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_ROLE': 'الأساس (30/11): اسم دور المشرفة — الـmigration والتست بيقروه، والشاشات اللاحقة بتعرضه',
+  'src/lib/confirmation-center/conflicts.ts:findPlanConflicts': 'عقد الخطة (R5): صف R5-plan بيستورده ليعرض التعارضات وهو بيبني الخطة، وصف E1 بيحكم فيها — الحفظ بيحكم بنفس الدالة',
+  'src/lib/confirmation-center/settings-model.ts:PLAN_CLOSES_INTO_AR': 'عقد الخطة (R5): اسم المكان اللي بتسكّر عليه الخطة — R5-plan بيكتبه بالشاشة وE1 بينفّذه',
+  'src/lib/confirmation-center/settings-model.ts:validateNoAnswerPlan': 'عقد الخطة (R5): شكل خطة «لا رد» الواحدة — R5-plan وE1 بيستورده، والحفظ بيفحص الشكل نفسه',
   'src/lib/confirmation-center/agent-flow.ts:agentFlowOn': 'الأساس (30/11): سؤال «الشاشة الجديدة شغّالة بهالمتجر؟» — صف X1 بيربطه بـcenterPickFor، وصفوف S3 وD4 بيسألوه',
   'src/lib/no-answer-rounds-switch.ts:saveRoundsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns-switch.ts:saveReturnsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',

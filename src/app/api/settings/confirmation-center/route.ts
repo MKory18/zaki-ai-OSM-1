@@ -9,7 +9,7 @@ import { nextWorkStart } from '@/lib/confirmation-rule-settings';
 import { versionedAfterCancel, versionedAfterSave } from '@/lib/versioned-settings';
 import { findConflicts, type CenterAgent, type CenterConflict, type OfferPrice, type RoutingWindow } from '@/lib/confirmation-center/conflicts';
 import { readDeskAgents, readDeskBase, readOfferPrices, type DeskCountry } from '@/lib/confirmation-center/desk-context';
-import { readCenterScreen } from '@/lib/confirmation-center/center-screen';
+import { readCenterScreen, readGrantNotices } from '@/lib/confirmation-center/center-screen';
 import { readDeskDay, readRoutingWindows, todayTable } from '@/lib/confirmation-center/rules-view';
 import { readSeats, seatAgents, validateSeats, writeSeats, type TurnSeat } from '@/lib/confirmation-center/turn-seats';
 import { CENTER_RANGES, CENTER_SETTINGS_TODAY, agentFlowOf, validateCenterSettings, withAgentFlow, type CenterSettings } from '@/lib/confirmation-center/settings-model';
@@ -148,7 +148,8 @@ async function answer(args: {
 }
 
 /** The turns a body sends, checked against this store's desk — or the refusal. Null = the body sends none. */
-async function seatsOfBody(body: Body, ask: { companyId: string; storeId: string; country: DeskCountry; seesNames: boolean }) {
+type SeatsOfBody = null | { refused: Response } | { refused?: undefined; seats: TurnSeat[]; agents: CenterAgent[] };
+async function seatsOfBody(body: Body, ask: { companyId: string; storeId: string; country: DeskCountry; seesNames: boolean }): Promise<SeatsOfBody> {
   if (!body || body.seats === undefined) return null;
   const checked = validateSeats(body.seats);
   if (!checked.ok) return { refused: refuse(400, 'INVALID_SEATS', checked.errorAr, { field: checked.field }) };
@@ -170,7 +171,19 @@ function judgeDraft(ask: { next: CenterSettings; untilThen: CenterSettings | nul
   return [...now, ...judge(ask.untilThen).filter((c) => !said.has(`${c.code}|${c.messageAr}`)).map((c) => ({ ...c, messageAr: `${UNTIL_THEN_AR}${c.messageAr}` }))];
 }
 
-export async function GET() {
+/**
+ * «Edit / switch without view» is a conflict of the rules like any other: while somebody holds it, a save is refused. A failed
+ * read of the grants stops nothing (the screen reads them the same way) — the rules themselves never wait on it.
+ */
+async function grantConflicts(companyId: string, storeId: string, seesNames: boolean): Promise<CenterConflict[]> {
+  try {
+    return await readGrantNotices(companyId, storeId, seesNames);
+  } catch {
+    return [];
+  }
+}
+
+export async function GET(): Promise<Response> {
   try {
     const { user, companyId, storeId, country } = await requireContext();
     const viewer = await requireRulesView();
@@ -191,7 +204,7 @@ export async function GET() {
   }
 }
 
-export async function PUT(req: Request) {
+export async function PUT(req: Request): Promise<Response> {
   try {
     const { user, companyId, storeId, country } = await requireContext();
     const editor = await requireRulesEdit();
@@ -206,7 +219,7 @@ export async function PUT(req: Request) {
 
     const seesNames = can(editor, 'users.view');
     const sent = await seatsOfBody(body, { companyId, storeId, country, seesNames });
-    if (sent && 'refused' in sent) return sent.refused;
+    if (sent?.refused) return sent.refused;
     const agents = sent ? sent.agents : asSeenBy(await readDeskAgents(companyId, storeId, country), seesNames);
     const now = Date.now();
     const effectiveAt = when === 'NOW' ? new Date(now) : nextWorkStart(new Date(now), country);
@@ -214,7 +227,7 @@ export async function PUT(req: Request) {
     const untilThen = sent && when !== 'NOW' ? centerAt((await readStoreCenter(db, companyId, storeId)).doc, now).rule : null;
     const offers = await readOfferPrices(companyId, offerIdsOf([checked.settings, ...(untilThen ? [untilThen] : [])]));
     const routing = await readRoutingWindows({ companyId, storeId, now: new Date(now), timezone: timeOfStore(country) });
-    const conflicts = judgeDraft({ next: checked.settings, untilThen, agents, offers, routing });
+    const conflicts = [...judgeDraft({ next: checked.settings, untilThen, agents, offers, routing }), ...(await grantConflicts(companyId, storeId, seesNames))];
     if (conflicts.length > 0) return refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts });
 
     let before: ReturnType<typeof centerAt> | null = null;
@@ -265,7 +278,7 @@ async function checkDraft(body: Record<string, unknown>, ask: { companyId: strin
   const when = whenOf(body.when, 'NEXT_WORK_START');
   if (!when) return refuse(400, 'INVALID_WHEN', WHEN_AR, { field: 'when' });
   const sent = await seatsOfBody(body, ask);
-  if (sent && 'refused' in sent) return sent.refused;
+  if (sent?.refused) return sent.refused;
   const agents = sent ? sent.agents : asSeenBy(await readDeskAgents(ask.companyId, ask.storeId, ask.country), ask.seesNames);
   const now = Date.now();
   const untilThen = sent && when !== 'NOW' ? centerAt((await readStoreCenter(db, ask.companyId, ask.storeId)).doc, now).rule : null;
@@ -273,12 +286,12 @@ async function checkDraft(body: Record<string, unknown>, ask: { companyId: strin
   const routing = await readRoutingWindows({ companyId: ask.companyId, storeId: ask.storeId, now: new Date(now), timezone: timeOfStore(ask.country) });
   const { checkedIn } = await readDeskDay({ companyId: ask.companyId, storeId: ask.storeId, userIds: agents.map((a) => a.id), country: ask.country, now: new Date(now) });
   return NextResponse.json({
-    conflicts: judgeDraft({ next: checked.settings, untilThen, agents, offers, routing }),
+    conflicts: [...judgeDraft({ next: checked.settings, untilThen, agents, offers, routing }), ...(await grantConflicts(ask.companyId, ask.storeId, ask.seesNames))],
     todayTable: todayTable(checked.settings, agents, checkedIn),
   });
 }
 
-export async function POST(req: Request) {
+export async function POST(req: Request): Promise<Response> {
   try {
     const { user, companyId, storeId, country } = await requireContext();
     const editor = await requireRulesEdit();

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
 import type { CenterConflict } from '@/lib/confirmation-center/conflicts';
 import { arDateTime } from '@/lib/format';
@@ -48,7 +49,8 @@ export function SaveBar({
 }) {
   const blocked = conflicts.length > 0 || checking || checkFailed || !dirty || busy;
   return (
-    <div className="sticky bottom-0 z-10 space-y-2 rounded-lg border border-[var(--sys-border-strong)] bg-[var(--sys-card)] p-3 shadow-lg" data-save-bar role="region" aria-label="حفظ القواعد">
+    <div className="sticky bottom-0 z-10" data-save-bar role="region" aria-label="حفظ القواعد">
+<Card plain padding="sm" className="space-y-2 shadow-lg">
       {error && (
         <p className="text-sm text-[var(--sys-destructive)]" role="alert" data-save-error>
           {error}
@@ -97,6 +99,7 @@ export function SaveBar({
       ) : (
         <p className="text-note text-[var(--sys-muted-foreground)]">{NOTHING_CHANGED}</p>
       )}
+</Card>
     </div>
   );
 }

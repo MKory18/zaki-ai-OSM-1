@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { IconButton } from '@/components/ui/IconButton';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Input, Select } from '@/components/ui/Input';
@@ -73,14 +74,15 @@ export function AgentsColumn({
           const open = openId === key;
           const title = agent ? agent.name : EMPTY_SEAT;
           return (
-            <li key={key} className="min-w-0 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-card)]" data-agent-card={key}>
+            <li key={key} className="min-w-0" data-agent-card={key}>
+<Card plain>
               <div className="flex items-center gap-2 p-3">
-                <button type="button" aria-expanded={open} className="flex min-h-11 min-w-0 flex-1 flex-col items-start text-start" onClick={() => setOpenId(open ? null : key)}>
+                <Button variant="quiet" aria-expanded={open} className="!h-auto min-h-11 min-w-0 flex-1 flex-col items-start text-start" onClick={() => setOpenId(open ? null : key)}>
                   <span className="break-words text-sm font-semibold text-[var(--sys-heading)]">{title}</span>
                   <span className="text-note text-[var(--sys-muted-foreground)]">
                     {[seat ? `الدور ${seat.turn}` : NO_SEAT, agent ? (agent.checkedIn ? 'بالدوام هلق' : 'مش مسجّلة دوام اليوم') : null, agent && agent.roles.length ? agent.roles.join('، ') : null].filter(Boolean).join(' · ')}
                   </span>
-                </button>
+                </Button>
                 {canEdit && seat && (
                   <span className="flex shrink-0 items-center gap-1">
                     <IconButton variant="secondary" label={`قدّم الدور ${seat.turn}`} disabled={position === 0} onClick={() => onSeats(moveSeat(seats, seat.turn, -1))}>
@@ -170,6 +172,7 @@ export function AgentsColumn({
                   )}
                 </div>
               )}
+</Card>
             </li>
           );
         })}
