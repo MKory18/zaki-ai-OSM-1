@@ -1,0 +1,446 @@
+import { CHANNEL_KINDS, CHANNEL_KIND_AR } from '../../order-channel-kinds';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * THE RULES ENGINE'S REGISTRY — the ONE file that knows the fields, buckets, operators, ordering pieces, actions and events a rule can be made of (RE1a; INERT:
+ * no pull, job or screen reads it yet).
+ *
+ * Adding a field / bucket / operator / piece / action / event later is one entry here; the validators (`model.ts`) and, in a later phase, the editor read from it, so
+ * neither needs a change.
+ *
+ * ABSOLUTE LIMITS, by definition of what can be written here: no field reads or shows a customer's name, phone or address; none touches money or prices; none changes
+ * a confirmed order. The engine decides WHO pulls WHAT, WHEN and HOW MANY — nothing else. There is deliberately NO order-value field (the owner's decision of 20/11
+ * stands): adding one later is one line in `ORDER_FIELDS`.
+ *
+ * No database import lives here. Live lists (sources, products, offers, regions, roles) come through `OptionReaders`, injected by whoever has the database.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+
+// ───────────────────────── values, facts, options ─────────────────────────
+
+export type Scalar = string | number | boolean;
+export type Value = Scalar | null;
+
+/** What the engine may know about one order — no customer field exists to put here. */
+export interface OrderFacts {
+  bucket: BucketKey;
+  confirmationStatus: string;
+  ageMinutes: number;
+  source: string | null;
+  channelKind: string | null;
+  productId: string | null;
+  offerId: string | null;
+  cancelReason: string | null;
+  regionId: string | null;
+  attempts: number;
+  lastOutcome: string | null;
+  /** Minutes until the promised time; negative = it passed; null = nothing was promised. */
+  promisedInMinutes: number | null;
+}
+
+export interface AgentFacts {
+  role: string;
+  inShift: boolean;
+  inHand: number;
+  doneToday: Readonly<Record<BucketKey, number>>;
+  quotaLeft: Readonly<Record<BucketKey, number | null>>;
+}
+
+export interface QueueFacts {
+  count: Readonly<Record<BucketKey, number>>;
+  oldestAgeMinutes: Readonly<Record<BucketKey, number>>;
+}
+
+export interface TimeFacts {
+  hour: number;
+  /** 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  /** `YYYY-MM-DD`. */
+  date: string;
+}
+
+export interface Facts {
+  order?: OrderFacts;
+  agent?: AgentFacts;
+  queue?: QueueFacts;
+  time?: TimeFacts;
+}
+
+export interface Option {
+  value: string;
+  labelAr: string;
+}
+
+/** Injected by the caller that owns the database; the registry never reads one. */
+export interface OptionReaders {
+  sources: () => Promise<Option[]>;
+  products: () => Promise<Option[]>;
+  offers: () => Promise<Option[]>;
+  regions: () => Promise<Option[]>;
+  roles: () => Promise<Option[]>;
+}
+
+// ───────────────────────── buckets ─────────────────────────
+
+export const BUCKET_KEYS = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE', 'WINBACK_NEW', 'WINBACK_OLD', 'RETURNS', 'ISSUES'] as const;
+export type BucketKey = (typeof BUCKET_KEYS)[number];
+
+export const SORT_PIECE_KEYS = ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME'] as const;
+export type SortPieceKey = (typeof SORT_PIECE_KEYS)[number];
+
+export interface BucketDef {
+  key: BucketKey;
+  labelAr: string;
+  /** The ordering pieces that make sense on this bucket. */
+  sortKeys: readonly SortPieceKey[];
+}
+
+const ALL_PIECES: readonly SortPieceKey[] = SORT_PIECE_KEYS;
+const AGE_PIECES: readonly SortPieceKey[] = ['OLDEST', 'NEWEST', 'TIME_WINDOW', 'SOURCE_RANK'];
+
+export const BUCKETS: readonly BucketDef[] = [
+  { key: 'NEW', labelAr: 'الجديد', sortKeys: ALL_PIECES },
+  { key: 'DEFERRED_DUE', labelAr: 'المؤجّل اللي إجا وقته', sortKeys: ['OLDEST', 'NEWEST', 'PROMISED_TIME', 'SOURCE_RANK'] },
+  { key: 'NO_ANSWER_DUE', labelAr: 'لا رد اللي إجا وقته', sortKeys: ['OLDEST', 'NEWEST', 'LATE_RETRY_SHARE', 'SOURCE_RANK'] },
+  { key: 'WINBACK_NEW', labelAr: 'استرجاع جديد', sortKeys: AGE_PIECES },
+  { key: 'WINBACK_OLD', labelAr: 'استرجاع قديم', sortKeys: AGE_PIECES },
+  { key: 'RETURNS', labelAr: 'المرتجع', sortKeys: AGE_PIECES },
+  { key: 'ISSUES', labelAr: 'المشاكل', sortKeys: AGE_PIECES },
+];
+
+// ───────────────────────── operators ─────────────────────────
+
+export const OPERATOR_KEYS = ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'] as const;
+export type Operator = (typeof OPERATOR_KEYS)[number];
+
+export type Operand = Scalar | readonly Scalar[];
+
+export const FIELD_TYPES = ['enum', 'text', 'number', 'minutes', 'time', 'weekday', 'date', 'bool', 'id'] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** What an operand of an operator looks like: one value, a list, or an ordered pair. */
+export type OperandShape = 'one' | 'many' | 'pair';
+
+export interface OperatorDef {
+  key: Operator;
+  labelAr: string;
+  shape: OperandShape;
+  test: (value: Value, operand: Operand) => boolean;
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number';
+const cmp = (value: Value, operand: Operand, ok: (a: number | string, b: number | string) => boolean): boolean =>
+  value !== null && !Array.isArray(operand) && typeof value !== 'boolean' && typeof operand !== 'boolean' && typeof value === typeof operand && ok(value, operand as number | string);
+const listHas = (value: Value, operand: Operand): boolean => value !== null && Array.isArray(operand) && operand.includes(value);
+
+export const OPERATORS: readonly OperatorDef[] = [
+  { key: 'is', labelAr: 'هو', shape: 'one', test: (v, o) => v !== null && !Array.isArray(o) && v === o },
+  { key: 'isNot', labelAr: 'مش', shape: 'one', test: (v, o) => !Array.isArray(o) && v !== o },
+  { key: 'in', labelAr: 'من بين', shape: 'many', test: listHas },
+  { key: 'notIn', labelAr: 'مش من بين', shape: 'many', test: (v, o) => Array.isArray(o) && !o.includes(v as Scalar) },
+  { key: 'gt', labelAr: 'أكبر من', shape: 'one', test: (v, o) => cmp(v, o, (a, b) => a > b) },
+  { key: 'gte', labelAr: 'أكبر أو يساوي', shape: 'one', test: (v, o) => cmp(v, o, (a, b) => a >= b) },
+  { key: 'lt', labelAr: 'أقل من', shape: 'one', test: (v, o) => cmp(v, o, (a, b) => a < b) },
+  { key: 'lte', labelAr: 'أقل أو يساوي', shape: 'one', test: (v, o) => cmp(v, o, (a, b) => a <= b) },
+  {
+    key: 'between',
+    labelAr: 'بين',
+    shape: 'pair',
+    test: (v, o) => v !== null && typeof v !== 'boolean' && Array.isArray(o) && o.length === 2 && typeof o[0] === typeof v && typeof o[1] === typeof v && v >= (o[0] as number | string) && v <= (o[1] as number | string),
+  },
+  { key: 'olderThan', labelAr: 'أقدم من', shape: 'one', test: (v, o) => isNum(v) && isNum(o) && v > o },
+  { key: 'newerThan', labelAr: 'أحدث من', shape: 'one', test: (v, o) => isNum(v) && isNum(o) && v < o },
+];
+
+const EQUALITY: readonly Operator[] = ['is', 'isNot', 'in', 'notIn'];
+const ORDERED: readonly Operator[] = [...EQUALITY, 'gt', 'gte', 'lt', 'lte', 'between'];
+
+/** The operators that make sense for a field of each type — a field's own list can only be a subset of this. */
+export const TYPE_OPERATORS: Readonly<Record<FieldType, readonly Operator[]>> = {
+  enum: EQUALITY,
+  text: EQUALITY,
+  id: EQUALITY,
+  bool: ['is', 'isNot'],
+  number: ORDERED,
+  weekday: ORDERED,
+  time: ORDERED,
+  date: ORDERED,
+  minutes: [...ORDERED, 'olderThan', 'newerThan'],
+};
+
+// ───────────────────────── fields ─────────────────────────
+
+export const NOUNS = ['ORDER', 'AGENT', 'QUEUE', 'TIME'] as const;
+export type Noun = (typeof NOUNS)[number];
+
+/** How the conflict checker thinks about the field: the values it can take, and what an empty/missing value means. */
+export interface ConflictReasoning {
+  domain: 'set' | 'range' | 'open';
+  min?: number;
+  max?: number;
+  /** A missing value matches «any» (a filter that does not bite) or «none» (it cannot satisfy the condition). */
+  whenMissing: 'any' | 'none';
+}
+
+export interface FieldDef {
+  key: string;
+  noun: Noun;
+  labelAr: string;
+  type: FieldType;
+  operators: readonly Operator[];
+  /** A fixed list of values, when the field has one. */
+  values?: readonly Option[];
+  /** A live list, read through the injected readers. */
+  options?: (readers: OptionReaders) => Promise<Option[]>;
+  read: (facts: Facts) => Value;
+  reason: ConflictReasoning;
+}
+
+const opt = (value: string, labelAr: string): Option => ({ value, labelAr });
+const ordersOnly = <T>(pick: (o: OrderFacts) => T) => (f: Facts): T | null => (f.order ? pick(f.order) : null);
+
+const CONFIRMATION_STATUSES: readonly Option[] = [
+  opt('NEW', 'جديد'),
+  opt('IN_PROGRESS', 'عند موظفة'),
+  opt('NO_ANSWER', 'لا رد'),
+  opt('FOLLOW_UP_REQUIRED', 'بدو متابعة'),
+  opt('POSTPONED', 'مؤجّل'),
+  opt('CONFIRMED', 'مؤكّد'),
+  opt('REJECTED', 'مرفوض'),
+  opt('CANCELLED', 'ملغى'),
+];
+
+const CANCEL_REASONS: readonly Option[] = [
+  opt('PRICE_TOO_HIGH', 'السعر عالي'),
+  opt('CUSTOMER_CHANGED_MIND', 'غيّر رأيه'),
+  opt('CUSTOMER_DOES_NOT_WANT_PRODUCT', 'ما بده المنتج'),
+  opt('DUPLICATE_ORDER', 'طلب مكرّر'),
+  opt('WRONG_NUMBER', 'رقم غلط'),
+  opt('FAKE_ORDER', 'طلب وهمي'),
+  opt('OUT_OF_SERVICE_AREA', 'برّا التغطية'),
+  opt('OTHER', 'سبب ثاني'),
+];
+
+const LAST_OUTCOMES: readonly Option[] = [
+  opt('ANSWERED', 'رد'),
+  opt('NO_ANSWER', 'ما رد'),
+  opt('BUSY', 'مشغول'),
+  opt('WRONG_NUMBER', 'رقم غلط'),
+  opt('CALLBACK_REQUESTED', 'طلب نرجعله'),
+  opt('OTHER', 'ثانية'),
+];
+
+const BUCKET_OPTIONS: readonly Option[] = BUCKETS.map((b) => opt(b.key, b.labelAr));
+const WEEKDAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
+
+const ORDER_FIELDS: readonly FieldDef[] = [
+  { key: 'order.bucket', noun: 'ORDER', labelAr: 'السلة', type: 'enum', operators: TYPE_OPERATORS.enum, values: BUCKET_OPTIONS, read: ordersOnly((o) => o.bucket), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.status', noun: 'ORDER', labelAr: 'حالة التأكيد', type: 'enum', operators: TYPE_OPERATORS.enum, values: CONFIRMATION_STATUSES, read: ordersOnly((o) => o.confirmationStatus), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.age', noun: 'ORDER', labelAr: 'عمر الطلب بالدقائق', type: 'minutes', operators: TYPE_OPERATORS.minutes, read: ordersOnly((o) => o.ageMinutes), reason: { domain: 'range', min: 0, max: 525_600, whenMissing: 'none' } },
+  { key: 'order.source', noun: 'ORDER', labelAr: 'المصدر', type: 'text', operators: TYPE_OPERATORS.text, options: (r) => r.sources(), read: ordersOnly((o) => o.source), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.channelKind', noun: 'ORDER', labelAr: 'نوع القناة', type: 'enum', operators: TYPE_OPERATORS.enum, values: CHANNEL_KINDS.map((k) => opt(k, CHANNEL_KIND_AR[k] ?? k)), read: ordersOnly((o) => o.channelKind), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.product', noun: 'ORDER', labelAr: 'المنتج', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.products(), read: ordersOnly((o) => o.productId), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.offer', noun: 'ORDER', labelAr: 'العرض', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.offers(), read: ordersOnly((o) => o.offerId), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.cancelReason', noun: 'ORDER', labelAr: 'سبب الإلغاء', type: 'enum', operators: TYPE_OPERATORS.enum, values: CANCEL_REASONS, read: ordersOnly((o) => o.cancelReason), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.region', noun: 'ORDER', labelAr: 'المحافظة / المنطقة', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.regions(), read: ordersOnly((o) => o.regionId), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'order.attempts', noun: 'ORDER', labelAr: 'عدد المحاولات', type: 'number', operators: TYPE_OPERATORS.number, read: ordersOnly((o) => o.attempts), reason: { domain: 'range', min: 0, max: 100, whenMissing: 'none' } },
+  { key: 'order.lastOutcome', noun: 'ORDER', labelAr: 'آخر نتيجة', type: 'enum', operators: TYPE_OPERATORS.enum, values: LAST_OUTCOMES, read: ordersOnly((o) => o.lastOutcome), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'order.promisedIn', noun: 'ORDER', labelAr: 'الموعد الموعود (دقائق من هلق)', type: 'minutes', operators: ['gt', 'gte', 'lt', 'lte', 'between'], read: ordersOnly((o) => o.promisedInMinutes), reason: { domain: 'range', min: -525_600, max: 525_600, whenMissing: 'none' } },
+];
+
+const forBuckets = (make: (b: BucketDef) => FieldDef): FieldDef[] => BUCKETS.map(make);
+
+const agentOnly = <T>(pick: (a: AgentFacts) => T) => (f: Facts): T | null => (f.agent ? pick(f.agent) : null);
+const queueOnly = <T>(pick: (q: QueueFacts) => T) => (f: Facts): T | null => (f.queue ? pick(f.queue) : null);
+const timeOnly = <T>(pick: (t: TimeFacts) => T) => (f: Facts): T | null => (f.time ? pick(f.time) : null);
+
+const AGENT_FIELDS: readonly FieldDef[] = [
+  { key: 'agent.role', noun: 'AGENT', labelAr: 'دور الموظفة', type: 'id', operators: TYPE_OPERATORS.id, options: (r) => r.roles(), read: agentOnly((a) => a.role), reason: { domain: 'open', whenMissing: 'none' } },
+  { key: 'agent.inShift', noun: 'AGENT', labelAr: 'على الدوام هلق', type: 'bool', operators: TYPE_OPERATORS.bool, read: agentOnly((a) => a.inShift), reason: { domain: 'set', whenMissing: 'none' } },
+  { key: 'agent.inHand', noun: 'AGENT', labelAr: 'طلبات بإيدها', type: 'number', operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.inHand), reason: { domain: 'range', min: 0, max: 10_000, whenMissing: 'none' } },
+  ...forBuckets((b) => ({ key: `agent.doneToday.${b.key}`, noun: 'AGENT' as const, labelAr: `خلّصت اليوم من «${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.doneToday[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `agent.quotaLeft.${b.key}`, noun: 'AGENT' as const, labelAr: `الباقي من حصتها بـ«${b.labelAr}»`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: agentOnly((a) => a.quotaLeft[b.key]), reason: { domain: 'range' as const, min: 0, max: 10_000, whenMissing: 'any' as const } })),
+];
+
+const QUEUE_FIELDS: readonly FieldDef[] = [
+  ...forBuckets((b) => ({ key: `queue.count.${b.key}`, noun: 'QUEUE' as const, labelAr: `عدد «${b.labelAr}» بالطابور`, type: 'number' as const, operators: TYPE_OPERATORS.number, read: queueOnly((q) => q.count[b.key]), reason: { domain: 'range' as const, min: 0, max: 100_000, whenMissing: 'none' as const } })),
+  ...forBuckets((b) => ({ key: `queue.oldest.${b.key}`, noun: 'QUEUE' as const, labelAr: `عمر أقدم طلب بـ«${b.labelAr}» (دقائق)`, type: 'minutes' as const, operators: TYPE_OPERATORS.minutes, read: queueOnly((q) => q.oldestAgeMinutes[b.key]), reason: { domain: 'range' as const, min: 0, max: 525_600, whenMissing: 'none' as const } })),
+];
+
+const TIME_FIELDS: readonly FieldDef[] = [
+  { key: 'time.hour', noun: 'TIME', labelAr: 'الساعة', type: 'number', operators: TYPE_OPERATORS.number, read: timeOnly((t) => t.hour), reason: { domain: 'range', min: 0, max: 23, whenMissing: 'none' } },
+  { key: 'time.weekday', noun: 'TIME', labelAr: 'يوم الأسبوع', type: 'weekday', operators: TYPE_OPERATORS.weekday, values: WEEKDAYS_AR.map((d, i) => opt(String(i), d)), read: timeOnly((t) => t.weekday), reason: { domain: 'range', min: 0, max: 6, whenMissing: 'none' } },
+  { key: 'time.date', noun: 'TIME', labelAr: 'التاريخ', type: 'date', operators: TYPE_OPERATORS.date, read: timeOnly((t) => t.date), reason: { domain: 'open', whenMissing: 'none' } },
+];
+
+export const FIELDS: readonly FieldDef[] = [...ORDER_FIELDS, ...AGENT_FIELDS, ...QUEUE_FIELDS, ...TIME_FIELDS];
+
+export function fieldByKey(key: string): FieldDef | undefined {
+  return FIELDS.find((f) => f.key === key);
+}
+
+/** The values a field can be compared with: its fixed list, else the live one through the readers, else none. */
+export async function fieldOptions(field: FieldDef, readers: OptionReaders): Promise<readonly Option[]> {
+  if (field.values) return field.values;
+  return field.options ? field.options(readers) : [];
+}
+
+// ───────────────────────── ordering pieces ─────────────────────────
+
+export type ParamKind = 'quota' | 'int' | 'text' | 'bool' | 'time' | 'bucket' | 'buckets' | 'id' | 'enum' | 'textList' | 'stack';
+
+export interface ParamDef {
+  key: string;
+  labelAr: string;
+  kind: ParamKind;
+  required: boolean;
+  min?: number;
+  max?: number;
+  /** For `enum`. */
+  values?: readonly string[];
+}
+
+export interface SortPieceDef {
+  key: SortPieceKey;
+  labelAr: string;
+  params: readonly ParamDef[];
+}
+
+export const SORT_PIECES: readonly SortPieceDef[] = [
+  {
+    key: 'SOURCE_RANK',
+    labelAr: 'ترتيب المصادر',
+    params: [
+      { key: 'ranking', labelAr: 'المصادر بالترتيب', kind: 'textList', required: true, max: 50 },
+      { key: 'excluded', labelAr: 'مصادر برّا الترتيب', kind: 'textList', required: false, max: 50 },
+    ],
+  },
+  { key: 'OLDEST', labelAr: 'الأقدم أول', params: [] },
+  { key: 'NEWEST', labelAr: 'الأحدث أول', params: [] },
+  {
+    key: 'TIME_WINDOW',
+    labelAr: 'طلبات وقت معيّن (متل طلبات الليل)',
+    params: [
+      { key: 'from', labelAr: 'من', kind: 'time', required: true },
+      { key: 'to', labelAr: 'لحد', kind: 'time', required: true },
+    ],
+  },
+  { key: 'FRESH_UNDER', labelAr: 'الطازج أول', params: [{ key: 'minutes', labelAr: 'أقل من كم دقيقة', kind: 'int', required: true, min: 1, max: 1440 }] },
+  { key: 'LATE_RETRY_SHARE', labelAr: 'حصة الإعادات المتأخرة', params: [{ key: 'percent', labelAr: 'نسبة %', kind: 'int', required: true, min: 0, max: 100 }] },
+  { key: 'PROMISED_TIME', labelAr: 'الموعد الموعود', params: [] },
+];
+
+export function sortPieceByKey(key: string): SortPieceDef | undefined {
+  return SORT_PIECES.find((p) => p.key === key);
+}
+
+// ───────────────────────── blend modes and actions ─────────────────────────
+
+export const BLEND_MODES = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+
+export const BLEND_MODE_AR: Readonly<Record<BlendMode, string>> = { REPLACE: 'يستبدل', ADD: 'يضيف', RESTRICT: 'يقيّد', ORDER: 'يرتّب' };
+
+export const ACTION_KEYS = ['PULL', 'QUOTA', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_RULE', 'SWITCH_PLAN'] as const;
+export type ActionKey = (typeof ACTION_KEYS)[number];
+
+export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
+export type QuotaPeriod = (typeof QUOTA_PERIODS)[number];
+
+export interface ActionDef {
+  key: ActionKey;
+  labelAr: string;
+  /** The blend modes a rule holding this action may use. */
+  blend: readonly BlendMode[];
+  params: readonly ParamDef[];
+}
+
+const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
+
+export const ACTIONS: readonly ActionDef[] = [
+  {
+    key: 'PULL',
+    labelAr: 'تسحب من',
+    blend: SHAPING,
+    params: [
+      { key: 'buckets', labelAr: 'السلال', kind: 'buckets', required: true, max: BUCKET_KEYS.length },
+      { key: 'stack', labelAr: 'الترتيب', kind: 'stack', required: false },
+    ],
+  },
+  {
+    key: 'QUOTA',
+    labelAr: 'حصة',
+    blend: ['REPLACE', 'ADD', 'RESTRICT'],
+    params: [
+      { key: 'bucket', labelAr: 'السلة (فاضي = كلها)', kind: 'bucket', required: false },
+      { key: 'per', labelAr: 'لكل', kind: 'enum', required: true, values: QUOTA_PERIODS },
+      { key: 'amount', labelAr: 'العدد (أو بلا حد)', kind: 'quota', required: true, min: 0, max: 10_000 },
+    ],
+  },
+  {
+    key: 'LIST',
+    labelAr: 'قائمة',
+    blend: ['REPLACE', 'ADD', 'RESTRICT'],
+    params: [
+      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true },
+      { key: 'listNameAr', labelAr: 'اسم القائمة', kind: 'text', required: true, max: 80 },
+    ],
+  },
+  {
+    key: 'MOVE',
+    labelAr: 'نقل بين السلال',
+    blend: ['REPLACE'],
+    params: [
+      { key: 'from', labelAr: 'من سلة', kind: 'bucket', required: true },
+      { key: 'to', labelAr: 'لسلة', kind: 'bucket', required: true },
+    ],
+  },
+  {
+    key: 'POSTPONE',
+    labelAr: 'تأجيل السحب',
+    blend: ['REPLACE'],
+    params: [
+      { key: 'bucket', labelAr: 'السلة', kind: 'bucket', required: true },
+      { key: 'minutes', labelAr: 'كم دقيقة', kind: 'int', required: true, min: 1, max: 10_080 },
+    ],
+  },
+  { key: 'NOTIFY', labelAr: 'تنبيه', blend: ['ADD'], params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }] },
+  {
+    key: 'SWITCH_RULE',
+    labelAr: 'شغّل/طفّي قاعدة',
+    blend: ['REPLACE'],
+    params: [
+      { key: 'ruleId', labelAr: 'القاعدة', kind: 'id', required: true },
+      { key: 'on', labelAr: 'تشغيل', kind: 'bool', required: true },
+    ],
+  },
+  { key: 'SWITCH_PLAN', labelAr: 'بدّل الخطة', blend: ['REPLACE'], params: [{ key: 'planId', labelAr: 'الخطة', kind: 'id', required: true }] },
+];
+
+export function actionByKey(key: string): ActionDef | undefined {
+  return ACTIONS.find((a) => a.key === key);
+}
+
+// ───────────────────────── events ─────────────────────────
+
+export interface EventDef {
+  key: string;
+  labelAr: string;
+  /** An event with a number («لما الطابور يزيد عن N»). */
+  threshold?: { labelAr: string; min: number; max: number };
+}
+
+export const EVENTS: readonly EventDef[] = [
+  { key: 'NEW_EMPTY', labelAr: 'لما يفضى الجديد' },
+  { key: 'AGENT_DONE_QUOTA', labelAr: 'لما بنت تخلّص حصتها' },
+  { key: 'QUEUE_OVER', labelAr: 'لما الطابور يزيد عن', threshold: { labelAr: 'عدد الطلبات', min: 1, max: 100_000 } },
+  { key: 'SHIFT_START', labelAr: 'أول الدوام' },
+  { key: 'SHIFT_END', labelAr: 'آخر الدوام' },
+];
+
+export function eventByKey(key: string): EventDef | undefined {
+  return EVENTS.find((e) => e.key === key);
+}
+
+export const bucketByKey = (key: string): BucketDef | undefined => BUCKETS.find((b) => b.key === key);
+export const operatorByKey = (key: string): OperatorDef | undefined => OPERATORS.find((o) => o.key === key);
