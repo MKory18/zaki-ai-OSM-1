@@ -62,7 +62,8 @@ export function Shell({
    * picture per family («ليل») has a rule that reads it, and the picture is still drawn by the one
    * layer EmptyState draws. See `emptyFamilyOf` in theme-decoration.ts.
    */
-  const emptyFamily = emptyFamilyOf(usePathname());
+  const pathname = usePathname();
+  const emptyFamily = emptyFamilyOf(pathname);
 
   return (
     <BulkProvider>
@@ -95,7 +96,8 @@ export function Shell({
         {/* The phone's offer to install, seen without opening a menu. See InstallApp.tsx. */}
         <InstallAppStrip />
         {/* The new look, offered once to whoever is not on it — never forced. See TryTheNewLook.tsx. */}
-        <TryTheNewLook />
+        {/* Not on the agent's working screen: a one-time promo must not sit above the call button there. */}
+        {pathname !== '/confirmation/mine' && <TryTheNewLook />}
         {/* The bar at the bottom is fixed, so the page needs room under it
             or the last row of every screen sits behind the thumb that is
             trying to read it. */}
