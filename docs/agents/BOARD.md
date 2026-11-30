@@ -60,3 +60,21 @@ Migration prefixes: foundation `20261130100000` · engine `…110000` · winback
 ## Ramp
 
 Wave 1 has 14 independent rows (R1, E1, S3, W6, A7, R5, R5-plan, D4×6, B0) — that is the honest count for the confirmation work; it is not split further because the remaining parts share files. Wave 1a (started 30/11): R1, S3, W6, A7, R5, E1, R5-plan, D4-list, D4-journey, D4-strip. Next: D4-board, D4-manual, D4-mode, B0. Start 10, then the rest as agents finish. Each wave of 10 that merges with no conflicts and no red `main` → pull the next rows (wave 2 as soon as its dependencies are merged, then the backlog rows B0 produces). The number of agents never exceeds the number of independent rows.
+
+## Status — 30/11 (orchestrator, updated in batches; the source of truth is the PR)
+
+**Merged:** F0 #505 · R1 #507 · E1 #513 · D4-journey #515 · X1 #516 · W6 #510 · D4-strip #514 · X6 #517 · B0 #518 · D4-mode #519 · X7 #523 · S3 #509 · D4-board #520 · S3b #524 · D4-manual #521.
+**In flight:** A7 #511 (first in the remaining schema queue) · R5 #508 · R5-plan · D4-list · X4.
+**Waiting on deps:** X2 (R5, A7) · X3 (R5, R5-plan) · Z1 (D4-list, A7).
+
+New rows added during the run: X6 (contact door closes at the plan count) · X7 (stylesheet diet) · S3b (agents get «شغلي» when the flow is ON) · X4 (WinbackOrderCard inside WinbackSlot).
+
+## Decisions log (owner, 30/11 — final, no more questions)
+
+1. R5-plan and D4-list pushes approved; PRs opened and merged when CI is green.
+2. #508 and #511 approved: reviewed (migration additive + rollback.sql; the AI test «sends no customer and moves nothing» green), merged in the schema queue order A7 → R5, each rebased/merged on latest main first.
+3. After that: X2, X3, Z1 and every remaining row whose dependencies are merged. The merge queue is ONE PR at a time, green CI only.
+4. After each merged batch a «Deploy:» line with the commit goes into `docs/agents/DEPLOY.md` (the local session deploys from it).
+5. The girls' switch stays OFF until stages 3–6 are merged and deployed; then PART A: switch ON after 22:00 Damascus, one-click OFF.
+6. Rows touching money arithmetic, order creation, a destructive migration or customer data to a model stay «owner-reviewed only» (AGENTS.md fixed blockers) — not started by agents without the owner's explicit say.
+7. Stylesheet budget (`CSS_BUDGET_KB`) is never raised; X7 bought ~3 KB of headroom. Hygiene files (`nothing-unused-ships.test.ts`, `ui-inventory.json`, the «who acts» allow-lists) are edited by each row for its own lines only, and every PR merges latest main first.
