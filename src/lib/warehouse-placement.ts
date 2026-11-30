@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import type { db as prismaDb } from './db';
 import { splitBatch } from './batch-split';
-import { holdingWhere, lockProductsStock } from './reservation';
-import { leftWarehouseWhere } from './order-state';
+import { lockProductsStock } from './reservation';
+import { offShelfHoldingWhere } from './warehouse-count';
 import {
   VARIANT_LINE_AR,
   VARIANT_LINE_STATUS,
@@ -29,11 +29,12 @@ type Tx = Prisma.TransactionClient | typeof prismaDb;
  *
  * WHAT IS PLACED, per product:
  *   on hand        Σ quantityRemaining of the product's batches — the balances screen's «على الرف», the same rows
- *   with courier   Σ units still reserved by orders of this store that have LEFT the warehouse — the reservation's own
- *                  «still holding» rule (`reservation.holdingWhere`: not refused, not delivered, not cancelled, units
- *                  still held) AND the stock line of the order states (`order-state.leftWarehouseWhere`: shipped, or the
- *                  waybill printed, or on the pickup shelf). Those parcels are in a van or packed under an order's name:
- *                  nobody counts them on a shelf, and they stay unplaced until they are delivered or come back.
+ *   with courier   Σ units still reserved by orders of this store that are OFF THE SHELF — the very `where` the counts
+ *                  take off (`warehouse-count.offShelfHoldingWhere`): the reservation's «still holding» rule (not refused,
+ *                  not delivered, not cancelled, units still held) AND, since the owner's 29/11 ruling («الطلب بيطلع من
+ *                  الرف لحظة طباعة البوليصة»), a printed waybill, shipped, or past it. Nobody counts those on a shelf, and
+ *                  they stay unplaced until they are delivered or come back. «جاهز للاستلام» with no waybill is still on
+ *                  the shelf: it is counted and placed like any other unit.
  *   to place       on hand − with courier. The counts of the product, summed over the warehouses, must equal it EXACTLY.
  *
  * HOW IT IS DIVIDED — deterministic, so the preview and the press do the same thing:
@@ -290,26 +291,20 @@ export function notExactAr(differing: readonly PlacementRow[]): string {
   return `العدّ مش مطابق للدفتر: ${shown.join('، ')}${more}. ${RECOUNT_FIRST_AR}.`;
 }
 
-/** Units with the courier per product — the two order-state rules named above, one grouped read each for lines and add-ons. */
+/** Units with the courier per product — the rule named above, one grouped read each for lines and add-ons. */
 export async function unitsWithCourier(
   tx: Tx,
   p: { companyId: string; storeId: string; productIds: string[] }
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (p.productIds.length === 0) return out;
-  const where = withCourierWhere(p);
+  const where = offShelfHoldingWhere(p);
   const [lines, addOns] = await Promise.all([
     tx.orderItem.groupBy({ by: ['productId'], where, _sum: { reservedQty: true } }),
     tx.orderAddOn.groupBy({ by: ['productId'], where, _sum: { reservedQty: true } }),
   ]);
   for (const r of [...lines, ...addOns]) out.set(r.productId, (out.get(r.productId) ?? 0) + (r._sum?.reservedQty ?? 0));
   return out;
-}
-
-/** «Still held» (the reservation's rule) AND «has left» (the stock line of the order states), as one `where`. */
-export function withCourierWhere(p: { companyId: string; storeId: string; productIds: string[] }) {
-  const held = holdingWhere({ companyId: p.companyId, productId: { in: [...new Set(p.productIds)] }, storeId: p.storeId });
-  return { ...held, order: { ...held.order, ...leftWarehouseWhere() } };
 }
 
 /** Everything the plan needs, read the way the balances screen reads it: the store's products, all their batches. */
