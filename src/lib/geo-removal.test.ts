@@ -257,7 +257,9 @@ describe('asking about many stores at once', () => {
     // chat threads such a key opened (`landing_chat_threads`, no foreign key) are stoppers too.
     // 29/11: 42 → 43 — the job roles of a store's confirmation desk (`confirmation_job_roles`) have a storeId and no foreign key
     // to the store, so they are a stopper too: stopped, never deleted.
-    expect(one.asked.length).toBe(43);
+    // 30/11 (stage 7): 43 → 44 — the AI mode's decision log (`ai_distribution_decisions`) has a storeId and no foreign key to
+    // the store, so it is a stopper too: its lines are never deleted.
+    expect(one.asked.length).toBe(44);
   });
 
   it('and no stores asks nothing at all', async () => {

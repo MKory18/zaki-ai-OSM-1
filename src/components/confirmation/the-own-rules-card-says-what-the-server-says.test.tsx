@@ -269,7 +269,8 @@ describe('6 · the phone, the kit, the desk', () => {
   });
 
   it('on the rules page, once', () => {
-    const rules = readFileSync(join(process.cwd(), 'src/components/screens/ConfirmationRulesScreen.tsx'), 'utf8');
+    // 30/11 (stage 5): the long page became the rules centre; every card is drawn by `RulesCenter`, which the screen draws.
+    const rules = readFileSync(join(process.cwd(), 'src/components/confirmation/rules/RulesCenter.tsx'), 'utf8');
     expect(rules.match(/<OwnRulesCard /g)).toHaveLength(1);
   });
 });
