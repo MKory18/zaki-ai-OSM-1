@@ -55,11 +55,11 @@ export function answerWinbackPriceRefusal(error: unknown): NextResponse | null {
 export async function winbackRulesFor(
   client: Client,
   companyId: string,
-  order: { winbackTerms?: unknown; storeId: string | null },
+  order: { winbackTerms?: unknown; storeId?: string | null },
   now: Date = new Date()
 ): Promise<CenterWinback | null> {
   if (!hasWinbackTerms(order)) return null;
-  return winbackPolicy(client, companyId, order.storeId, now);
+  return winbackPolicy(client, companyId, order.storeId ?? null, now);
 }
 
 /** What the offers of one order are read from. */

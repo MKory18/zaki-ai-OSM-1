@@ -46,6 +46,8 @@ vi.mock('@/lib/authorization', () => ({ requirePermission: (...a: unknown[]) => 
 vi.mock('@/lib/audit', () => ({ logAudit: (...a: unknown[]) => logAudit(...a) }));
 vi.mock('@/lib/order-ref', () => ({ orderRefFields: (...a: unknown[]) => orderRefFields(...a) }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: vi.fn() }));
+// The new store rules are OFF here (flow OFF = today's behaviour); the winback guard tests cover them acting.
+vi.mock('@/lib/winback-policy', () => ({ winbackPolicy: async () => null }));
 vi.mock('@/lib/winback-rule', async () => {
   const { parseWinbackRule } = await import('@/lib/winback');
   return {
