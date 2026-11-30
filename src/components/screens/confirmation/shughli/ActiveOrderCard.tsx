@@ -101,7 +101,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
 
   return (
     <article id={domId} data-active-order className={`scroll-mt-24 rounded-lg${flash ? ' ring-2 ring-[var(--sys-primary)]' : ''}`}>
-      <Card padding="md" className={`space-y-2 ${cardTone(order.noAnswerCount, data.noAnswerLimit, closed)}`}>
+      <Card padding="sm" className={`space-y-1.5 ${cardTone(order.noAnswerCount, data.noAnswerLimit, closed)}`}>
         <header className="flex flex-wrap items-center gap-2">
           <OrderStateBadge state={order.state} testStore={order.testStore} />
           <span className="inline-flex items-center gap-1">
