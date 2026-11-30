@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RiPhoneLine } from '@remixicon/react';
 import { apiJson } from '@/lib/api-client';
 import { awayClock } from '@/lib/call-outcome';
@@ -74,10 +74,12 @@ export function CallTracker({
   const reading = useHelperReading(paired && call ? { orderId, startedAt: call.startedAt } : null);
 
   const heard = !!reading;
+  const told = useRef(onReading);
+  told.current = onReading;
   useEffect(() => {
-    onReading?.(heard);
-    return () => onReading?.(false);
-  }, [heard, onReading]);
+    told.current?.(heard);
+    return () => told.current?.(false);
+  }, [heard]);
 
   const [now, setNow] = useState(() => Date.now());
   const startedAt = call?.startedAt ?? null;
