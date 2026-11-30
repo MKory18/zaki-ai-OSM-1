@@ -357,6 +357,9 @@ describe('who reads the stored rule: the door and the engine — never a screen'
       'app/api/settings/confirmation-rule/route.ts',
       // ADDED 2026-11-30 (stage 7, AI mode): the AI desk reads the base rule once (hand limit, no-answer plan) to hold every proposal to it — server only, never a screen.
       'lib/confirmation-center/ai-state.ts',
+      // ADDED 2026-11-30 (stage 5, the rules centre): what the screen reads beside the settings — the rule in force for the desk's numbers and the plan of today. Read only; server only.
+      'lib/confirmation-center/center-screen.ts',
+      'lib/confirmation-center/rules-view.ts',
       'lib/confirmation-center/settings-model.ts',
       // ADDED 2026-11-21 (request Q4c): the lib of those doors — the base rule for the preview, the ranges of the numbers the dialog offers. Server only.
       'lib/confirmation-own-rules.ts',
