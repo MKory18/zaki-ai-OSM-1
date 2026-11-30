@@ -10,6 +10,8 @@ import React from 'react';
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
 
+vi.mock('@/components/orders/OrderRef', () => ({ OrderRef: ({ number, onOpen }: { number: string; onOpen: () => void }) => <button type="button" onClick={onOpen}>{number}</button> }));
+
 import { DistributionBoard } from './DistributionBoard';
 
 const BOARD = (mode = 'RULES') => ({

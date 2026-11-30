@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
+import { OrderRef } from '@/components/orders/OrderRef';
 import { CONFIRMATION_STATUS_AR } from '@/lib/confirmation-workflow';
 import type { Board, BoardCard } from '@/app/api/confirmation/distribution/move/board';
 
@@ -11,7 +12,7 @@ import type { Board, BoardCard } from '@/app/api/confirmation/distribution/move/
  *
  * Self-contained: it reads `/api/confirmation/distribution/move` and the page mounts it beside the list (the list/board toggle is the page's).
  *
- * PHONE FIRST. The columns swipe sideways (scroll-snap); a touch screen has no drag, so TAPPING a card opens it and the «حوّل لـ» chips
+ * PHONE FIRST. The columns swipe sideways (scroll-snap); a touch screen has no drag, so TAPPING a card's number opens it and the «حوّل لـ» chips
  * move it — to an agent, or «للطابور». Desktop keeps drag-and-drop: drop a card on a column. Both go through the SAME call.
  *
  * THE MOVE IS NOT WRITTEN HERE. It is `POST /api/confirmation/distribution/move`, which hands the order to the existing guarded doors
@@ -107,18 +108,14 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
               </h3>
               <ul className="space-y-2">
                 {col.cards.map((card) => (
-                  <li key={card.id}>
-                    <Button
-                      variant="secondary"
-                      draggable
-                      onDragStart={(e) => e.dataTransfer.setData('text/plain', card.id)}
-                      onClick={() => setOpen({ card, from: col.agentId })}
-                      aria-expanded={open?.card.id === card.id}
-                      className="w-full justify-between"
-                    >
-                      <span>{card.orderNumber}</span>
-                      <span className="text-note text-[var(--sys-muted-foreground)]">{(CONFIRMATION_STATUS_AR as Record<string, string>)[card.status] ?? card.status}</span>
-                    </Button>
+                  <li
+                    key={card.id}
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData('text/plain', card.id)}
+                    className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-[var(--sys-border)] px-3"
+                  >
+                    <OrderRef id={card.id} number={card.orderNumber} onOpen={() => setOpen({ card, from: col.agentId })} />
+                    <span className="text-note text-[var(--sys-muted-foreground)]">{(CONFIRMATION_STATUS_AR as Record<string, string>)[card.status] ?? card.status}</span>
                   </li>
                 ))}
               </ul>
@@ -131,7 +128,7 @@ export function DistributionBoard({ onMoved }: DistributionBoardProps) {
 
       {open && (
         <section aria-label={`حوّل الطلب ${open.card.orderNumber}`} className="space-y-2 rounded-lg border border-[var(--sys-border)] p-3">
-          <h3 className="font-semibold">حوّل {open.card.orderNumber} لـ</h3>
+          <h3 className="font-semibold">حوّل الطلب لـ</h3>
           <div className="flex flex-wrap gap-2">
             {board.columns
               .filter((c) => c.agentId !== open.from)

@@ -226,7 +226,7 @@
     "tabs": 0
   },
   "src/components/confirmation/distribution/board/DistributionBoard.tsx": {
-    "buttons": 4,
+    "buttons": 3,
     "inputs": 0,
     "columns": 0,
     "cards": 0,
