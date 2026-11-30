@@ -9,6 +9,7 @@ import { useIsPhone } from '@/hooks/useIsPhone';
 import { ModeBar } from '@/components/confirmation/distribution/mode/ModeBar';
 import { useDistributionMode } from '@/components/confirmation/distribution/mode/useDistributionMode';
 import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
+import { QueueHealthLink } from '@/components/confirmation/distribution/QueueHealthLink';
 import { AgentsStrip } from '@/components/confirmation/distribution/strip/AgentsStrip';
 import type { StripResponse } from '@/components/confirmation/distribution/strip/types';
 import { DistributionOrdersList } from '@/components/confirmation/distribution/list/DistributionOrdersList';
@@ -65,6 +66,7 @@ export function ConfirmationDistributionScreen() {
         {mode?.mode === 'AI' && <AiDistributionPanel />}
         {mode?.mode === 'MANUAL' && mode.manualSubMode === 'SUPERVISOR_ASSIGNS' && <SupervisorAssign onChanged={refresh} />}
         <AgentsStrip onSelectAgent={setAgentId} selectedAgentId={agentId} />
+        <QueueHealthLink />
         {!phone && <ViewToggle view={view} onChange={setView} phone={false} />}
         {view === 'list' ? (
           <DistributionOrdersList
