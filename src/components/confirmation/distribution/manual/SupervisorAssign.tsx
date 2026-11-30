@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Select } from '@/components/ui/Input';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import { OrderRef } from '@/components/orders/OrderRef';
 
 /**
  * «المشرف بيوزّع» — the supervisor's half of the manual mode (stage 4, 2.5 A5). Queue rows with a tick box, «أعطي المحدّد لـ …», «وزّع الطابور بالتساوي».
@@ -109,14 +110,9 @@ export function SupervisorAssign({ onChanged }: SupervisorAssignProps) {
             />
             <ul className="space-y-1">
               {state.queue.map((r) => (
-                <li key={r.id}>
+                <li key={r.id} className="flex items-center gap-2">
                   <Checkbox
-                    label={
-                      <span>
-                        {r.orderNumber}
-                        <span className="text-note text-[var(--sys-muted-foreground)]">{r.product ? ` · ${r.product}` : ''}{r.city ? ` · ${r.city}` : ''}</span>
-                      </span>
-                    }
+                    aria-label={`حدّد ${r.orderNumber}`}
                     checked={picked.has(r.id)}
                     onChange={(on) =>
                       setPicked((prev) => {
@@ -127,6 +123,10 @@ export function SupervisorAssign({ onChanged }: SupervisorAssignProps) {
                       })
                     }
                   />
+                  <span>
+                    <OrderRef id={r.id} number={r.orderNumber} />
+                    <span className="text-note text-[var(--sys-muted-foreground)]">{r.product ? ` · ${r.product}` : ''}{r.city ? ` · ${r.city}` : ''}</span>
+                  </span>
                 </li>
               ))}
             </ul>

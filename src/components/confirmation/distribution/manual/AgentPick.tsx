@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { LoadFailed } from '@/components/ui/LoadFailed';
+import { OrderRef } from '@/components/orders/OrderRef';
 
 /**
  * «البنات بيختاروا» — the agent's queue list with «اسحبيه» (stage 4, 2.5 A5 / 2.5 D).
@@ -73,7 +74,7 @@ export function AgentPick({ onPicked }: AgentPickProps) {
         {rows.map((r) => (
           <li key={r.id} className="flex items-center justify-between gap-3">
             <span>
-              {r.orderNumber}
+              <OrderRef id={r.id} number={r.orderNumber} />
               <span className="text-note text-[var(--sys-muted-foreground)]">{r.product ? ` · ${r.product}` : ''}{r.city ? ` · ${r.city}` : ''}</span>
             </span>
             <Button size="sm" disabled={busy !== null} onClick={() => take(r.id)}>اسحبيه</Button>

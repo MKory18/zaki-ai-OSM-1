@@ -7,6 +7,8 @@ import React from 'react';
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
 
+vi.mock('@/components/orders/OrderRef', () => ({ OrderRef: ({ number }: { number: string }) => <span>{number}</span> }));
+
 import { SupervisorAssign } from './SupervisorAssign';
 import { AgentPick } from './AgentPick';
 
@@ -37,7 +39,7 @@ describe('«المشرف بيوزّع»', () => {
       init?.method === 'POST' ? { given: [{ orderId: 'o1', agentId: 'a1' }], refused: [{ orderId: 'o2', code: 'CAP_TOTAL', said: 'وصلت الحد' }] } : STATE
     );
     render(<SupervisorAssign />);
-    fireEvent.click(await screen.findByLabelText(/N-1/));
+    fireEvent.click(await screen.findByLabelText('حدّد N-1'));
     fireEvent.change(screen.getByLabelText('أعطي المحدّد لـ'), { target: { value: 'a1' } });
     fireEvent.click(screen.getByRole('button', { name: /أعطي 1 لـ Agent A/ }));
     expect(await screen.findByText(/N-2: وصلت الحد/)).toBeTruthy();
