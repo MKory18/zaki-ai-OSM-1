@@ -53,7 +53,8 @@ import { attachGrants, can } from '@/lib/authorization';
  * «قواعد مركز التأكيد» — THE EIGHT CARDS LIVE ON ONE PAGE (C1, 18/11)
  *
  * DEFINITION OF DONE it pins:
- *  1. `/confirmation/rules` opens for a holder of `settings.view` and for nobody else; it is the LAST tab of the confirmation hub.
+ *  1. `/confirmation/rules` opens for a holder of `confirmation.rules_view` and for nobody else; it is the LAST tab of the confirmation hub.
+ *     (30/11, the owner's decision: it asked `settings.view` before; the migration 20261130100000 gave the new box to its holders.)
  *  2. The six live cards are on it and on no other page; the two OLD ones (rounds, returns) are on NO page since C2 (18/11), and one line under the box says why.
  *  3. «إعدادات النظام» keeps the company's own cards and none of the eight; the address still exists (an old bookmark opens it).
  *  4. The box «القاعدة بالمختصر» is the first thing under the title and prints what the server sent, line by line.
@@ -68,14 +69,14 @@ describe('1 · who opens it', () => {
   const userWith = (keys: string[]) => attachGrants({ id: 'u', role: 'MODERATOR', status: 'ACTIVE', permissions: keys } as never, { fullAccess: false, grants: Object.fromEntries(keys.map((k) => [k, { scope: 'ALL_COMPANY' }])) });
   const route = () => findRoute('/confirmation/rules')!;
 
-  it('is registered on exactly `settings.view`, with its own name', () => {
-    expect(route().permissions).toEqual(['settings.view']);
+  it('is registered on exactly `confirmation.rules_view`, with its own name', () => {
+    expect(route().permissions).toEqual(['confirmation.rules_view']);
     expect(route().label).toBe('قواعد مركز التأكيد');
   });
 
-  it('opens for a holder of settings.view even with no confirmation key — and for nobody who lacks it', () => {
-    expect(canAccessRoute(userWith(['settings.view']), route(), can)).toBe(true);
-    for (const keys of [['confirmation.work', 'confirmation.pull'], ['confirmation.supervise', 'confirmation.issues'], ['settings.manage'], ['orders.view'], []]) {
+  it('opens for a holder of confirmation.rules_view with no other key — and for nobody who lacks it', () => {
+    expect(canAccessRoute(userWith(['confirmation.rules_view']), route(), can)).toBe(true);
+    for (const keys of [['confirmation.work', 'confirmation.pull'], ['confirmation.supervise', 'confirmation.issues'], ['settings.view'], ['settings.manage'], ['orders.view'], []]) {
       expect(canAccessRoute(userWith(keys), route(), can), keys.join()).toBe(false);
     }
   });

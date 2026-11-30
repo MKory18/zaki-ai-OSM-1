@@ -97,7 +97,19 @@ export interface CenterWinback {
   discounts: OfferDiscount[];
 }
 
+/**
+ * THE GIRLS' FLOW, PER STORE: `OLD` = today's screens and pulls, `NEW` = the rebuilt centre's. A property of the STORE, not of
+ * a rules version: it is moved only by its own door (`…/confirmation-center/agent-flow`), at once, and every kept version
+ * carries the same value (`store-settings.ts`), so neither a pending change nor «رجّع» can turn it on or off. A missing key is
+ * `OLD`, and `OLD` is stored as no key at all — a store that is off reads byte for byte as before it existed. Who asks «is it
+ * on?» asks `agentFlowOn` (`agent-flow.ts`), never this field.
+ */
+export const AGENT_FLOWS = ['OLD', 'NEW'] as const;
+export type AgentFlow = (typeof AGENT_FLOWS)[number];
+
 export interface CenterSettings {
+  /** Missing = 'OLD'. */
+  agentFlow?: AgentFlow;
   mode: CenterMode;
   manualSubMode: ManualSubMode;
   pullOrder: PullBucket[] | null;
@@ -245,13 +257,23 @@ function winbackOf(raw: unknown): CenterWinback | null {
 
 const FIELDS = ['mode', 'manualSubMode', 'pullOrder', 'noAnswerPlan', 'forced', 'winback', 'numbers'] as const;
 
+export const agentFlowOf = (settings: Pick<CenterSettings, 'agentFlow'>): AgentFlow => (settings.agentFlow === 'NEW' ? 'NEW' : 'OLD');
+
+/** The same settings with the store's flow set — `OLD` as no key. */
+export function withAgentFlow(settings: CenterSettings, flow: AgentFlow): CenterSettings {
+  const { agentFlow: _was, ...rest } = settings; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return flow === 'NEW' ? { agentFlow: 'NEW', ...rest } : rest;
+}
+
 /**
  * THE WHOLE DOCUMENT OF A STORE, OR NOTHING. Every field is sent (`null` = as today): a missing one is refused, so a half-built form can never reset a field by
- * leaving it out. A reason code is only checked to be one the system knows or one nobody may ring — which of them are refused is `conflicts.ts`.
+ * leaving it out — except `agentFlow`, whose missing value is `OLD` and which a save never moves (`AgentFlow` above). A reason code is only checked to be one
+ * the system knows or one nobody may ring — which of them are refused is `conflicts.ts`.
  */
 export function validateCenterSettings(input: unknown): CenterCheck {
   try {
-    const o = shapeOf(input, 'settings', FIELDS, 'الإعدادات لازم تنبعت بخاناتها المعروفة بس.');
+    const o = shapeOf(input, 'settings', [...FIELDS, 'agentFlow'], 'الإعدادات لازم تنبعت بخاناتها المعروفة بس.');
+    const flow = o.agentFlow === undefined ? 'OLD' : oneOf(o.agentFlow, AGENT_FLOWS) ? o.agentFlow : refuse('agentFlow', 'شاشة البنات: «القديمة» أو «الجديدة».');
     const missing = FIELDS.find((k) => o[k] === undefined);
     if (missing) refuse(missing, 'الإعدادات لازم تنبعت كاملة. الخانة اللي بدها تضل متل اليوم بتنبعت فاضية (null).');
     const forced = shapeOf(o.forced, 'forced', ['noAnswer', 'winback'], 'الساعات الإجبارية دورتين: «لا رد» والاسترجاع.');
@@ -262,18 +284,16 @@ export function validateCenterSettings(input: unknown): CenterCheck {
       if (!checked.ok) refuse(`numbers.${checked.field}`, checked.error);
       else numbers = checked.rule;
     }
-    return {
-      ok: true,
-      settings: {
-        mode: oneOf(o.mode, CENTER_MODES) ? o.mode : refuse('mode', 'وضع التوزيع: بالقواعد، أو يدوي، أو ذكي.'),
-        manualSubMode: oneOf(o.manualSubMode, MANUAL_SUB_MODES) ? o.manualSubMode : refuse('manualSubMode', 'اليدوي: «المشرف بيوزّع» أو «البنات بيختاروا».'),
-        pullOrder: pullOrderOf(o.pullOrder),
-        noAnswerPlan: planOf(o.noAnswerPlan),
-        forced: { noAnswer: rotationOf(forced.noAnswer, 'forced.noAnswer'), winback: rotationOf(forced.winback, 'forced.winback') },
-        winback: winbackOf(o.winback),
-        numbers,
-      },
+    const settings: CenterSettings = {
+      mode: oneOf(o.mode, CENTER_MODES) ? o.mode : refuse('mode', 'وضع التوزيع: بالقواعد، أو يدوي، أو ذكي.'),
+      manualSubMode: oneOf(o.manualSubMode, MANUAL_SUB_MODES) ? o.manualSubMode : refuse('manualSubMode', 'اليدوي: «المشرف بيوزّع» أو «البنات بيختاروا».'),
+      pullOrder: pullOrderOf(o.pullOrder),
+      noAnswerPlan: planOf(o.noAnswerPlan),
+      forced: { noAnswer: rotationOf(forced.noAnswer, 'forced.noAnswer'), winback: rotationOf(forced.winback, 'forced.winback') },
+      winback: winbackOf(o.winback),
+      numbers,
     };
+    return { ok: true, settings: withAgentFlow(settings, flow) };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, field: error.field, errorAr: error.errorAr };
     throw error;

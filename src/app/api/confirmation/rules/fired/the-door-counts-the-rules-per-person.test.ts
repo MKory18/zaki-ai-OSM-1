@@ -9,7 +9,7 @@ import type { SessionUser } from '@/types/auth';
  * that answers role rows by roleId or by a legacy role's template, and personal ALLOW / DENY rows — each person built as her
  * session is (`computeEffectiveGrants` → `can`). The reads of the day run over the same fake.
  *
- *  1. 403 without `settings.view`, 403 without `team.monitor` — and nothing is read.
+ *  1. 403 without `confirmation.rules_view`, 403 without `team.monitor` — and nothing is read.
  *  2. Every person at the desk is in the answer; one with no activity has zeros, not a missing row.
  *  3. The red line: she decided orders that day, «اسحبي أول» does not bind her (a key frees her, or she does not work the desk),
  *     and she is not the owner. NEGATIVE: the bound agent, the owner, an exempt person who decided nothing.
@@ -111,7 +111,7 @@ import { GET } from './route';
 const AGENT = ['confirmation.pull', 'confirmation.supervise', 'confirmation.work', 'orders.claim', 'orders.confirm', 'orders.contact_log', 'orders.view', 'orders.release'];
 const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release'];
 const FOLLOW_UP = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
-const VIEW = ['settings.view', 'team.monitor'];
+const VIEW = ['confirmation.rules_view', 'team.monitor'];
 
 async function viewer(keys: string[]): Promise<SessionUser> {
   const base = { id: 'viewer', email: 'v@x', name: 'المدير', role: 'MANAGER', roleId: 'r-viewer', status: 'ACTIVE', companyId: 'c1', permissions: [] } as unknown as SessionUser;
@@ -166,14 +166,14 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe('who may ask', () => {
-  it('NEGATIVE: 403 without settings.view — nothing is read', async () => {
+  it('NEGATIVE: 403 without confirmation.rules_view — nothing is read', async () => {
     state.viewer = await viewer(['team.monitor']);
     expect((await ask()).status).toBe(403);
     expect(state.reads).toBe(0);
   });
 
   it('NEGATIVE: 403 without team.monitor — nothing is read', async () => {
-    state.viewer = await viewer(['settings.view', 'users.view']);
+    state.viewer = await viewer(['confirmation.rules_view', 'users.view']);
     expect((await ask()).status).toBe(403);
     expect(state.reads).toBe(0);
   });

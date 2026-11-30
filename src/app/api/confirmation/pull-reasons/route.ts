@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
+import { requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { db } from '@/lib/db';
 import { geoReach, requireContext } from '@/lib/geo-context';
 import { readPullReasons } from '@/lib/pull-reasons';
@@ -9,7 +10,7 @@ import { rateLimit } from '@/lib/rate-limit';
 /**
  * GET /api/confirmation/pull-reasons?from=ISO&to=ISO — «ليش وصلني» in numbers only: how many pulls each step of the pick dealt, per store (`lib/pull-reasons.ts`).
  *
- * WHO ASKS: as «القاعدة اشتغلت كم مرة» — `settings.view` (the rules page) AND `team.monitor` (the team's numbers). Both are asked before anything is read.
+ * WHO ASKS: as «القاعدة اشتغلت كم مرة» — `confirmation.rules_view` (the rules page) AND `team.monitor` (the team's numbers). Both are asked before anything is read.
  *
  * THE STORES: those the viewer reaches (`geoReach`, the rule of the geo settings) — a person confined to one store gets that store's numbers only.
  *
@@ -50,7 +51,7 @@ function windowOf(params: URLSearchParams, now: Date): { from: Date; to: Date } 
 export async function GET(request: NextRequest) {
   try {
     const { user, companyId } = await requireContext();
-    await requirePermission('settings.view');
+    await requireRulesView();
     await requirePermission('team.monitor');
 
     const limit = rateLimit(`pull-reasons:${user.id}`, READS_PER_WINDOW, READ_WINDOW_MS);

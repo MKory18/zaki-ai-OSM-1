@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
+import { requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { logAudit } from '@/lib/audit';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
 import { CONFIRMATION_RULE_KINDS, overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
@@ -13,7 +14,7 @@ import { ROLE_NOT_OF_STORE_AR, rolesBelongToStore } from '@/lib/confirmation-job
 import { withRoleBook } from '@/lib/store-roles';
 
 /**
- * PATCH /api/confirmation/rules/[id] — STOP, RENAME, OR CHANGE THE DATES of one of the owner's rules (request Q4c, 21/11). `settings.manage` (decision R4).
+ * PATCH /api/confirmation/rules/[id] — STOP, RENAME, OR CHANGE THE DATES of one of the owner's rules (request Q4c, 21/11). `confirmation.rules_edit` (decision R4).
  *
  *   { action: 'stop' }                                  → `isActive: false`. The row stays — there is no delete, and nothing here deletes.
  *   { action: 'rename', name }                          → the new name, checked by the table's validator.
@@ -83,7 +84,7 @@ async function moveToRoles(ask: { row: ConfirmationRuleRow; body: Record<string,
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
     const { id } = await params;
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

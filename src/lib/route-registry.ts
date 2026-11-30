@@ -194,9 +194,9 @@ export const NAV: NavGroup[] = [
       // outside her hand limit. On `confirmation.work`, the key of working what she holds.
       r('/confirmation/winback-list', 'قايمة الاسترجاع', 'Undo2', ['confirmation.work']),
       r('/confirmation/issues', 'الإشكالات', 'AlertTriangle', ['confirmation.issues']),
-      // «قواعد مركز التأكيد» (18/11): the eight cards of the confirmation rules, moved here from «إعدادات النظام». On `settings.view`, the key those cards' own doors already read —
-      // a holder of it who holds no `confirmation.*` key opens this page, and the cards behave as they always did (each asks its own key again).
-      r('/confirmation/rules', 'قواعد مركز التأكيد', 'ShieldCheck', ['settings.view']),
+      // «قواعد مركز التأكيد» (18/11): the cards of the confirmation rules, moved here from «إعدادات النظام». On `confirmation.rules_view` since 30/11 (it was `settings.view`;
+      // the migration gave the new box to exactly its holders, and to the confirmation supervisor), the key those cards' own doors read. Each card asks its own key again.
+      r('/confirmation/rules', 'قواعد مركز التأكيد', 'ShieldCheck', ['confirmation.rules_view']),
     ],
   },
   {

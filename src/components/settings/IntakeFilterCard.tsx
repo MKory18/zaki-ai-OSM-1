@@ -12,7 +12,7 @@ import { useCan } from '@/hooks/useCan';
  * Off, nothing changes. On, a NEW order that repeats the same customer's order for the same product within a day, or whose number does not have the shape of a
  * number of the store's country, carries a note the agent reads above the buttons. Nothing is refused, closed, held or messaged — the card says so, because the
  * owner cannot see that from the switch's name. Its own key: it is NOT the «إثبات المكالمات وجدول المحاولات» switch.
- * Seen by whoever opens the settings; turned by whoever holds `settings.manage` — the server asks it again.
+ * Seen by whoever opens the settings; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
 interface IntakeFilterView {
   enabled: boolean;
@@ -24,7 +24,7 @@ interface IntakeFilterAnswer {
 
 export function IntakeFilterCard() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [state, setState] = useState<IntakeFilterAnswer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -85,7 +85,7 @@ export function IntakeFilterCard() {
           مفعّل
         </label>
         {!canManage && (
-          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>
+          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

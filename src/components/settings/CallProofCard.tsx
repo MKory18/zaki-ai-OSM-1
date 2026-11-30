@@ -16,7 +16,7 @@ const hourAfter = (hhmm: string): string => `${String(Number(hhmm.slice(0, 2)) +
  * Off, nothing changes: «لا يرد» can be pressed at any time. On, «لا يرد» (and «مشغول» and «مسكّر») opens only after the agent pressed «اتصال» on that order and
  * thirty seconds went by; the server refuses it otherwise and the button says why. And (step B) the same switch brings the five-attempt plan over two days — and with it the returns mode
  * («الطلب يرجع للطابور فوراً»: the hand limit, the idle release), which the owner cannot see from the switch's name, so the sentence says it.
- * Seen by whoever opens the settings; turned by whoever holds `settings.manage` — the server asks it again.
+ * Seen by whoever opens the settings; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  *
  * Plain Arabic, five short lines. The numbers in it are held to the constants by `the-call-proof-card-says-what-the-switch-changes.test.tsx`. Since request C2 (18/11) every
  * number is READ from the one rule set (`confirmation-rule.ts`) — the hand and the idle release are its 3 and 20 whatever «أولوية الطابور» says, #4 is at 11:00, #5 at 19:30.
@@ -31,7 +31,7 @@ interface CallProofAnswer {
 
 export function CallProofCard() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [state, setState] = useState<CallProofAnswer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,7 +96,7 @@ export function CallProofCard() {
           مفعّل
         </label>
         {!canManage && (
-          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>
+          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

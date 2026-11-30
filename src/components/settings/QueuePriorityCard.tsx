@@ -13,7 +13,7 @@ import { POSTPONE_MAX_TIMES, QUEUE_PRIORITY, QUEUE_PRIORITY_LIMITS } from '@/lib
  * Off, the pull is today's. On, it changes WHICH order the next «اسحب» gives: a fresh one first, a retry that waited past two hours before the others, and a share of every
  * agent's pulls for the backlog. The card says so, says what it does NOT change (the hand limit, the untouched-order return), shows the share the system would use now and
  * the rule it came from, and says that it is not the call-proof switch. The two figures in the sentence are read from the rule's constants, never typed twice.
- * Seen by whoever opens the settings; turned by whoever holds `settings.manage` — the server asks it again.
+ * Seen by whoever opens the settings; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
 interface QueuePriorityView {
   enabled: boolean;
@@ -26,7 +26,7 @@ interface QueuePriorityAnswer {
 
 export function QueuePriorityCard() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [state, setState] = useState<QueuePriorityAnswer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -88,7 +88,7 @@ export function QueuePriorityCard() {
           مفعّل
         </label>
         {state.share && <p className="text-xs text-[var(--sys-muted)]">{state.share.note}</p>}
-        {!canManage && <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>}
+        {!canManage && <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>}
       </CardContent>
     </Card>
   );

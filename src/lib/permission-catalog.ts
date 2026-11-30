@@ -383,6 +383,16 @@ export const PERMISSION_MODULES: CatalogModule[] = [
       { key: 'confirmation.reassign', requires: 'confirmation.supervise', ar: 'تحويل طلب بمرحلة التأكيد لموظف تأكيد، وإرجاع طلب مؤجَّل أو «لا يرد» عند موظف آخر إلى الطابور', en: 'Hand an order at the confirmation stage to a confirmation agent, and a colleague’s postponed order back to the pool' },
       { key: 'confirmation.issues_correct', requires: 'confirmation.issues', ar: 'تصحيح إشكال إدخال وإغلاقه', en: 'Correct and close an entry issue' },
       { key: 'confirmation.raise_issue', requires: null, note: 'رفع الإشكال له زره على بطاقة الطلب، وما بيعرض قائمة الإشكالات — فما بيحتاج «إشكالات الإدخال».', ar: 'رفع إشكال إدخال على طلب', en: 'Raise an entry issue on an order' },
+      /*
+       * THE CONFIRMATION CENTRE'S OWN BOXES (30/11, migration 20261130100000_confirmation_center_keys; the table is
+       * `confirmation-center-split-keys.ts`). The rules page and its doors rode on the system's settings keys; seeing the rules,
+       * editing them and switching how orders are handed out are now one box each. The migration gave them to exactly the
+       * holders of the old keys (and «view» to the confirmation supervisor), so nobody lost a door. Editing or switching
+       * without seeing is refused: both sit behind «view», on this screen and at the doors.
+       */
+      { key: 'confirmation.rules_view', opens: ['قواعد مركز التأكيد'], ar: 'عرض قواعد مركز التأكيد', en: 'See the confirmation centre rules' },
+      { key: 'confirmation.rules_edit', requires: 'confirmation.rules_view', ar: 'تعديل قواعد مركز التأكيد وإرجاع نسخها', en: 'Edit the confirmation centre rules and restore their versions' },
+      { key: 'confirmation.mode_switch', requires: 'confirmation.rules_view', ar: 'تبديل وضع التوزيع، وتشغيل أو إطفاء شاشة البنات الجديدة', en: 'Switch the distribution mode, and turn the agents’ new flow on or off' },
     ],
   },
   {

@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { can, requirePermission } from '@/lib/authorization';
+import { requireRulesEdit, requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { rateLimit } from '@/lib/rate-limit';
 import { logAudit } from '@/lib/audit';
 import { resolveAudience } from '@/lib/notification-audience';
@@ -36,11 +37,11 @@ import { withRoleBook } from '@/lib/store-roles';
 /**
  * GET/POST /api/confirmation/rules — «قواعد خاصة» on the rules page (request Q4c of the rules plan, 21/11).
  *
- *  · GET (`settings.view`) → every rule of the company, newest first, stopped ones included (never deleted), each in the server's words; the eight ready templates
+ *  · GET (`confirmation.rules_view`) → every rule of the company, newest first, stopped ones included (never deleted), each in the server's words; the eight ready templates
  *    (OFF until pressed; how many active rules came from each); the numbers the dialog offers with their ranges; the stores; the desk's people of this store (names
  *    only with `users.view`, as «مين مربوطة»); whether the viewer may edit and the edit key's Arabic name; the store's next start of work; and (Q4d, 21/11) the
  *    company's products and the channel kinds — «على أي طلبات» of an order rule.
- *  · POST (`settings.manage` — the existing edit key of the rules page, the owner's decision R4 — AND `users.view`, since the answer names people) → the body read
+ *  · POST (`confirmation.rules_edit` — the edit key of the rules (the owner, 30/11; it was `settings.manage`) — AND `users.view`, since the answer names people) → the body read
  *    WHOLE (`candidateFromBody` → `validateConfirmationRuleRow`); people and store checked to be this company's; refused when another active rule of the same level
  *    sets the same number for the same target (`overlapRefusal`); then the preview (`previewAtTheDoor` — people built from their effective grants). A rule that binds
  *    nobody is saved only with `confirmBindsNobody: true` (409 `RULE_BINDS_NOBODY` with the preview otherwise). One audit row; the rules cache of this process is
@@ -51,7 +52,7 @@ import { withRoleBook } from '@/lib/store-roles';
 const READS_PER_WINDOW = 30;
 const WINDOW_MS = 60_000;
 const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة وجرّب';
-const EDIT_KEY = 'settings.manage';
+const EDIT_KEY = 'confirmation.rules_edit';
 const CREATED_ACTION ='CONFIRMATION_OWN_RULE_CREATED';
 
 function refuse(status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) {
@@ -75,7 +76,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 export async function GET() {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const viewer = await requirePermission('settings.view');
+    const viewer = await requireRulesView();
     const limit = rateLimit(`own-rules:${user.id}`, READS_PER_WINDOW, WINDOW_MS);
     if (!limit.allowed) return tooMany(limit.retryAfterSec);
     const seesNames = can(viewer, 'users.view');
@@ -173,7 +174,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    await requirePermission(EDIT_KEY);
+    await requireRulesEdit();
     await requirePermission('users.view');
     const limit = rateLimit(`own-rules-save:${user.id}`, READS_PER_WINDOW, WINDOW_MS);
     if (!limit.allowed) return tooMany(limit.retryAfterSec);
