@@ -271,7 +271,8 @@ function randomStore(seed: number) {
 
 const GONE = ['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'PARTIALLY_DELIVERED', 'FAILED_DELIVERY', 'RETURN_REQUESTED', 'RETURNED'];
 const holds = (o: Row) => o.storeId === S && !['REJECTED', 'CANCELLED'].includes(o.confirmationStatus) && !['DELIVERED', 'CANCELLED'].includes(o.shippingStatus);
-const left = (o: Row) => !!o.shippedAt || GONE.includes(o.shippingStatus) || !!o.labelPrintedAt || o.shippingStatus === 'READY_FOR_PICKUP';
+// The owner, 29/11: off the shelf from the printed waybill, or shipped and past it. «جاهز للاستلام» alone is still on the shelf.
+const left = (o: Row) => !!o.shippedAt || GONE.includes(o.shippingStatus) || !!o.labelPrintedAt;
 
 function heldBy(data: Record<string, Row[]>, productId: string, also: (o: Row) => boolean = () => true) {
   let n = 0;

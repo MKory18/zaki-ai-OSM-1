@@ -3,7 +3,7 @@ import type { db as prismaDb } from './db';
 import { splitBatch } from './batch-split';
 import { addOnUnitsBack, lineUnitsBack } from './returning-units';
 import { lockProductsStock } from './reservation';
-import { leftWarehouseWhere } from './order-state';
+import { offTheShelfWhere } from './order-state';
 import { placesOf } from './stock-places';
 import { holdWarehousesStill, warehousesUnderCount } from './stock-count-freeze';
 import { figureOf, unsourcedHolds, warehouseHolds, type WarehouseFigure, type WarehouseHold } from './warehouse-figures';
@@ -74,6 +74,9 @@ export interface Restore {
 }
 
 /**
+ * «Gone» is the placement's own line (`order-state.offTheShelfWhere`, the owner's 29/11 ruling): shipped or past it, or the
+ * waybill printed — the units the placement left unplaced. «جاهز للاستلام» with no waybill was counted on a shelf.
+ *
  * Gone from the building, and OLD: it shipped or had its waybill printed before the placement, or it rides a trolley of that
  * time (a trolley with no warehouse), or it was written before the placement and is on no trolley and no hold. A parcel of
  * AFTER the placement that «أجّل الشحن» took off a warehouse's trolley (its warehouse is cleared, its waybill stays) is not
@@ -82,7 +85,7 @@ export interface Restore {
 export function oldAndGone(placedAt: Date): Prisma.OrderWhereInput {
   return {
     AND: [
-      leftWarehouseWhere(),
+      offTheShelfWhere(),
       {
         OR: [
           { shippedAt: { lt: placedAt } },

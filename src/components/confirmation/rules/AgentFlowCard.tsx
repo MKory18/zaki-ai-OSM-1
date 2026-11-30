@@ -67,7 +67,7 @@ export function AgentFlowCard() {
         subtitle={on ? 'شغّالة: البنات على الشاشة والسحب الجديد.' : 'مطفية: البنات على الشاشة القديمة، وما تغيّر عليهن إشي.'}
       />
       <CardContent className="space-y-2">
-        {state.unreadable && <p className="text-xs text-[var(--sys-destructive)]">إعدادات هالمتجر المحفوظة مش مفهومة لهالنسخة، فالجديدة مطفية.</p>}
+        {state.unreadable && <p className="text-note text-[var(--sys-destructive)]">إعدادات هالمتجر المحفوظة مش مفهومة لهالنسخة، فالجديدة مطفية.</p>}
         {state.canSwitch ? (
           on ? (
             <Button type="button" variant="danger" className="min-h-11 w-full sm:w-auto" onClick={() => put('OLD')}>
@@ -79,7 +79,7 @@ export function AgentFlowCard() {
             </Button>
           )
         ) : (
-          <p className="text-xs text-[var(--sys-muted-foreground)]">بيشغّلها ويطفّيها صاحب صلاحية «{state.switchKeyLabel}».</p>
+          <p className="text-note text-[var(--sys-muted-foreground)]">بيشغّلها ويطفّيها صاحب صلاحية «{state.switchKeyLabel}».</p>
         )}
       </CardContent>
     </Card>
