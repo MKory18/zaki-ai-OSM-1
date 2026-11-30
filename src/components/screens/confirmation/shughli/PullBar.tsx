@@ -86,7 +86,7 @@ export function PullBar({
       aria-label="سحب طلب جديد"
       data-pull-bar
       style={{ bottom: 'calc(var(--sys-mobile-nav-h) + env(safe-area-inset-bottom))' }}
-      className="fixed inset-x-0 z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-3 shadow-overlay md:static md:rounded-lg md:border"
+      className="fixed inset-x-0 z-20 max-h-[60vh] space-y-1 overflow-y-auto border-t border-[var(--sys-border)] bg-[var(--sys-card)] p-2.5 shadow-overlay md:static md:rounded-lg md:border"
     >
       {!canPull ? (
         <p className="text-sm text-[var(--sys-muted-foreground)]">
@@ -104,8 +104,8 @@ export function PullBar({
           <Button
             type="button"
             variant="primary"
-            size="lg"
-            className="min-w-0 flex-1"
+            size={owes ? 'md' : 'lg'}
+            className={`min-w-0 flex-1${owes ? ' leading-tight' : ''}`}
             onClick={() => {
               void press();
             }}
@@ -119,9 +119,10 @@ export function PullBar({
       {pulls && data && (
         <>
           {message ? (
-            <p role="status" className="text-note leading-snug text-[var(--sys-destructive)]">
+            // While a call is owed the button already opens that order: ONE short line, the server's sentence, no second button.
+            <p role="status" title={message} className={`text-note leading-snug text-[var(--sys-destructive)]${owes ? ' truncate' : ''}`}>
               {message}
-              {!queue.error && data.refusal?.code === 'UNTOUCHED_ORDER' && data.refusal.orderId && (
+              {!owes && !queue.error && data.refusal?.code === 'UNTOUCHED_ORDER' && data.refusal.orderId && (
                 <Button variant="quiet"
                   type="button"
                   onClick={() => onShowOrder(data.refusal!.orderId!)}
@@ -132,7 +133,7 @@ export function PullBar({
               )}
             </p>
           ) : (
-            <p className="text-note leading-snug text-[var(--sys-muted-foreground)]">
+            <p className="truncate text-note leading-snug text-[var(--sys-muted-foreground)]">
               {next?.reason ?? (
                 <>
                   <span className="tabular-nums" dir="ltr">{data.waiting}</span> طلب جاهز للسحب
@@ -140,7 +141,7 @@ export function PullBar({
               )}
             </p>
           )}
-          <p data-caps className="flex flex-wrap gap-x-3 text-note leading-snug tabular-nums text-[var(--sys-muted)]">
+          <p data-caps className="flex gap-x-2 overflow-hidden whitespace-nowrap text-note leading-snug tabular-nums text-[var(--sys-muted)]">
             <span>
               بإيدك <span dir="ltr">{data.owned.total} / {data.caps.total}</span>
               {held > 0 && (
