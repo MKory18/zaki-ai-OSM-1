@@ -8,6 +8,7 @@ import { computeCod, roundMinor } from '@/lib/money';
 import { OPEN_CONFIRMATION } from '@/lib/confirmation-queue';
 import { fixedCostsOf } from '@/lib/product-fixed-cost';
 import { isPieces, priceOf, readWinbackPrices, winbackUnitCost } from '@/lib/winback-prices';
+import { winbackRulesFor } from '@/lib/winback-confirm-guard';
 
 /**
  * PATCH /api/confirmation/winback/list/[id] { pieces: 1 | 3 } — the owner's ruling 25/11 («1 modified»): a win-back order is made at the
@@ -41,7 +42,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       select: {
         id: true, version: true, orderNumber: true, productId: true, currency: true, quantity: true, totalAmount: true,
         confirmationStatus: true, shippingStatus: true, shippingBatchId: true, claimedById: true,
-        winbackListAt: true, winbackListUserId: true,
+        winbackListAt: true, winbackListUserId: true, winbackTerms: true, storeId: true,
         items: { select: { productId: true, productName: true } },
         replaces: { select: { estimatedCostOfGoods: true, quantity: true, freeQuantity: true, items: { select: { quantity: true, freeQuantity: true } } } },
       },
@@ -55,6 +56,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     if (!OPEN_CONFIRMATION.includes(order.confirmationStatus) || order.shippingStatus !== 'NOT_READY' || order.shippingBatchId) {
       return refuse('الطلب انأكّد أو دخل الشحن — ما بيتغيّر عدد قطعه من هون.', 'NOT_PENDING', 409);
+    }
+    // Under the store's new win-back rules the 1/3 prices are not a way to price such an order: she picks an offer on its card.
+    if (await winbackRulesFor(db, companyId, order)) {
+      return refuse('هالطلب على عروض المنتج: اختاري العرض من كرت الاسترجاع.', 'WINBACK_USE_OFFERS', 409);
     }
     const products = new Set(order.items.map((l) => l.productId));
     if (products.size > 1) return refuse('الطلب فيه أكتر من منتج.', 'MIXED_PRODUCTS', 409);

@@ -30,6 +30,8 @@ interface Meta {
   agents?: Agent[];
   reasons?: { code: string; label: string }[];
   periods?: { code: string; label: string }[];
+  /** The store's new win-back rules act (sent only then): the price comes from the product's offers, never «أسعار الاسترجاع». */
+  fromOffers?: boolean;
 }
 interface Price {
   one: number;
@@ -161,15 +163,19 @@ export function WinbackBulkCard() {
     <Card>
       <CardHeader
         title="وزّع على الموظفات"
-        subtitle={`طلب استرجاع جديد لكل طلب ملغى جاهز، بسعر الـ3 قطع المحدد للمنتج (شامل التوصيل)، بقايمة استرجاع خاصة بالموظفة برّا حدّها. طلب واحد لكل زبون، والأحدث أول. لحد ${max} طلب بالضغطة.`}
+        subtitle={
+          meta.fromOffers
+            ? `طلب استرجاع جديد لكل طلب ملغى جاهز، على عروض المنتج بسعر يحسبه النظام حسب قواعد المتجر، بقايمة استرجاع خاصة بالموظفة برّا حدّها. طلب واحد لكل زبون، والأحدث أول. لحد ${max} طلب بالضغطة.`
+            : `طلب استرجاع جديد لكل طلب ملغى جاهز، بسعر الـ3 قطع المحدد للمنتج (شامل التوصيل)، بقايمة استرجاع خاصة بالموظفة برّا حدّها. طلب واحد لكل زبون، والأحدث أول. لحد ${max} طلب بالضغطة.`
+        }
       />
       <CardContent className="space-y-4">
         <div className="grid gap-3 md:grid-cols-4">
           <label className="text-sm space-y-1">
             <span className="block">المنتج</span>
             <select aria-label="المنتج" className={field} value={productId} onChange={(e) => setProductId(e.target.value)}>
-              <option value="">كل المنتجات اللي إلها سعر</option>
-              {priced.map((p) => (
+              <option value="">{meta.fromOffers ? 'كل المنتجات' : 'كل المنتجات اللي إلها سعر'}</option>
+              {(meta.fromOffers ? (prices?.products ?? []) : priced).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -275,7 +281,7 @@ export function WinbackBulkCard() {
           </div>
         )}
 
-        {prices?.canEdit && <PricesEditor prices={prices} onSaved={loadPrices} />}
+        {prices?.canEdit && !meta.fromOffers && <PricesEditor prices={prices} onSaved={loadPrices} />}
       </CardContent>
     </Card>
   );

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { findCompany, findMarks, readDeskAgents } = vi.hoisted(() => ({ findCompany: vi.fn(), findMarks: vi.fn(), readDeskAgents: vi.fn() }));
+const { findCompany, findMarks, readDeskAgents, flowOn } = vi.hoisted(() => ({ findCompany: vi.fn(), findMarks: vi.fn(), readDeskAgents: vi.fn(), flowOn: vi.fn() }));
+vi.mock('./agent-flow', () => ({ agentFlowOn: flowOn }));
 vi.mock('../db', () => ({ db: { company: { findUnique: findCompany }, attendanceMark: { findMany: findMarks } } }));
 vi.mock('./desk-context', () => ({ readDeskAgents }));
 
@@ -238,6 +239,27 @@ describe('the door’s question: does this store deal by its own order?', () => 
     findCompany.mockReset();
     findMarks.mockReset().mockResolvedValue([mark('a', 'CHECK_IN', t(2, 9)), mark('b', 'CHECK_IN', t(2, 9))]);
     readDeskAgents.mockReset().mockResolvedValue([agent('a'), agent('b')]);
+    flowOn.mockReset().mockResolvedValue(true);
+  });
+
+  it('FLOW OFF = today: a saved pull order, forced hour, plan and the AI mode have no effect; failure of the flow question is today too', async () => {
+    const saved = { mode: 'AI' as const, pullOrder: [...PULL_BUCKETS], noAnswerPlan: { minGapMinutes: 30, attempts: [{ day: 1, when: { kind: 'HANDLER_HOUR' as const }, who: 'SAME' as const }] }, ...noAnswerAtNoon };
+    stored(saved);
+    flowOn.mockResolvedValue(false);
+    expect(await ask()).toBeNull();
+    flowOn.mockRejectedValue(new Error('down'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await ask()).toBeNull();
+    expect(readDeskAgents).not.toHaveBeenCalled();
+  });
+
+  it('flow ON: MANUAL is today’s pull; RULES and AI both deal by the saved rules', async () => {
+    stored({ mode: 'MANUAL', ...noAnswerAtNoon });
+    expect(await ask()).toBeNull();
+    for (const mode of ['RULES', 'AI'] as const) {
+      stored({ mode, ...noAnswerAtNoon });
+      expect(await asksFirst((await ask())!)).toBe('NO_ANSWER_DUE');
+    }
   });
 
   it('nothing saved, an empty centre, another mode, or a value it cannot read: today’s pull, and neither the desk nor the attendance is read', async () => {

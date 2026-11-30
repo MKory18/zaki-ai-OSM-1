@@ -33,6 +33,7 @@ import { matchRegion } from '../../regions';
 import { isValidTransition, type ConfirmationStatus } from '../../confirmation-workflow';
 import { needsRegionFirst } from '../../confirmation-queue';
 import { TwinConfirmedRefusal, guardConfirmAgainstTwins } from '../../confirmed-twin';
+import { winbackRulesFor } from '../../winback-confirm-guard';
 import { reserveOrderLines } from '../../reservation';
 import { ENDED, orderEditable } from '../../order-editable';
 import { emitAppEvent } from '../../apps/events';
@@ -46,6 +47,9 @@ import { amendSystemOrder, loadCompanyOrder, v1AmendSchema } from '../../v1/orde
 import { V1Fault } from '../../v1/door';
 import type { BotDoor, BotOrderView, BotProductInfo, CustomerChange, DoorAnswer } from './door';
 import type { ProductNote } from './settings';
+
+/** A win-back priced by the store's new win-back rules is a colleague's to price and confirm. */
+const WINBACK_BOT_WORDS = 'This order has a special offer that only a colleague can set or confirm. Tell the customer a colleague will call, and call transfer_to_human.';
 
 /** The name every history line, audit row and notice carries. */
 export const BOT_ACTOR_AR = 'مساعد واتساب الآلي';
@@ -82,6 +86,7 @@ const BOT_SELECT = {
   countryId: true,
   customerId: true,
   replacesOrderId: true,
+  winbackTerms: true,
   regionId: true,
   confirmedAt: true,
   nextFollowUpAt: true,
@@ -265,6 +270,7 @@ export function realDoor(customer: BotCustomer, productNotes: ProductNote[] = []
       const o = await find(orderNumber);
       if (!o) return refuse('No such order for this customer. Use only order numbers from get_customer_orders.');
       if (o.offerId === offerId) return { ok: true, order: (await fresh(o.id))!, already: true };
+      if (await winbackRulesFor(db, companyId, o)) return refuse(WINBACK_BOT_WORDS);
       if (!offerMovable(o)) {
         return refuse('The offer of this order can no longer be changed from the chat (only a NEW order, untouched by the team, of a product without sizes/colours). Offer transfer_to_human.');
       }
@@ -321,6 +327,8 @@ async function confirmOrder(companyId: string, o: BotRow, now: Date = new Date()
   if (parseVariantOptions(o.product?.variantOptions).length > 0 && o.items.some((i) => i.productId === o.productId && !i.variantSummary)) {
     return refuse('This product needs a size/colour per piece, which the bot cannot set. Tell the customer a colleague will complete it and call transfer_to_human.');
   }
+  // A win-back under its store's new rules is confirmed by a person, on an offer the server priced (`winback-confirm-guard.ts`).
+  if (await winbackRulesFor(db, companyId, o)) return refuse(WINBACK_BOT_WORDS);
 
   const actor = await bookkeepingActor(companyId);
   const country = o.countryId ? await db.country.findFirst({ where: { id: o.countryId, companyId }, select: { allowNegativeStock: true } }) : null;

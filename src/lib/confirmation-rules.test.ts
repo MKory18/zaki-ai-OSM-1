@@ -523,6 +523,8 @@ describe('the table', () => {
       'src/lib/priority-rules.ts',
       // ADDED 2026-11-21 (request Q5b): the ROUTING rules act — `routing-rules.ts` asks `ruleFor` whether each one is in force and ranks them by its `better`; the pull reads it.
       'src/lib/routing-rules.ts',
+      // ADDED 2026-11-30 (S3 «شغلي»): the agent's day reads the pull pace base (`PULL_PACE`) to show her numbers — read only.
+      'src/lib/shughli/my-day.ts',
     ]);
   });
 
