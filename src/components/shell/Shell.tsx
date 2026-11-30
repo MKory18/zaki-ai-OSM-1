@@ -94,7 +94,8 @@ export function Shell({
           onSearchClick={() => palette.setOpen(true)}
         />
         {/* The phone's offer to install, seen without opening a menu. See InstallApp.tsx. */}
-        <InstallAppStrip />
+        {/* Not on the two working screens either (PARITY-3 A): drawn above the first row it pushed the supervisor's row behind the bottom nav and «اتصال» behind the pull bar. It stays on every other route, and «المزيد» keeps its line. */}
+        {pathname !== '/confirmation/mine' && pathname !== '/confirmation/distribution' && <InstallAppStrip />}
         {/* The new look, offered once to whoever is not on it — never forced. See TryTheNewLook.tsx. */}
         {/* Not on the agent's working screen nor the distribution screen (their first rows sit under it): a one-time promo must not sit above the call button there. */}
         {pathname !== '/confirmation/mine' && pathname !== '/confirmation/distribution' && <TryTheNewLook />}
