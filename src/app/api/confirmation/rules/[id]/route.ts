@@ -5,6 +5,7 @@ import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
 import { requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
+import { forcedHourConflictsOf } from '@/lib/confirmation-center/routing-check';
 import { logAudit } from '@/lib/audit';
 import { nextWorkStart } from '@/lib/confirmation-rule-settings';
 import { CONFIRMATION_RULE_KINDS, overlapRefusal, validateConfirmationRuleRow, type ConfirmationRuleRow } from '@/lib/confirmation-rules';
@@ -43,6 +44,8 @@ function refuse(status: number, code: string, errorAr: string, extra: Record<str
 
 type Ctx = Awaited<ReturnType<typeof requireContext>>;
 
+const FORCED_CONFLICT_AR = 'القاعدة بتتعارض مع الساعات الإجبارية بإعدادات المتجر، فما انحفظ إشي.';
+
 /** «حوّل لأدوار» — see the header. Writes the two role columns and nothing else. */
 async function moveToRoles(ask: { row: ConfirmationRuleRow; body: Record<string, unknown>; userId: string; companyId: string; storeId: Ctx['storeId']; country: Ctx['country'] }) {
   const { row, body, userId, companyId, storeId, country } = ask;
@@ -61,6 +64,9 @@ async function moveToRoles(ask: { row: ConfirmationRuleRow; body: Record<string,
   const others = await activeRowsWithRoles(db, companyId);
   const preview = await previewAtTheDoor(db, { companyId, storeId: row.storeId ?? storeId ?? '', country, rule, nowMs: Date.now(), others: others.filter((o) => o.id !== row.id) });
   if (body.preview === true) return NextResponse.json({ preview });
+  // New people may leave a routing rule's new orders only to people the forced hours keep away from «الجديد» (stage 5).
+  const uncovered = row.isActive ? await forcedHourConflictsOf({ companyId, storeId: row.storeId ?? storeId ?? '', country, rule, nowMs: Date.now(), seesNames: true }) : [];
+  if (uncovered.length > 0) return refuse(409, 'RULE_CONFLICTS', FORCED_CONFLICT_AR, { conflicts: uncovered, field: 'jobRoleIds' });
 
   const written = await db.$transaction(async (tx) => {
     await lockRulesOf(tx, companyId);
@@ -133,6 +139,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       next = { ...next, name: checked.rule.name };
     }
     const candidate = action === 'dates' ? validateConfirmationRuleRow(next) : null;
+    if (candidate?.ok) {
+      const uncovered = await forcedHourConflictsOf({ companyId, storeId: row.storeId ?? storeId ?? '', country, rule: candidate.rule, nowMs: now, seesNames: false });
+      if (uncovered.length > 0) return refuse(409, 'RULE_CONFLICTS', FORCED_CONFLICT_AR, { conflicts: uncovered, field: 'days' });
+    }
 
     // New dates are judged against the other rules under the company's rules lock, and written in the same transaction (a save beside it cannot slip between).
     // Written only while it is still active: a stop that raced another stop changes nothing twice.

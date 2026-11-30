@@ -4,6 +4,7 @@ import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { can, requirePermission } from '@/lib/authorization';
 import { requireRulesEdit, requireRulesView } from '@/lib/confirmation-center/rules-doors';
+import { forcedHourConflictsOf } from '@/lib/confirmation-center/routing-check';
 import { rateLimit } from '@/lib/rate-limit';
 import { logAudit } from '@/lib/audit';
 import { resolveAudience } from '@/lib/notification-audience';
@@ -53,6 +54,7 @@ const READS_PER_WINDOW = 30;
 const WINDOW_MS = 60_000;
 const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة وجرّب';
 const EDIT_KEY = 'confirmation.rules_edit';
+const FORCED_CONFLICT_AR = 'القاعدة بتتعارض مع الساعات الإجبارية بإعدادات المتجر، فما انحفظت.';
 const CREATED_ACTION ='CONFIRMATION_OWN_RULE_CREATED';
 
 function refuse(status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) {
@@ -214,6 +216,10 @@ export async function POST(req: Request) {
     const others = await activeRowsWithRoles(db, companyId);
     const overlap = overlapRefusal(rule, others);
     if (overlap) return refuse(409, overlap.code, overlap.errorAr, { field: 'payload', otherRuleId: overlap.otherRuleId });
+
+    // A routing rule of new orders may not leave them only to people the store's forced hours keep away from «الجديد» (stage 5).
+    const uncovered = await forcedHourConflictsOf({ companyId, storeId: rule.storeId ?? storeId, country, rule, nowMs: now, seesNames: true });
+    if (uncovered.length > 0) return refuse(409, 'RULE_CONFLICTS', FORCED_CONFLICT_AR, { conflicts: uncovered, field: 'hoursFrom' });
 
     const preview = await previewAtTheDoor(db, { companyId, storeId, country, rule, nowMs: now, others });
     if (preview.bindsNobody && body?.confirmBindsNobody !== true) {

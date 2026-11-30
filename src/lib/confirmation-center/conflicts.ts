@@ -45,7 +45,7 @@ export type ConflictScope =
   | { kind: 'AGENT_SELF'; agentId: string }
   | { kind: 'AGENTS'; agentIds: string[] };
 
-export type ConflictSection = 'mode' | 'team' | 'plan' | 'forced' | 'winback';
+export type ConflictSection = 'mode' | 'team' | 'plan' | 'forced' | 'winback' | 'permissions';
 
 export type ConflictCode =
   | 'MODE_AI_NOT_BUILT'
@@ -65,7 +65,10 @@ export type ConflictCode =
   | 'WINBACK_UNKNOWN_REASON'
   | 'WINBACK_OFFER_UNKNOWN'
   | 'WINBACK_PRICE_NOT_POSITIVE'
-  | 'WINBACK_BIGGER_OFFER_NOT_DEARER';
+  | 'WINBACK_BIGGER_OFFER_NOT_DEARER'
+  | 'ROUTING_LEAVES_NEW_UNCOVERED'
+  | 'RULES_EDIT_WITHOUT_VIEW'
+  | 'MODE_SWITCH_WITHOUT_VIEW';
 
 export interface CenterConflict {
   code: ConflictCode;
@@ -123,11 +126,54 @@ export function discountedOfferPrice(price: number, discount: Pick<OfferDiscount
   return cents(discount.kind === 'PERCENT' ? price * (1 - discount.value / 100) : price - discount.value);
 }
 
+/**
+ * ONE HOUR WINDOW OF A SPECIAL ROUTING RULE THAT NAMES NEW ORDERS («هالطلبات بس لهالموظفات», of a store, a product or a
+ * channel). While it runs, those new orders have only its people — so they must not all be forced away from «الجديد».
+ */
+export interface RoutingWindow {
+  ruleName: string;
+  /** The rule's scope in words — «بمتجر…»، «لمنتج…»، «من مصدر…»; empty = every new order. */
+  scopeWordsAr: string;
+  /** Minutes of the store's day; a window through midnight comes as two. */
+  from: number;
+  to: number;
+  /** Who takes those orders; null = everyone but `excluded`. */
+  people: readonly string[] | null;
+  excluded: readonly string[];
+}
+
 export interface ConflictContext {
   /** The store's desk, in turn order. */
   agents: readonly CenterAgent[];
   /** Every offer a discount names, read by the server. */
   offers: readonly OfferPrice[];
+  /** The special routing rules that name this store's new orders. */
+  routing?: readonly RoutingWindow[];
+}
+
+/** Whom a grant is checked of, for the permission contradictions. */
+export interface GrantHolder {
+  id: string;
+  name: string;
+  view: boolean;
+  edit: boolean;
+  modeSwitch: boolean;
+}
+
+/**
+ * «تعديل بلا شوفة» (and «تبديل بلا شوفة»), of each person who holds such a pair — the prompt's 2.6 «Permissions». Such a
+ * person can neither edit nor switch: the doors ask «view» too, and the permissions screen refuses to save a new pair like it.
+ * This says the ones that exist, beside the rules, each with its scope.
+ */
+export function findPermissionConflicts(holders: readonly GrantHolder[]): CenterConflict[] {
+  return holders.flatMap((p) => {
+    if (p.view) return [];
+    const one = (code: ConflictCode, messageAr: string): CenterConflict => ({ code, section: 'permissions', scope: { kind: 'AGENT', agentId: p.id }, scopeAr: `خاصة: ${p.name}`, messageAr });
+    return [
+      ...(p.edit ? [one('RULES_EDIT_WITHOUT_VIEW', `${p.name} معها «تعديل قواعد التأكيد» بلا «عرضها»، فما بتقدر تعدّل. أعطيها «عرض قواعد مركز التأكيد» أو شيل «التعديل» من «الصلاحيات».`)] : []),
+      ...(p.modeSwitch ? [one('MODE_SWITCH_WITHOUT_VIEW', `${p.name} معها «تبديل وضع التوزيع» بلا «عرض القواعد»، فما بتقدر تبدّل. أعطيها «العرض» أو شيل «التبديل» من «الصلاحيات».`)] : []),
+    ];
+  });
 }
 
 export function findConflicts(settings: CenterSettings, ctx: ConflictContext): CenterConflict[] {
@@ -182,6 +228,24 @@ export function findConflicts(settings: CenterSettings, ctx: ConflictContext): C
       if (busy.size < count) continue;
       add('ALL_AGENTS_FORCED', 'forced', { kind: 'AGENTS', agentIds: agents.map((x) => x.id) }, `من ${spanAr(edges[i], edges[i + 1])} كل الموظفات مجبورات، وما في حدا على «الجديد». لازم وحدة ع الأقل تضل على الجديد.`);
       break;
+    }
+    // The same invariant for the new orders a special routing rule gives to some of the desk only (store, product or channel).
+    for (const window of ctx.routing ?? []) {
+      const takers = agents.filter((a) => (window.people ? window.people.includes(a.id) : !window.excluded.includes(a.id)));
+      // Everybody takes them → the check above is this one. Nobody of the desk → not a forced hour's doing (the rule's own preview says it binds nobody).
+      if (takers.length === 0 || takers.length === count) continue;
+      const cuts = [...new Set([window.from, window.to, ...all.flatMap((s) => [s.from, s.to]).filter((m) => m > window.from && m < window.to)])].sort((x, y) => x - y);
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const busy = new Set(all.filter((s) => s.from <= cuts[i] && s.to >= cuts[i + 1]).map((s) => s.agentId));
+        if (!takers.every((a) => busy.has(a.id))) continue;
+        add(
+          'ROUTING_LEAVES_NEW_UNCOVERED',
+          'forced',
+          takers.length === 1 ? { kind: 'AGENT', agentId: takers[0].id } : { kind: 'AGENTS', agentIds: takers.map((a) => a.id) },
+          `من ${spanAr(cuts[i], cuts[i + 1])} القاعدة الخاصة «${window.ruleName}»${window.scopeWordsAr ? ` (${window.scopeWordsAr})` : ''} بتعطي طلبات جديدة لـ${andAr(takers.map((a) => a.name))} بس، وهنّ مجبورات بهالوقت — فما حدا على جديدها. غيّر ساعات القاعدة أو الساعات الإجبارية.`
+        );
+        break;
+      }
     }
   }
 

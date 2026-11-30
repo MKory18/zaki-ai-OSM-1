@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { updateCompanySettings } from '../company-settings';
 import type { db } from '../db';
 import { parseVersionedDocument, versionAt, type VersionedDocument } from '../versioned-settings';
-import { CENTER_SETTINGS_TODAY, validateCenterSettings, withAgentFlow, type AgentFlow, type CenterSettings } from './settings-model';
+import { CENTER_SETTINGS_TODAY, validateCenterSettings, withAgentFlow, type AgentFlow, type CenterMode, type CenterSettings, type ManualSubMode } from './settings-model';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -43,6 +43,17 @@ const readSettings = (value: unknown): CenterSettings | null => {
   const checked = validateCenterSettings(value);
   return checked.ok ? checked.settings : null;
 };
+
+/** The mode of a store, and who picks in the manual one, set in EVERY version the document keeps — as the flow is: switching
+ * the mode keeps the saved rules, and neither a waiting change nor «رجّع» of a rule undoes the switch. */
+export function documentWithMode(doc: CenterDocument | null, to: { mode: CenterMode; manualSubMode: ManualSubMode }, nowMs: number, byUserId: string): CenterDocument {
+  const set = (s: CenterSettings): CenterSettings => ({ ...s, mode: to.mode, manualSubMode: to.manualSubMode });
+  if (!doc) {
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: set(CENTER_SETTINGS_TODAY), effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
 
 /** The stored value of the whole key → one store's document. */
 export function storeCenterOf(raw: unknown, storeId: string): StoredCenter {
@@ -94,14 +105,47 @@ export async function changeStoreCenter(
 ): Promise<{ written: boolean; doc: CenterDocument | null }> {
   let written = false;
   const stored = await updateCompanySettings<unknown>(companyId, CONFIRMATION_CENTER_SETTINGS_KEY, (raw) => {
-    written = false;
-    const current = storeCenterOf(raw, storeId);
-    if (current.unreadable) throw new CenterUnreadable();
-    const out = next(current.doc);
-    if (!out) return raw;
-    written = true;
-    const stores = isObject(raw) && isObject(raw.stores) ? raw.stores : {};
-    return { v: 1, stores: { ...stores, [storeId]: out } };
+    const out = changedKey(raw, storeId, next);
+    written = out.written;
+    return out.raw;
   });
   return { written, doc: storeCenterOf(stored, storeId).doc };
+}
+
+/** One store's change on the stored value of the whole key — the one rule both writers below go through. */
+function changedKey(raw: unknown, storeId: string, next: (stored: CenterDocument | null) => CenterDocument | null): { written: boolean; raw: unknown } {
+  const current = storeCenterOf(raw, storeId);
+  if (current.unreadable) throw new CenterUnreadable();
+  const out = next(current.doc);
+  if (!out) return { written: false, raw };
+  const stores = isObject(raw) && isObject(raw.stores) ? raw.stores : {};
+  return { written: true, raw: { v: 1, stores: { ...stores, [storeId]: out } } };
+}
+
+/**
+ * THE SAME CHANGE INSIDE THE CALLER'S TRANSACTION, for a save that must write something else with it or not at all (the
+ * turns and their rules, saved with the settings from the rules centre). Takes the company's settings row lock first, as
+ * `updateCompanySettings` does, so the two writers queue behind each other. A settings document that is not JSON is refused
+ * (`CenterUnreadable`) rather than replaced.
+ */
+export async function changeStoreCenterIn(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  storeId: string,
+  next: (stored: CenterDocument | null) => CenterDocument | null
+): Promise<{ written: boolean; doc: CenterDocument | null }> {
+  const rows = await tx.$queryRaw<{ settings: string | null }[]>`
+    SELECT "settings" FROM "companies" WHERE "id" = ${companyId} FOR UPDATE`;
+  let all: Record<string, unknown> = {};
+  try {
+    all = rows[0]?.settings ? JSON.parse(rows[0].settings) : {};
+  } catch {
+    throw new CenterUnreadable();
+  }
+  const out = changedKey(all[CONFIRMATION_CENTER_SETTINGS_KEY], storeId, next);
+  if (out.written) {
+    all[CONFIRMATION_CENTER_SETTINGS_KEY] = out.raw;
+    await tx.company.update({ where: { id: companyId }, data: { settings: JSON.stringify(all) } });
+  }
+  return { written: out.written, doc: storeCenterOf(out.raw, storeId).doc };
 }

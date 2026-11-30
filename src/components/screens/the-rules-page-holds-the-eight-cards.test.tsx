@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 vi.mock('@/lib/db', () => ({ db: {} }));
@@ -59,6 +59,8 @@ import { attachGrants, can } from '@/lib/authorization';
  *  3. «إعدادات النظام» keeps the company's own cards and none of the eight; the address still exists (an old bookmark opens it).
  *  4. The box «القاعدة بالمختصر» is the first thing under the title and prints what the server sent, line by line.
  *  5. The page is a column that can only be as wide as the phone: no fixed width, no horizontal overflow, no `nowrap`.
+ *     (30/11, stage 5 — the owner's design: the page is the rules centre, two columns from a wide screen and one on a phone, so its cap is
+ *     the wide one; the cards are drawn by `RulesCenter`, each inside a folded card.)
  * ═══════════════════════════════════════════════════════════════════════
  */
 afterEach(cleanup);
@@ -131,7 +133,9 @@ describe('2 · the six cards, in their places — and the two old ones on no pag
   });
 
   it('every card of the page is a card that is imported from the settings folder, once, and is on no OTHER screen', () => {
-    const rules = read('src/components/screens/ConfirmationRulesScreen.tsx');
+    // 30/11 (stage 5): the long page became the rules centre; every card is drawn by `RulesCenter`, which the screen draws.
+    expect(read('src/components/screens/ConfirmationRulesScreen.tsx').match(/<RulesCenter /g)).toHaveLength(1);
+    const rules = read('src/components/confirmation/rules/RulesCenter.tsx');
     for (const name of Object.keys(CARDS)) {
       expect(rules, name).toContain(`from '@/components/settings/${name}'`);
       expect(rules.match(new RegExp(`<${name} />`, 'g')), name).toHaveLength(1);
@@ -199,9 +203,18 @@ describe('5 · the phone: 375 px has nothing to scroll sideways', () => {
   it('the page is one column with a maximum width and no fixed one', () => {
     const { container } = render(<ConfirmationRulesScreen lines={LINES} />);
     const root = container.firstElementChild as HTMLElement;
-    expect(root.className).toMatch(/\bmax-w-3xl\b/);
+    expect(root.className).toMatch(/\bmax-w-6xl\b/);
+    // Two columns only from a wide screen: a phone is one.
+    expect(read('src/components/confirmation/rules/RulesCenter.tsx')).toContain('grid grid-cols-1 items-start gap-4 lg:grid-cols-2');
     const body = root.querySelector('[dir="rtl"]') as HTMLElement;
     expect(body.className).toMatch(/\bspace-y-4\b/);
+  });
+
+  it('and no file of the centre has a class that makes a row wider than its parent', () => {
+    for (const name of readdirSync(join(process.cwd(), 'src/components/confirmation/rules')).filter((f) => /(?<!\.test)\.tsx$/.test(f))) {
+      const part = read(`src/components/confirmation/rules/${name}`).replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const bad of [/\bw-\[/, /\bmin-w-\[/, /\bw-screen\b/, /\boverflow-x-/, /\bwhitespace-nowrap\b/, /\bflex-nowrap\b/, /\bw-\d{3,}\b/]) expect(part, `${name}: ${bad}`).not.toMatch(bad);
+    }
   });
 
   it('no class that makes a row wider than its parent', () => {
