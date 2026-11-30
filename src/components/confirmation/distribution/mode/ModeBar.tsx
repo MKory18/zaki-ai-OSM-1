@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { apiJson } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
+import { useIsPhone } from '@/hooks/useIsPhone';
 import { useConfirm } from '@/components/ui/Confirm';
 import {
   MECHANISM, MODE_CHANGED_EVENT, MODE_NAME, MODE_URL, SUB_NAME, modeLine, sinceWords, useDistributionMode,
@@ -22,6 +23,7 @@ const SUBS: ManualSubMode[] = ['SUPERVISOR_ASSIGNS', 'AGENTS_PICK'];
 
 export function ModeBar() {
   const confirm = useConfirm();
+  const phone = useIsPhone();
   const { state, error, setState } = useDistributionMode();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -58,10 +60,11 @@ export function ModeBar() {
   };
 
   return (
-    <section className="space-y-3" dir="rtl" aria-label="وضع التوزيع">
+    <section className={phone ? 'space-y-2' : 'space-y-3'} dir="rtl" aria-label="وضع التوزيع">
       <div>
-        <p className="font-semibold">شغّال هلّق: {modeLine(state)}</p>
-        <p className="text-note text-[var(--sys-muted-foreground)]">{sinceWords(state.since)}</p>
+        {/* On a phone the badge under the page name already says «شغّال هلّق: …» and since when — said once, so the first order fits the first screen. */}
+        {!phone && <p className="font-semibold">شغّال هلّق: {modeLine(state)}</p>}
+        {!phone && <p className="text-note text-[var(--sys-muted-foreground)]">{sinceWords(state.since)}</p>}
         <p className="text-note">{MECHANISM[state.mode]}</p>
       </div>
 
@@ -85,7 +88,7 @@ export function ModeBar() {
       </div>
 
       {state.aiRefusedAr && <p className="text-note text-[var(--sys-muted-foreground)]" data-testid="ai-refused">{state.aiRefusedAr}</p>}
-      {!state.canSwitch && <p className="text-note text-[var(--sys-muted-foreground)]">تبديل الوضع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات».</p>}
+      {!state.canSwitch && <p className="text-note text-[var(--sys-muted-foreground)]">{phone ? 'تبديل الوضع بدو صلاحية «تبديل وضع التوزيع».' : 'تبديل الوضع بدو صلاحية «تبديل وضع التوزيع» من «الصلاحيات».'}</p>}
       {state.pendingRules && <p className="text-note text-[var(--sys-muted-foreground)]">في تعديل على القواعد مستني وقته — بدّل الوضع بعد ما يبدأ أو يتلغى.</p>}
       {state.unreadable && <p className="text-note text-[var(--sys-destructive)]">إعدادات هالمتجر مش مفهومة لهالنسخة، فما بنبدّل. راجع المبرمج.</p>}
 
