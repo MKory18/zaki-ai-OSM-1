@@ -25,6 +25,11 @@ import { cadenceCalOf, cadenceLimit, cadencePress, cadencePressWords } from '@/l
 import { readConfirmationRule } from '@/lib/confirmation-rule-settings';
 import { orderRuleOnce } from '@/lib/order-numbers';
 import { MAX_TALK_S } from '@/lib/call-helper/core';
+import { agentFlowOn } from '@/lib/confirmation-center/agent-flow';
+import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
+import type { NoAnswerPlan } from '@/lib/confirmation-center/settings-model';
+import { nextAttemptFor } from '@/lib/confirmation-center/no-answer-plan/next-attempt';
+import { planFactsOf } from '@/lib/confirmation-center/no-answer-plan/plan-pull';
 
 /**
  * GET  /api/orders/[id]/contact-attempts — chronological attempt history
@@ -89,6 +94,21 @@ function planSwitchUnread(companyId: string): boolean {
     return callProofReadFailed(companyId);
   } catch {
     return false;
+  }
+}
+
+/**
+ * THE STORE'S SAVED NO-ANSWER PLAN, for the door that closes by it — or null. Null is today: flow OFF, no plan saved, or ANY error reading either.
+ * Asked only for a «didn't answer» (the only press that can close by count).
+ */
+async function savedPlanFor(companyId: string, storeId: string): Promise<NoAnswerPlan | null> {
+  try {
+    if (!(await agentFlowOn(companyId, storeId))) return null;
+    const { doc, unreadable } = await readStoreCenter(db, companyId, storeId);
+    if (unreadable) return null;
+    return centerAt(doc, Date.now()).rule.noAnswerPlan ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -230,6 +250,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // A win-back under its store's new rules: its first «لا يرد» is final. Asked only for a «didn't answer»; null (nothing read) for
     // every order without win-back terms, and while those rules are not acting.
     const winbackRules = guardedClass ? await winbackRulesFor(db, companyId, order) : null;
+    // «خطة لا رد» (X6): with the agents' flow ON and a plan saved, the order closes at the PLAN's attempt count instead of the cadence rule's limit. Null = today, line for line.
+    const savedPlan = guardedClass && !winbackRules ? await savedPlanFor(companyId, storeId) : null;
 
     // ── The 1/2/3 no-answer rule ──
     // The third no-answer closes the order under its OWN reason, in the same
@@ -300,8 +322,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             })
           )
         : null;
+      // THE STORE'S PLAN (X6): the attempts counted by E1's own `planFactsOf` over the lines now written (this press included); the close is `nextAttemptFor(...).kind === 'CLOSE'`.
+      // Nothing is asked of the world for a close: it is decided before any desk or clock is read.
+      const planClose = savedPlan
+        ? await (async () => {
+            const lines = await tx.orderContactAttempt.findMany({ where: { orderId: id, companyId }, select: { createdAt: true, result: true, employeeId: true } });
+            const facts = planFactsOf(lines, savedPlan);
+            if (!facts) return null;
+            const stub = { id: facts.pullerId, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+            const next = nextAttemptFor(savedPlan, facts, { timezone: country.timezone, desk: [], onDuty: [] }, stub);
+            return { closes: next.kind === 'CLOSE', made: facts.attemptsMade };
+          })()
+        : null;
       // With the plan on the number is the COUNTED attempts (`no-answer-cadence.ts`) and the close below waits for five over two days; with it off, today's counting, line for line.
-      const noAnswers = cad
+      const noAnswers = planClose
+        ? planClose.made
+        : cad
         ? cad.next.counted.length
         : roundsNow
           ? roundsNow.counted.length
@@ -309,7 +345,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
               where: { orderId: id, result: { in: [...NO_ANSWER_RESULTS] } },
             });
       // Three rounds, all on one day: not yet (R3); under the plan, not five counted over two days. OFF this is always false.
-      const roundsOnOneDay = cad ? !cad.closes : roundsNow ? !roundsClose(roundsNow) : false;
+      const roundsOnOneDay = planClose ? !planClose.closes : cad ? !cad.closes : roundsNow ? !roundsClose(roundsNow) : false;
 
       const terminal = ['CONFIRMED', 'REJECTED', 'CANCELLED'].includes(order.confirmationStatus);
       /*
@@ -379,7 +415,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         neverShipped
       ) {
         // Under the plan the close is the plan's own code («خمس»); every other way into this branch (switch off, the rounds) is the rule of three, byte for byte as ever.
-        const closeAs = cad ? NO_ANSWER_CLOSE.five : NO_ANSWER_CLOSE.three;
+        const closeAs = cad || planClose ? NO_ANSWER_CLOSE.five : NO_ANSWER_CLOSE.three;
         const closed = await endOrder({
           orderId: id,
           companyId,
