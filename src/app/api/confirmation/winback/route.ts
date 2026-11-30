@@ -7,11 +7,14 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { zodMessage } from '@/lib/zod-message';
 import { logAudit } from '@/lib/audit';
 import type { Prisma } from '@prisma/client';
-import { computeCod, roundMinor } from '@/lib/money';
-import { orderRefFields } from '@/lib/order-ref';
-import {
-  maxWinbackDiscount, LOST_STATUSES, returnedAfterShipping, returnLabel, winbackVerdict, type WinbackSource,
-} from '@/lib/winback';
+import { LOST_STATUSES, returnedAfterShipping, returnLabel, winbackVerdict, type WinbackSource } from '@/lib/winback';
+import { REJECTION_REASON_AR } from '@/lib/confirmation-workflow';
+// The one creator (`offerOne`): every win-back order is raised there, under the old rules and the new.
+import { offerOne } from '@/lib/winback-creator';
+import { winbackPolicy } from '@/lib/winback-policy';
+import { effectiveWinbackRule } from '@/lib/winback-offers';
+import { offerQuoter } from '@/lib/winback-quote';
+import { dealEvenly, winbackTakers } from '@/lib/winback-takers';
 import { winbackRule } from '@/lib/winback-rule';
 import { cadenceSince } from '@/lib/no-answer-cadence-switch';
 import { PERIODS, baseWhere, isReason, periodWhere, reasonWhere, viewWhere, winbackFilters } from '@/lib/winback-filters';
@@ -25,7 +28,7 @@ import { readWinbackPage, winbackFacts } from '@/lib/winback-list';
 import { readLimit, readPage } from '@/lib/numeric-input';
 import { noteCustomersHandedOut } from '@/lib/pii-alert';
 import { nothingCameBack } from '@/lib/written-off';
-import { costWhenEveryLineHasAFigure, fixedCostsOf } from '@/lib/product-fixed-cost';
+import { fixedCostsOf } from '@/lib/product-fixed-cost';
 
 /**
  * GET  /api/confirmation/winback — the lost orders worth one more call.
@@ -94,7 +97,10 @@ export async function GET(req: Request) {
     const now = new Date();
     const params = new URL(req.url).searchParams;
     // The plan's switch rides beside the rule (one cached read, off on any failure): the screen words the rule's «no answer» tick by it (the planner 15/11, answer 6).
-    const [rule, planSince] = await Promise.all([winbackRule(companyId), cadenceSince(db, companyId)]);
+    const [companyRule, planSince] = await Promise.all([winbackRule(companyId), cadenceSince(db, companyId)]);
+    // The store's new rules (null = today): the list, its counts and each row's verdict are then judged under them, as the offer is.
+    const policy = await winbackPolicy(db, companyId, storeId, now);
+    const rule = policy ? effectiveWinbackRule(companyRule, policy) : companyRule;
 
     const parsed = winbackFilters(params, { now, rule });
     if (!parsed.ok) return NextResponse.json({ error: parsed.error, errorAr: parsed.errorAr }, { status: 400 });
@@ -170,6 +176,7 @@ export async function GET(req: Request) {
         shippingStatus: o.shippingStatus,
         returnReceivedAt: o.returnReceipt && !nothingCameBack(o.returnReceipt) ? o.returnReceipt.inspectedAt : null,
         returnNothingCameBack: o.returnReceipt ? nothingCameBack(o.returnReceipt) : false,
+        deliveryFailureReason: o.deliveryFailureReason,
         replacedByOrderNumber: o.replacedBy?.orderNumber ?? null,
         replacesOrderNumber: o.replaces?.orderNumber ?? null,
         sellingPrice: Number(o.sellingPrice ?? 0),
@@ -209,9 +216,21 @@ export async function GET(req: Request) {
       rows,
       pagination: { total: page.total, page: page.page, limit: page.limit, totalPages: page.totalPages },
       facts,
-      rule,
+      // The COMPANY's rule, as ever: «عدّل القاعدة» opens on it and saves it. What this store's new rules replace is said beside it.
+      rule: companyRule,
       // Present ONLY with the plan on, so the switch-off payload keeps the keys it always had: the screen reads `cadenceOn === true` and nothing else.
       ...(planSince ? { cadenceOn: true } : {}),
+      // Present ONLY while the store's new win-back rules act: no typed discount, the price from the product's offers.
+      ...(policy
+        ? {
+            centerRules: {
+              afterDays: rule.coolingDays,
+              reasons: policy.reasons
+                .filter((r) => rule.reasons.includes(r.code))
+                .map((r) => ({ code: r.code, label: REJECTION_REASON_AR[r.code] ?? r.code, pricing: r.pricing })),
+            },
+          }
+        : {}),
       // The screen offers «عدّل القاعدة» to somebody who can change it; the route that changes it asks again.
       canEditRule: can(user, 'offers.rules'),
       // And «اعرضه من جديد» is the offer's own box (PR-7): seeing the list is not enough to press it.
@@ -239,6 +258,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
     }
     const done = await offerOne(ctx, parsed.data);
+    if (done.ok && done.offer && done.storeId) {
+      const listedTo = await listUnderNewRules(ctx, done.body.order.id, done.storeId);
+      return NextResponse.json({ ...done.body, listed: !!listedTo }, { status: done.status });
+    }
     return NextResponse.json(done.body, { status: done.status });
   } catch (error) {
     return apiErrorResponse(error);
@@ -246,376 +269,16 @@ export async function POST(req: Request) {
 }
 
 type Ctx = Awaited<ReturnType<typeof requireContext>>;
-type Offered = { ok: true; status: 200; body: { success: true; order: { id: string; orderNumber: string } } } | { ok: false; status: number; body: Record<string, unknown> };
 
 /**
- * ONE OFFER — the win-back creator. The single press («اعرضه من جديد») hands it the discount a person typed; the bulk run hands it
- * `priced`: the owner's win-back price for this order (`winback-prices.ts`), computed by the server. With `priced` the discount is
- * whatever brings the new order's TOTAL to that price, delivery included (`priceIncludesDelivery` on the new order, so nothing is added
- * on top at the shipment), and it is the one discount the rule's ceiling does not stop — the owner set it per product. Everything else
- * — the verdict, the lines, the money through `computeCod`, the cost, the number, the note, the audit — is the same code for both.
+ * UNDER A STORE'S NEW WIN-BACK RULES a single press goes where every win-back goes there: the private list of whoever takes win-back and
+ * has the fewest open rows. Nobody takes it: the order waits as «انعرض من قبل», for a manager to hand out. Never the general pull.
  */
-async function offerOne(
-  { user, companyId, storeId, country }: Ctx,
-  input: { orderId: string; discount: number; note?: string; priced?: { price: number; pieces: Pieces } }
-): Promise<Offered> {
-  const { orderId, note, priced } = input;
-  let discount = input.discount;
-  {
-    // The rule the list drew by — read again here, because the offer is where it is enforced.
-    const rule = await winbackRule(companyId);
-
-    const order = await db.order.findFirst({
-      where: { id: orderId, companyId, ...(storeId ? { storeId } : {}) },
-      include: {
-        replacedBy: { select: { orderNumber: true } },
-        replaces: { select: { orderNumber: true } },
-        // A parcel that came back is offered only once the desk has received it — and cools from that day.
-        returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
-        // Whether somebody closed this customer for good («إلغاء نهائي»).
-        customer: { select: { winbackNeverAt: true } },
-      },
-    });
-    if (!order) return { ok: false, status: 404, body: { error: 'الطلب غير موجود' } };
-    /*
-     * «ما بيرجع ينعرض أبداً» IS ENFORCED HERE, NOT ONLY IN THE LISTS. Every list leaves such a customer out (`WINBACK_NOT_NEVER`), but this
-     * door took any order id: a screen loaded before the press, or a request sent by hand, made him a new order all the same.
-     */
-    if (order.customer?.winbackNeverAt) {
-      const closed = 'الزبون مسكّر نهائياً على الاسترجاع («إلغاء نهائي») — ما بينعرض عليه مرة تانية.';
-      return { ok: false, status: 409, body: { error: closed, errorAr: closed, code: 'WINBACK_NEVER' } };
-    }
-
-    const lastRejection = await db.orderStatusLog.findFirst({
-      where: { orderId, statusType: 'CONFIRMATION', newValue: { in: [...LOST_STATUSES] } },
-      orderBy: { createdAt: 'desc' },
-      select: { createdAt: true },
-    });
-
-    // The same verdict the list drew, re-taken here. A row that was eligible
-    // when the screen loaded may not be when the button is pressed.
-    const source: WinbackSource = {
-      confirmationStatus: order.confirmationStatus,
-      rejectionReason: order.rejectionReason,
-      rejectedAt: lastRejection?.createdAt ?? null,
-      shippedAt: order.shippedAt,
-      shippingStatus: order.shippingStatus,
-      returnReceivedAt: order.returnReceipt && !nothingCameBack(order.returnReceipt) ? order.returnReceipt.inspectedAt : null,
-      returnNothingCameBack: order.returnReceipt ? nothingCameBack(order.returnReceipt) : false,
-      replacedByOrderNumber: order.replacedBy?.orderNumber ?? null,
-      replacesOrderNumber: order.replaces?.orderNumber ?? null,
-      sellingPrice: Number(order.sellingPrice ?? 0),
-      discountAmount: Number(order.discountAmount ?? 0),
-      createdAt: order.createdAt,
-    };
-    const verdict = winbackVerdict(source, new Date(), rule);
-    if (!verdict.eligible) {
-      return { ok: false, status: 409, body: { error: verdict.reason, code: verdict.code } };
-    }
-    /*
-     * AND THE CUSTOMER, NOT ONLY THE ORDER (the owner's amendment): a customer who cancelled two orders or more is not rung again,
-     * unless he later placed an order himself and it was delivered (`winback-customer.ts`). Asked here, so the single press and the
-     * bulk run refuse alike.
-     */
-    const customer = (await customerWinbackVerdicts(db, { companyId, storeId }, [order.customerId])).get(order.customerId);
-    if (customer && !customer.eligible) {
-      return { ok: false, status: 409, body: { error: customer.reason, errorAr: customer.reason, code: customer.code } };
-    }
-    // What the new order's note says it is winning back: the rejection code it always printed, or — for a parcel
-    // that came back, which has no rejection code and printed «(null)» — the return, in words.
-    const lostAs = returnedAfterShipping(source) ? returnLabel(order) : order.rejectionReason;
-
-    const ceiling = maxWinbackDiscount(
-      {
-        sellingPrice: Number(order.sellingPrice ?? 0),
-        discountAmount: Number(order.discountAmount ?? 0),
-      },
-      rule.maxDiscountShare
-    );
-    // The owner's per-product win-back price (`priced`, computed by the server) is the one discount the ceiling does not stop.
-    if (!priced && discount > ceiling) {
-      return {
-        ok: false,
-        status: 400,
-        body: {
-          error: `أقصى خصمٍ على هذا الطلب ${ceiling} — والمحسوم عليه سابقاً داخلٌ في الحساب`,
-          code: 'DISCOUNT_TOO_LARGE',
-          maxDiscount: ceiling,
-        },
-      };
-    }
-
-    /**
-     * THE GOODS — READ OFF THE ORDER WE ARE TRYING TO WIN BACK.
-     *
-     * This route created an Order and no `OrderItem` at all: the only one of
-     * the six order doors that did not. `assertReadyToShip` refuses a lineless
-     * order by name («الطلب بلا أسطر — لا يمكن تجهيزه»), `reserveOrderLines`
-     * finds nothing to hold, and the preparation screen has no row to pick —
-     * so every win-back offer ever accepted was an order that could never
-     * ship. The customer we deliberately went back to win is recorded as
-     * having ordered and then receives nothing.
-     *
-     * WHERE THE LINES COME FROM, and there is no guessing in it. A win-back
-     * is this order again at a lower price: the row written below already
-     * copies `productId`, `quantity`, `freeQuantity`, `offerId` and the two
-     * product snapshots from it. The lines are the same goods, so they are
-     * the ORIGINAL ORDER'S OWN `OrderItem` rows — which is exactly what
-     * `createReplacement` does for the transfer and the reorder, the two
-     * other doors that raise a fresh order against `replacesOrderId`.
-     *
-     * `unitPrice` IS PER UNIT and is taken as it stands. Measured on this
-     * database: ORD-2026-0056 is 2 × 12.50 with `sellingPrice` 25 and
-     * `lineTotal` 25 — so `sellingPrice` is the order's SUBTOTAL, not a unit
-     * price, and the computation below used to hand it to `computeCod` as a
-     * unit price AND multiply it by the quantity again. ORD-2026-0052 (3 ×
-     * 12, subtotal 36) would have been won back at 108. That is the same
-     * mistake the orders PATCH records fixing — «multiplying a price that is
-     * already the line's total by the quantity again» — and it was invisible
-     * here because a one-unit order gives the right answer.
-     *
-     * AN ORDER WITH NO LINES OF ITS OWN still has to be winnable: the single
-     * product columns are that order's own record of what was bought, and
-     * `OrderLinesCard` already shows them as one line when `items` is empty.
-     * The unit price is the subtotal divided ONCE, the same rule every other
-     * door applies to a figure that is a total for its quantity.
-     */
-    const sourceLines = await db.orderItem.findMany({
-      where: { orderId: order.id },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        productId: true, productName: true, quantity: true, freeQuantity: true, unitPrice: true,
-      },
-    });
-    const quantity = order.quantity ?? 1;
-    const lines = sourceLines.length
-      ? sourceLines.map((l) => ({
-          productId: l.productId,
-          productName: l.productName,
-          quantity: l.quantity,
-          freeQuantity: l.freeQuantity,
-          unitPrice: Number(l.unitPrice),
-        }))
-      : [
-          {
-            productId: order.productId,
-            productName: order.productNameSnapshot ?? '',
-            quantity,
-            freeQuantity: order.freeQuantity ?? 0,
-            unitPrice: quantity > 0 ? Number(order.sellingPrice ?? 0) / quantity : Number(order.sellingPrice ?? 0),
-          },
-        ];
-    const carried = Number(order.discountAmount ?? 0);
-    // The win-back price is the order's TOTAL with the delivery inside it: the new order says so, so the shipment adds nothing on top.
-    const includesDelivery = priced ? true : (order.priceIncludesDelivery ?? false);
-    /*
-     * THE OWNER'S TWO OPTIONS (his ruling 25/11, «1 modified») — ORDER CREATION CHANGES HERE ON HIS WORD, for the bulk run only.
-     *
-     * A priced offer is not the cancelled order's goods at a discount any more: it is ONE line of the same product, at 1 or 3 pieces
-     * (three in all, no gift), whose total is the configured price — whatever quantity the cancelled order had. The unit price is the
-     * total shared over the pieces; the money still goes through `computeCod` below, with no discount. A typed offer (the single
-     * press) is exactly what it was: the copied lines and the discount on them.
-     */
-    if (priced && new Set(lines.map((l) => l.productId)).size !== 1) {
-      return { ok: false, status: 409, body: { error: 'الطلب فيه أكتر من منتج', errorAr: 'الطلب فيه أكتر من منتج', code: 'MIXED_PRODUCTS' } };
-    }
-    const goods = priced
-      ? [{ productId: lines[0].productId, productName: lines[0].productName, quantity: priced.pieces, freeQuantity: 0, unitPrice: priced.price / priced.pieces }]
-      : lines;
-    if (priced) discount = 0;
-    // The discount is the WHOLE of it, not a second helping on top of what
-    // came off before — the ceiling above already subtracted the old one.
-    // A priced offer carries none: its price IS its total.
-    const totalDiscount = priced ? 0 : carried + discount;
-    /*
-     * THROUGH THE ONE DOOR, NOT A FORMULA OF ITS OWN.
-     *
-     * This was `Math.max(0, unit * quantity - totalDiscount)` — the COD
-     * computed a second time, by hand, in a route nobody thinks of as a
-     * money route. Three things it got wrong and `computeCod` does not:
-     * it rounded nowhere, so a Jordanian order carried a float; it ignored
-     * `priceIncludesDelivery`, which the row below faithfully copies and
-     * which decides whether a fee is inside the price or on top of it; and
-     * it clamped a negative to zero instead of clamping the DISCOUNT to the
-     * subtotal, which is where the clamp belongs.
-     *
-     * «If the same figure is computed in two different places in the code,
-     * that is a defect even when the two agree today.»
-     */
-    const money = computeCod({
-      lines: goods.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice })),
-      discount: totalDiscount,
-      deliveryFee: 0,
-      priceIncludesDelivery: includesDelivery,
-      minorUnit: country.minorUnit,
-    });
-    const totalAmount = money.cod;
-    // The bulk run's promise, held where the money is made: the new order's total IS the owner's price, to the minor unit.
-    if (priced && totalAmount !== roundMinor(priced.price, country.minorUnit)) {
-      return { ok: false, status: 409, body: { error: 'تعذّر الوصول لسعر الاسترجاع على هالطلب', errorAr: 'تعذّر الوصول لسعر الاسترجاع على هالطلب', code: 'PRICE_MISMATCH' } };
-    }
-
-    /*
-     * WHAT THE GOODS COST — THE OWNER'S FIGURES WHEN EVERY LINE HAS ONE, ELSE THE CANCELLED ORDER'S COST (3/11: «صلّحهن»).
-     *
-     * A win-back is the cancelled order again, and it used to carry that order's cost as it stood — so a fixed cost an admin set
-     * after the original was written was ignored until the parcel was delivered (RV575). Now, when EVERY line has a figure, the
-     * cost is Σ figure × units (the gift included) — what any door writes today. Otherwise the copied cost stays exactly as it
-     * was: a mixed order's cost already holds the figure's money (the doors write it since Stage 2), and sharing it out by units
-     * would move money between lines (the money review of #175, B1). Cost only — the price, the total and the lines above are
-     * computed before this and do not read it.
-     */
-    const figures = await fixedCostsOf(db, companyId, [...new Set(lines.map((l) => l.productId))]);
-    // A priced offer is NEW goods (1 or 3 pieces, not the cancelled order's): costed for ITS OWN pieces (`winbackUnitCost`) — the owner's
-    // fixed figure per piece, else the cancelled order's own cost over its own pieces — × the new pieces. A typed offer keeps the copy rule.
-    const estimatedCostOfGoods = priced
-      ? roundMinor(
-          winbackUnitCost(figures.get(goods[0].productId), Number(order.estimatedCostOfGoods ?? 0), lines.reduce((n, l) => n + l.quantity + (l.freeQuantity ?? 0), 0)).unit * priced.pieces,
-          country.minorUnit
-        )
-      : costWhenEveryLineHasAFigure(
-          lines.map((l) => ({ productId: l.productId, units: l.quantity + (l.freeQuantity ?? 0) })),
-          figures,
-          country.minorUnit
-        ) ?? order.estimatedCostOfGoods;
-    // The owner's price never sells the goods below what they cost (the F12 review): refused on the row, nothing written.
-    if (priced && totalAmount < estimatedCostOfGoods) {
-      return { ok: false, status: 409, body: { error: 'سعر الاسترجاع أقل من تكلفة البضاعة', errorAr: 'سعر الاسترجاع أقل من تكلفة البضاعة', code: 'PRICE_BELOW_COST' } };
-    }
-
-    /**
-     * THE ORDER NUMBER RETRIES HERE TOO, which it could not before.
-     *
-     * The attempt was the literal `0`, and nothing caught a P2002 — so two
-     * orders created in the same second raced for one number and the loser
-     * handed a raw Prisma conflict to whoever pressed «اعرض استرجاعاً».
-     * `nextOrderNumber` takes an attempt precisely so the retry asks for
-     * the NEXT number instead of the same one again, and a constant 0 asks
-     * for the same one forever.
-     *
-     * Four of the six order doors already looped this way; this was the
-     * fifth, found by the walk in `an-order-and-its-lines-are-one-write`
-     * rather than by reading — a guard that counted ARGUMENTS was happy
-     * with `0`, which is the lesson: an argument is not an attempt.
-     */
-    const now = new Date();
-    const created = await db.$transaction(async (tx) => {
-      let fresh: { id: string; orderNumber: string } | null = null;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        try {
-          const refs = await orderRefFields(tx, companyId, country.orderPrefix, attempt, now);
-          fresh = await tx.order.create({
-        data: {
-          companyId,
-          countryId: order.countryId,
-          storeId: order.storeId,
-          regionId: order.regionId,
-          ...refs,
-          replacesOrderId: order.id,
-          // F12: a bulk-run order is born a win-back order — out of the general pull until it is on a list (`handToList`).
-          ...(priced ? { winbackListAt: now } : {}),
-          customerId: order.customerId,
-          productId: order.productId,
-          // The cancelled order's offer was for ITS quantity; a priced offer is one of the owner's two options, not that offer.
-          offerId: priced ? null : order.offerId,
-          quantity: priced ? priced.pieces : quantity,
-          freeQuantity: priced ? 0 : order.freeQuantity,
-          // The subtotal of the lines written below, so the row and its own
-          // lines can never disagree — the same column the orders PATCH and
-          // `createReplacement` write from `money.subtotal`.
-          sellingPrice: money.subtotal,
-          discountAmount: totalDiscount,
-          shippingCost: 0,
-          totalAmount,
-          currency: order.currency,
-          priceIncludesDelivery: includesDelivery,
-          productNameSnapshot: order.productNameSnapshot,
-          productImageSnapshot: order.productImageSnapshot,
-          moderatorId: order.moderatorId,
-          // Who made the offer — the account that ENTERED this order (RV8). The ORIGINAL's creator is not copied.
-          createdById: user.id,
-          estimatedCostOfGoods,
-          // Straight into the pool, held by nobody: whoever is free calls it,
-          // and it is an ordinary new order from there on. No second queue.
-          status: 'NEW',
-          confirmationStatus: 'NEW',
-          shippingStatus: 'NOT_READY',
-          settlementStatus: 'NOT_APPLICABLE',
-          source: order.source,
-          customerNotes: order.customerNotes,
-          internalNotes: `محاولةُ استرجاع لـ${order.orderNumber} (${lostAs}) بخصم ${discount}${note ? ` — ${note}` : ''}`,
-          version: 1,
-        },
-        select: { id: true, orderNumber: true },
-          });
-          break;
-        } catch (e: unknown) {
-          if ((e as { code?: string })?.code === 'P2002' && attempt < 4) continue;
-          throw e;
-        }
-      }
-      if (!fresh) throw new Error('Failed to generate a unique order number');
-
-      /**
-       * AND ITS LINES, IN THE SAME TRANSACTION AS THE ORDER.
-       *
-       * Inside the transaction because an order that exists without its
-       * lines is precisely the defect this closes — a half-written order
-       * must not survive a failure here.
-       *
-       * The shares and the line totals are `computeCod`'s own allocation, as
-       * `POST /api/orders` and `createPublicOrder` write them: a partial
-       * return refunds the wrong amount when a line carries a share it
-       * worked out for itself.
-       *
-       * NOTHING IS RESERVED HERE, and that is the rule rather than an
-       * omission. This order enters at NEW, and stock is held when it is
-       * CONFIRMED — `reserveOrderLines` in `PATCH /api/orders/[id]/
-       * confirmation`. The replacement path reserves at creation because it
-       * is born CONFIRMED with a customer already waiting on a parcel; a
-       * win-back offer nobody has accepted yet must not hold goods.
-       */
-      await tx.orderItem.createMany({
-        data: goods.map((l, i) => ({
-          companyId,
-          orderId: fresh.id,
-          productId: l.productId,
-          productName: l.productName,
-          quantity: l.quantity,
-          freeQuantity: l.freeQuantity,
-          unitPrice: l.unitPrice,
-          discountShare: money.discountShares[i] ?? 0,
-          lineTotal: money.lineTotals[i] ?? 0,
-          addedById: user.id,
-          addedStage: 'INTAKE',
-        })),
-      });
-
-      return fresh;
-    });
-
-    await db.orderNote.create({
-      data: {
-        companyId,
-        orderId: order.id,
-        authorId: user.id,
-        kind: 'internal',
-        body: `عُرض استرجاعٌ بخصم ${discount} — الطلب الجديد ${created.orderNumber}`,
-      },
-    });
-
-    await logAudit({
-      companyId,
-      userId: user.id,
-      action: 'WINBACK_OFFERED',
-      entity: 'Order',
-      entityId: order.id,
-      previousData: { rejectionReason: order.rejectionReason },
-      newData: { newOrderId: created.id, newOrderNumber: created.orderNumber, discount, by: user.name, ...(priced ? { winbackPrice: priced.price } : {}) },
-    });
-
-    return { ok: true, status: 200, body: { success: true, order: created } };
-  }
+async function listUnderNewRules(ctx: Ctx, orderId: string, storeId: string): Promise<string | null> {
+  const scope = { companyId: ctx.companyId, storeId };
+  const [dealt] = dealEvenly([orderId], await winbackTakers(scope, ctx.country));
+  if (!dealt) return null;
+  return (await handToList(db, { ...scope, orderId, agentId: dealt.agentId, byUserId: ctx.user.id, now: new Date() })) ? dealt.agentId : null;
 }
 
 /* ───────────────────────── «وزّع على الموظفات» — the bulk run (`winback-bulk.ts`, `winback-private-list.ts`) ───────────────────────── */
@@ -669,6 +332,12 @@ async function bulk(ctx: Ctx, body: Record<string, unknown>): Promise<Response> 
   if (agents.length !== new Set(input.agentIds).size) {
     return bulkRefuse('في موظفة من اللي اخترتهن ما بتقدر تستلم طلبات بهالمتجر.', 'INVALID_AGENT');
   }
+  // The store's new rules (null = today): a win-back goes only to whoever takes win-back there.
+  const policy = await winbackPolicy(db, companyId, storeId, now);
+  if (policy) {
+    const takes = new Set((await winbackTakers(scope, ctx.country)).map((a) => a.id));
+    if (!input.agentIds.every((id) => takes.has(id))) return bulkRefuse('في موظفة من اللي اخترتهن ما بتاخد استرجاع بهالمتجر.', 'NOT_A_WINBACK_TAKER');
+  }
   // The agents in the order the manager picked them, so the even split starts where she started.
   const ordered = input.agentIds.filter((id, i, all) => all.indexOf(id) === i).map((id) => agents.find((a) => a.id === id)!);
   const perAgentOf = (counts: Record<string, number>) => ordered.map((a) => ({ id: a.id, name: a.name, listOpen: a.listOpen, count: counts[a.id] ?? 0 }));
@@ -701,8 +370,10 @@ async function bulk(ctx: Ctx, body: Record<string, unknown>): Promise<Response> 
     return finishRun(ctx, 'WINBACK_REHAND_RUN', input.orderIds.length, results, ordered);
   }
 
-  const rule = await winbackRule(companyId);
-  const prices = await readWinbackPrices(companyId);
+  const companyRule = await winbackRule(companyId);
+  const rule = policy ? effectiveWinbackRule(companyRule, policy) : companyRule;
+  // «أسعار الاسترجاع» (1 or 3 pieces) are not read under the new rules: the price comes from the product's own offers.
+  const prices = policy ? {} : await readWinbackPrices(companyId);
   // The pool's «ready» view — the very filter the list shows — narrowed by the manager's choices. An order already offered (its
   // `replacedBy` is set — the 165 handed out by hand on 25/11 among them) is never in it.
   const clauses: Prisma.OrderWhereInput[] = [viewWhere('ready', rule, now)];
@@ -726,6 +397,9 @@ async function bulk(ctx: Ctx, body: Record<string, unknown>): Promise<Response> 
   }));
   const customerIds = candidates.map((c) => c.customerId);
   const [customers, liveCustomers] = await Promise.all([customerWinbackVerdicts(db, scope, customerIds), customersWithALiveOrder(scope, customerIds)]);
+  const quote = policy
+    ? await offerQuoter({ ...scope, policy, candidates, minorUnit: ctx.country.minorUnit, currency: ctx.country.currencyCode, now })
+    : undefined;
   const plan = planBulk({
     candidates,
     count: input.action === 'bulk-preview' ? input.count : input.orderIds.length,
@@ -733,6 +407,7 @@ async function bulk(ctx: Ctx, body: Record<string, unknown>): Promise<Response> 
     customers,
     liveCustomers,
     prices,
+    ...(quote ? { quote } : {}),
   });
   const skipped = Object.entries(plan.skipped).map(([code, count]) => ({ code, count, reasonAr: SKIP_AR[code as SkipCode] ?? code }));
 
@@ -756,7 +431,13 @@ async function bulk(ctx: Ctx, body: Record<string, unknown>): Promise<Response> 
         results.push({ orderId: p.orderId, orderNumber: p.orderNumber, ok: false, code: 'CUSTOMER_HAS_LIVE_ORDER', reasonAr: SKIP_AR.CUSTOMER_HAS_LIVE_ORDER });
         continue;
       }
-      const done = await offerOne(ctx, { orderId: p.orderId, discount: 0, note: `توزيع جماعي — سعر الاسترجاع ${p.price} لـ${p.pieces} قطع`, priced: { price: p.price, pieces: p.pieces } });
+      const done = await offerOne(
+        ctx,
+        policy
+          ? // The creator prices it from the product's offers itself; nothing priced here is handed to it.
+            { orderId: p.orderId, discount: 0, note: 'توزيع جماعي — على عروض المنتج' }
+          : { orderId: p.orderId, discount: 0, note: `توزيع جماعي — سعر الاسترجاع ${p.price} لـ${p.pieces} قطع`, priced: { price: p.price, pieces: p.pieces as Pieces } }
+      );
       if (!done.ok) {
         const b = done.body as { error?: string; errorAr?: string; code?: string };
         results.push({ orderId: p.orderId, orderNumber: p.orderNumber, ok: false, code: b.code ?? 'REFUSED', reasonAr: b.errorAr ?? b.error ?? 'انرفض' });

@@ -75,7 +75,7 @@ describe('one rounding rule, and the money that is written goes through it', () 
       'src/lib/stock-consumption.ts',
       // And this one raises a whole new order, which is not obvious from its
       // name — «استرجاع الملغي» reads like a screen, not like a money path.
-      'src/app/api/confirmation/winback/route.ts',
+      'src/lib/winback-creator.ts',
     ];
 
     /*
@@ -159,7 +159,7 @@ describe('one rounding rule, and the money that is written goes through it', () 
      * Nothing caught it: a route named for a screen is not a route anybody
      * reads looking for arithmetic.
      */
-    const src = stripComments(repoFile('src/app/api/confirmation/winback/route.ts'));
+    const src = stripComments(repoFile('src/lib/winback-creator.ts'));
     expect(src).toContain('computeCod({');
     expect(src).toContain('const totalAmount = money.cod;');
     /*
@@ -177,8 +177,10 @@ describe('one rounding rule, and the money that is written goes through it', () 
      * typed offer, and «included» for the owner's win-back price (the price is the TOTAL, delivery inside it). Old pin: both places
      * spelled `order.priceIncludesDelivery`; new pin: both read the same `includesDelivery`, which is still set from the order's flag.
      * And the call asked is the one whose answer is written (`const money = computeCod({`): the priced path asks the subtotal first.
+     * Stage 6 of the confirmation centre: the creator moved to `winback-creator.ts` (the scheduler calls it too), and under a store's
+     * new win-back rules the policy is the picked OFFER's own flag. The two old branches are pinned word for word after it.
      */
-    expect(src).toMatch(/const includesDelivery = priced \? true : \(order\.priceIncludesDelivery \?\? false\);/);
+    expect(src).toMatch(/const includesDelivery = offered \? offered\.deliveryIncluded : priced \? true : \(order\.priceIncludesDelivery \?\? false\);/);
     const call = src.slice(src.indexOf('const money = computeCod({'));
     expect(call.slice(0, call.indexOf('});'))).toMatch(/priceIncludesDelivery: includesDelivery/);
     const row = src.slice(src.indexOf('tx.order.create('));

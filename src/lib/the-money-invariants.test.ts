@@ -38,7 +38,7 @@ describe('the merchant reference', () => {
     'src/lib/replacement-order.ts',
     'src/app/api/orders/route.ts',
     'src/app/api/orders/ai-intake/route.ts',
-    'src/app/api/confirmation/winback/route.ts',
+    'src/lib/winback-creator.ts',
   ];
 
   it.each(DOORS)('%s generates one — including the landing page and the POS', (door) => {

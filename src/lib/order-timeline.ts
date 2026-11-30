@@ -237,6 +237,8 @@ const ACTIVITY_AR: Record<string, string> = {
   // «فلتر الاستقبال» (step C1): written after the order arrived, by nobody — a note for the caller, nothing refused.
   [INTAKE_DUPLICATE_ACTION]: 'تنبيه عند الاستقبال: نفس الزبون طلب نفس المنتج خلال 24 ساعة',
   [INTAKE_SUSPECT_ACTION]: 'تنبيه عند الاستقبال: رقم الزبون ما بيطابق شكل أرقام البلد',
+  // «كرت الاسترجاع»: which of the product's offers she picked, before «تأكيد».
+  WINBACK_OFFER_SELECTED: 'اختيار عرض على طلب الاسترجاع',
   // «طلب تاني فعلاً»: she confirmed past the refusal «الزبون عنده طلب مؤكَّد بنفس المنتج» — in her name, with the numbers she was shown.
   [TWIN_CONFIRM_ACK_ACTION]: 'أُكِّد الطلب مع العلم بوجود طلب مؤكَّد لنفس الزبون بنفس المنتج',
   // «زبون واحد، موظفة وحدة»: she pulled another order of the same customer, so this one waits for her (twins-follow-the-pull.ts).

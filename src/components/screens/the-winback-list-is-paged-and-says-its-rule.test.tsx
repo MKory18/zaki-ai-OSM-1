@@ -35,7 +35,9 @@ const { api, toast, ask, tell } = vi.hoisted(() => ({
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a) }));
 vi.mock('@/hooks/useMayOpen', () => ({ useMayOpen: () => () => true }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => toast }));
-vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => ask, useTell: () => tell }));
+vi.mock('@/components/ui/Confirm', () => ({ useAsk: () => ask, useTell: () => tell, useConfirm: () => vi.fn() }));
+// The store's own win-back rules card reads its own door on mount; it has its own tests, and this file counts the list's requests.
+vi.mock('@/components/confirmation/winback/WinbackSettingsCard', () => ({ WinbackSettingsCard: () => null }));
 
 import { WinbackScreen } from './WinbackScreen';
 

@@ -8,6 +8,7 @@ import { requireContext } from '@/lib/geo-context';
 import { computeCod, roundMinor, totalsBeforeDiscount } from '@/lib/money';
 import { activeOffersForProducts, type OfferView } from '@/lib/offers';
 import { offerBoundToLine } from '@/lib/offer-line-price';
+import { winbackRulesFor, WINBACK_CONFIRM_ELSEWHERE_AR } from '@/lib/winback-confirm-guard';
 import { hasEverShipped, hasLeftWarehouse, deriveCoreState, getZone, type StateSource } from '@/lib/order-state';
 import { endOrder, releaseCourierParcel } from '@/lib/order-cancel';
 import { consumeOrderStock } from '@/lib/stock-consumption';
@@ -1089,6 +1090,14 @@ export async function PATCH(
     ) {
       return NextResponse.json(
         { error: REGION_REQUIRED_MESSAGE, errorAr: REGION_REQUIRED_MESSAGE, code: 'REGION_REQUIRED' },
+        { status: 409 }
+      );
+    }
+    // A WIN-BACK UNDER ITS STORE'S NEW RULES IS CONFIRMED AT THE CONFIRMATION DOOR ALONE, where its price is checked against the
+    // server's offers (`winback-confirm-guard.ts`). The override above is not a way round it. Nothing is read for any other order.
+    if (becomesConfirmed && !staysConfirmed && (await winbackRulesFor(db, companyId, existing))) {
+      return NextResponse.json(
+        { error: WINBACK_CONFIRM_ELSEWHERE_AR, errorAr: WINBACK_CONFIRM_ELSEWHERE_AR, code: 'WINBACK_USE_CONFIRMATION_DOOR' },
         { status: 409 }
       );
     }

@@ -4,7 +4,8 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
-import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS } from '@/lib/confirmation-workflow';
+import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS, WINBACK_NO_ANSWER_CLOSE } from '@/lib/confirmation-workflow';
+import { winbackRulesFor } from '@/lib/winback-confirm-guard';
 import { logAudit } from '@/lib/audit';
 import { NO_ANSWER_LIMIT } from '@/lib/confirmation-workflow';
 import { endOrder } from '@/lib/order-cancel';
@@ -24,6 +25,11 @@ import { cadenceCalOf, cadenceLimit, cadencePress, cadencePressWords } from '@/l
 import { readConfirmationRule } from '@/lib/confirmation-rule-settings';
 import { orderRuleOnce } from '@/lib/order-numbers';
 import { MAX_TALK_S } from '@/lib/call-helper/core';
+import { agentFlowOn } from '@/lib/confirmation-center/agent-flow';
+import { centerAt, readStoreCenter } from '@/lib/confirmation-center/store-settings';
+import type { NoAnswerPlan } from '@/lib/confirmation-center/settings-model';
+import { nextAttemptFor } from '@/lib/confirmation-center/no-answer-plan/next-attempt';
+import { planFactsOf } from '@/lib/confirmation-center/no-answer-plan/plan-pull';
 
 /**
  * GET  /api/orders/[id]/contact-attempts — chronological attempt history
@@ -88,6 +94,21 @@ function planSwitchUnread(companyId: string): boolean {
     return callProofReadFailed(companyId);
   } catch {
     return false;
+  }
+}
+
+/**
+ * THE STORE'S SAVED NO-ANSWER PLAN, for the door that closes by it — or null. Null is today: flow OFF, no plan saved, or ANY error reading either.
+ * Asked only for a «didn't answer» (the only press that can close by count).
+ */
+async function savedPlanFor(companyId: string, storeId: string): Promise<NoAnswerPlan | null> {
+  try {
+    if (!(await agentFlowOn(companyId, storeId))) return null;
+    const { doc, unreadable } = await readStoreCenter(db, companyId, storeId);
+    if (unreadable) return null;
+    return centerAt(doc, Date.now()).rule.noAnswerPlan ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -226,6 +247,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       enteredDuration = durationSeconds;
     }
+    // A win-back under its store's new rules: its first «لا يرد» is final. Asked only for a «didn't answer»; null (nothing read) for
+    // every order without win-back terms, and while those rules are not acting.
+    const winbackRules = guardedClass ? await winbackRulesFor(db, companyId, order) : null;
+    // «خطة لا رد» (X6): with the agents' flow ON and a plan saved, the order closes at the PLAN's attempt count instead of the cadence rule's limit. Null = today, line for line.
+    const savedPlan = guardedClass && !winbackRules ? await savedPlanFor(companyId, storeId) : null;
 
     // ── The 1/2/3 no-answer rule ──
     // The third no-answer closes the order under its OWN reason, in the same
@@ -271,7 +297,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           result: result!,
           note: note?.trim() || null,
           // With the plan on, the date of a no-answer-class line is the PLAN's: the due when the press counted, nothing when it was early (a date the client sent is still validated above).
-          nextFollowUpAt: cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
+          // A «لا يرد» that ends a win-back brings nothing back: no date on it.
+          nextFollowUpAt: winbackRules ? null : cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
         },
         include: { employee: { select: { id: true, name: true } } },
       });
@@ -295,8 +322,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             })
           )
         : null;
+      // THE STORE'S PLAN (X6): the attempts counted by E1's own `planFactsOf` over the lines now written (this press included); the close is `nextAttemptFor(...).kind === 'CLOSE'`.
+      // Nothing is asked of the world for a close: it is decided before any desk or clock is read.
+      const planClose = savedPlan
+        ? await (async () => {
+            const lines = await tx.orderContactAttempt.findMany({ where: { orderId: id, companyId }, select: { createdAt: true, result: true, employeeId: true } });
+            const facts = planFactsOf(lines, savedPlan);
+            if (!facts) return null;
+            const stub = { id: facts.pullerId, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+            const next = nextAttemptFor(savedPlan, facts, { timezone: country.timezone, desk: [], onDuty: [] }, stub);
+            return { closes: next.kind === 'CLOSE', made: facts.attemptsMade };
+          })()
+        : null;
       // With the plan on the number is the COUNTED attempts (`no-answer-cadence.ts`) and the close below waits for five over two days; with it off, today's counting, line for line.
-      const noAnswers = cad
+      const noAnswers = planClose
+        ? planClose.made
+        : cad
         ? cad.next.counted.length
         : roundsNow
           ? roundsNow.counted.length
@@ -304,7 +345,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
               where: { orderId: id, result: { in: [...NO_ANSWER_RESULTS] } },
             });
       // Three rounds, all on one day: not yet (R3); under the plan, not five counted over two days. OFF this is always false.
-      const roundsOnOneDay = cad ? !cad.closes : roundsNow ? !roundsClose(roundsNow) : false;
+      const roundsOnOneDay = planClose ? !planClose.closes : cad ? !cad.closes : roundsNow ? !roundsClose(roundsNow) : false;
 
       const terminal = ['CONFIRMED', 'REJECTED', 'CANCELLED'].includes(order.confirmationStatus);
       /*
@@ -327,6 +368,37 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         !order.labelPrintedAt &&
         order.shippingStatus === 'NOT_READY';
       /*
+       * A WIN-BACK UNDER ITS STORE'S NEW RULES ENDS ON ITS FIRST «لا يرد» (the confirmation centre, 2.5-D) — no plan, no rounds, no
+       * three: one counted by the proof above, and the order is closed in this transaction under its own code. It never drops into
+       * win-back again: it is itself a second chance (`replacesOrderId`), which every win-back reader refuses.
+       */
+      if (winbackRules && !terminal && neverShipped) {
+        const closed = await endOrder({
+          orderId: id,
+          companyId,
+          storeId,
+          by: { id: user.id, name: user.name, role: user.role },
+          door: 'CONTACT_AUTO_CLOSE',
+          kind: 'CANCEL',
+          endAs: 'CANCELLED',
+          reason: WINBACK_NO_ANSWER_CLOSE.reason,
+          rejectionNote: 'طلب استرجاع بلا ردّ — إلغاء نهائي',
+          data: { followUpStatus: order.nextFollowUpAt ? 'CANCELLED' : order.followUpStatus },
+          logNote: WINBACK_NO_ANSWER_CLOSE.note,
+          noteBody: 'أُلغي طلب الاسترجاع نهائياً: ما ردّ الزبون.',
+          tx,
+        });
+        return {
+          attempt: created,
+          autoClosed: closed.ok,
+          noAnswerCount: noAnswers,
+          announce: closed.ok ? closed.afterCommit : undefined,
+          returned: false,
+          cad,
+          pressedAt,
+        };
+      }
+      /*
        * ANY of the three, not `NO_ANSWER` alone.
        *
        * The counter above has always counted BUSY too, and the close fired
@@ -343,7 +415,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         neverShipped
       ) {
         // Under the plan the close is the plan's own code («خمس»); every other way into this branch (switch off, the rounds) is the rule of three, byte for byte as ever.
-        const closeAs = cad ? NO_ANSWER_CLOSE.five : NO_ANSWER_CLOSE.three;
+        const closeAs = cad || planClose ? NO_ANSWER_CLOSE.five : NO_ANSWER_CLOSE.three;
         const closed = await endOrder({
           orderId: id,
           companyId,
@@ -421,6 +493,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       noAnswerCount,
       noAnswerLimit: cal ? cadenceLimit(cal.rule) : NO_ANSWER_LIMIT,
       autoClosed,
+      // Said only for a win-back that this «لا يرد» ended for good.
+      ...(winbackRules && autoClosed ? { winbackClosed: true } : {}),
       // Said only when it happened (the mode is off otherwise, and the answer is what it always was): the order is out of her hand.
       ...(returned ? { returnedToQueue: true } : {}),
       // The plan's own answer, only for a no-answer-class line with the switch on: where she stands, whether it counted, when the next counts, and the words the desk prints.

@@ -28,6 +28,22 @@
 @source not "../components/whatsapp/wa-style.ts";
 
 /*
+ * WORDS ABOUT THE SYSTEM ARE NOT MARKUP OF IT. Tests, markdown, the docs, the contracts, the reference copies, the
+ * scripts and the prisma folder name classes in prose and in assertions («must not wear `rounded-l-lg`»); read as
+ * utility candidates, each one is written into the sheet as a rule nothing draws. Only source that renders is scanned.
+ */
+@source not "../../docs";
+@source not "../../contracts";
+@source not "../../reference";
+@source not "../../scripts";
+@source not "../../prisma";
+@source not "../../packages";
+@source not "../../*.md";
+@source not "../**/*.test.{ts,tsx}";
+@source not "../**/__tests__";
+@source not "../../واجهة 2";
+
+/*
  * What EVERY page loads: the utility classes, and nothing that styles a
  * page by itself. The dashboard's own look is src/app/(system)/system.css;
  * a landing page's and a storefront's is their theme (--store-*). A rule here

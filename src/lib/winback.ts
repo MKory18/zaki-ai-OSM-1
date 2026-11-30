@@ -129,6 +129,7 @@ export const NOT_WINBACK_AR: Record<string, string> = {
   MODERATOR_DATA_ERROR: 'بياناتٌ خاطئة — لا أحد على الطرف الآخر',
   OUT_OF_SERVICE_AREA: 'خارج التغطية — ولم يتغيّر شيء',
   OTHER: 'السبب غير محدَّد — لا نعرف ماذا نعرض',
+  WINBACK_NO_ANSWER: 'محاولة استرجاع بلا ردّ — إلغاء نهائي',
 };
 
 /**
@@ -189,6 +190,11 @@ export interface WinbackRule {
   lookbackDays: number;
   /** The most of the price that may be given away, as a share: 0 to 0.5. */
   maxDiscountShare: number;
+  /**
+   * What ELSE never drops, beside the four — set only by a store's new win-back rules (`effectiveWinbackRule` in `winback-offers.ts`:
+   * out of coverage). It binds both kinds, a parcel that came back included. Absent in every stored company rule: nothing changes.
+   */
+  alsoNever?: { reasons: readonly string[]; deliveryFailures: readonly string[] };
 }
 
 export const DEFAULT_WINBACK_RULE: WinbackRule = {
@@ -373,6 +379,8 @@ export interface WinbackSource {
    * chance. Null for an ordinary order.
    */
   replacesOrderNumber: string | null;
+  /** The courier's failure word on a parcel that came back. Read only by `rule.alsoNever`. */
+  deliveryFailureReason?: string | null;
   sellingPrice: number;
   discountAmount: number;
   /**
@@ -489,7 +497,9 @@ export function winbackVerdict(order: WinbackSource, now: Date, rule: WinbackRul
   const reason = order.rejectionReason;
   // The four nobody may turn on are refused HERE too, not only by the editor and the reader of the stored rule:
   // a rule built by hand, or stored before a reason was classified, still cannot ring somebody who has the parcel.
-  const neverCalled = !!reason && (NEVER_WINBACK_REASONS as readonly string[]).includes(reason);
+  const neverCalled =
+    (!!reason && ((NEVER_WINBACK_REASONS as readonly string[]).includes(reason) || rule.alsoNever?.reasons.includes(reason) === true)) ||
+    (!!order.deliveryFailureReason && rule.alsoNever?.deliveryFailures.includes(order.deliveryFailureReason) === true);
   // A return is not gated by the rule's reasons — the courier's feed records none, so gating it would show
   // nothing — but a return whose order was once marked a duplicate, a wrong number, a fake or an entry error
   // has nobody to ring after it came back either.

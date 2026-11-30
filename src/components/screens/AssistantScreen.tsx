@@ -182,7 +182,7 @@ export function AssistantScreen() {
         {summaryData && (
           <div className="space-y-4">
             {/* Executive Summary Card */}
-            <Card className="border-[var(--sys-primary-soft)] bg-gradient-to-br from-[var(--sys-primary)]/10 to-[var(--sys-muted-foreground)]/5">
+            <Card className="border-[var(--sys-primary-soft)] bg-[linear-gradient(to_bottom_right_in_oklab,color-mix(in_oklab,var(--sys-primary)_10%,transparent),color-mix(in_oklab,var(--sys-muted-foreground)_5%,transparent))]">
               <CardHeader
                 title={
                   <div className="flex items-center justify-between">
