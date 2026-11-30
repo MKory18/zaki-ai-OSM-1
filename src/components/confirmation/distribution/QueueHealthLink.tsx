@@ -36,7 +36,7 @@ export function QueueHealthLink() {
   return (
     <Link
       href="/confirmation/queue"
-      className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-[var(--sys-border)] px-3"
+      className="flex min-h-10 sm:min-h-11 items-center justify-between gap-2 rounded-md border border-[var(--sys-border)] px-3"
       aria-label={n > 0 ? `صحة الطابور — ${n === 1 ? 'تنبيه واحد' : `${n} تنبيهات`}` : 'صحة الطابور'}
     >
       <span className="font-semibold">صحة الطابور</span>
