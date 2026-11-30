@@ -5,6 +5,7 @@ import { apiJson } from '@/lib/api-client';
 import { routeLabel } from '@/lib/route-registry';
 import { PageShell } from '@/components/ui/PageShell';
 import { Button } from '@/components/ui/Button';
+import { useIsPhone } from '@/hooks/useIsPhone';
 import { ModeBar } from '@/components/confirmation/distribution/mode/ModeBar';
 import { useDistributionMode } from '@/components/confirmation/distribution/mode/useDistributionMode';
 import { ModeIndicatorGate } from '@/components/confirmation/distribution/ModeIndicatorGate';
@@ -26,12 +27,27 @@ import { AiDistributionPanel } from '@/components/confirmation/ai/AiDistribution
  */
 type View = 'list' | 'board';
 
+/**
+ * قائمة / لوحة. On the desk it is its own full-width row under the strip; on a phone that row would push the first order out of the first
+ * screen (spec 2.11, gate 10), so there it is the two small buttons on the header line, beside the name. Drawn once either way.
+ */
+function ViewToggle({ view, onChange, phone }: { view: View; onChange: (v: View) => void; phone: boolean }) {
+  const cls = phone ? 'min-h-11' : 'min-h-11 flex-1';
+  return (
+    <div className="flex gap-2" role="group" aria-label="طريقة العرض">
+      <Button variant={view === 'list' ? 'primary' : 'secondary'} className={cls} aria-pressed={view === 'list'} onClick={() => onChange('list')}>قائمة</Button>
+      <Button variant={view === 'board' ? 'primary' : 'secondary'} className={cls} aria-pressed={view === 'board'} onClick={() => onChange('board')}>لوحة</Button>
+    </div>
+  );
+}
+
 export function ConfirmationDistributionScreen() {
   const { state: mode } = useDistributionMode();
   const [agentId, setAgentId] = useState<string | null>(null);
   const [view, setView] = useState<View>('list');
   const [round, setRound] = useState(0);
   const [agents, setAgents] = useState<JourneyAgent[]>([]);
+  const phone = useIsPhone();
   const refresh = useCallback(() => setRound((n) => n + 1), []);
 
   useEffect(() => {
@@ -43,16 +59,13 @@ export function ConfirmationDistributionScreen() {
   }, [round]);
 
   return (
-    <PageShell title={routeLabel('/confirmation/distribution')} width="wide" badge={<ModeIndicatorGate />}>
-      <div className="space-y-4 min-w-0" dir="rtl">
+    <PageShell title={routeLabel('/confirmation/distribution')} width="wide" badge={<>{phone && <ViewToggle view={view} onChange={setView} phone />}<ModeIndicatorGate /></>}>
+      <div className={`${phone ? 'space-y-3' : 'space-y-4'} min-w-0`} dir="rtl">
         <ModeBar />
         {mode?.mode === 'AI' && <AiDistributionPanel />}
         {mode?.mode === 'MANUAL' && mode.manualSubMode === 'SUPERVISOR_ASSIGNS' && <SupervisorAssign onChanged={refresh} />}
         <AgentsStrip onSelectAgent={setAgentId} selectedAgentId={agentId} />
-        <div className="flex gap-2" role="group" aria-label="طريقة العرض">
-          <Button variant={view === 'list' ? 'primary' : 'secondary'} className="min-h-11 flex-1" aria-pressed={view === 'list'} onClick={() => setView('list')}>قائمة</Button>
-          <Button variant={view === 'board' ? 'primary' : 'secondary'} className="min-h-11 flex-1" aria-pressed={view === 'board'} onClick={() => setView('board')}>لوحة</Button>
-        </div>
+        {!phone && <ViewToggle view={view} onChange={setView} phone={false} />}
         {view === 'list' ? (
           <DistributionOrdersList
             key={round}
