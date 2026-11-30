@@ -46,16 +46,14 @@ describe('the saved no-answer plan at the pull', () => {
     expect(flowOn).toHaveBeenCalledTimes(1);
   });
 
-  it('flow OFF with a pull order too: the usual bucket is used, the plan never reads an order’s lines', async () => {
+  it('flow OFF with a pull order too: today’s pull (null), the desk is never read', async () => {
     save({ noAnswerPlan: plan, pullOrder: ['NEW', 'NO_ANSWER_DUE', 'DEFERRED_DUE', 'WINBACK'] });
     flowOn.mockResolvedValue(false);
-    const pick = (await ask())!;
-    const findMany = vi.fn();
-    await pick(fakeTx(vi.fn().mockResolvedValue(null), findMany), askOf);
-    expect(findMany).not.toHaveBeenCalled();
+    expect(await ask()).toBeNull();
+    expect(readDeskAgents).not.toHaveBeenCalled();
   });
 
-  it('a store with no plan never even asks the flow', async () => {
+  it('a store with nothing saved never even asks the flow', async () => {
     save({});
     expect(await ask()).toBeNull();
     expect(flowOn).not.toHaveBeenCalled();

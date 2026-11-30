@@ -14,7 +14,7 @@ import { centerAt, readStoreCenter, type CenterDocument } from './store-settings
  * THE PULL'S SIDE OF A STORE'S CENTRE SETTINGS (stage 2). Server only: the engine's file reaches client components, so it is handed a function.
  *
  * A STORE THAT SAVED NO PULL ORDER AND NO FORCED HOUR IS UNTOUCHED: the answer is null, the engine runs today's order, and nothing beyond the settings row is
- * read. The same null answers a value this build cannot read, a mode other than «بالقواعد» (the manual mode's doors are the distribution screen's, stage 4), and
+ * read. The same null answers a value this build cannot read, the manual mode (its doors are the distribution screen's, stage 4), the agents' flow being off in the store, and
  * any failure — the pull is never lost to the centre.
  *
  * THE BUCKETS ARE THE ENGINE'S OWN PREDICATES, the ones the waiting number counts: «الجديد» (never rung) · «المؤجل المستحق» (the customer's promise, then a due
@@ -68,10 +68,12 @@ export interface CenterAsk {
 export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> {
   try {
     const settings = centerAt(await storedDocument(ask.companyId, ask.storeId, ask.now.getTime()), ask.now.getTime()).rule;
-    if (settings.mode !== 'RULES') return null;
-    // The saved no-answer plan runs only when the agents' new flow is on in this store; off, the pull is today's, line for line.
-    const plan = settings.noAnswerPlan !== null && (await agentFlowOn(ask.companyId, ask.storeId)) ? settings.noAnswerPlan : null;
+    // Only the manual mode deals by its own doors (the distribution screen's); the rules and the AI mode both pull by the saved rules.
+    if (settings.mode === 'MANUAL') return null;
+    const plan = settings.noAnswerPlan;
     if (settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null && plan === null) return null;
+    // FLOW OFF = TODAY: while the agents' new flow is off in this store, no saved setting (order, forced hour, plan, mode) has any effect on a pull.
+    if (!(await agentFlowOn(ask.companyId, ask.storeId))) return null;
     const desk = await readDeskAgents(ask.companyId, ask.storeId, ask.country);
     const onDuty = await checkedInToday(desk, ask.companyId, ask.country.timezone, ask.now);
     // Somebody who may pull and is not of the desk (full access) has no seat: no turn, no winback.
