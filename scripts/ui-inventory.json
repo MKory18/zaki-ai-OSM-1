@@ -246,7 +246,7 @@
     "tabs": 0
   },
   "src/components/confirmation/distribution/list/DistributionOrdersList.tsx": {
-    "buttons": 10,
+    "buttons": 11,
     "inputs": 5,
     "columns": 0,
     "cards": 0,

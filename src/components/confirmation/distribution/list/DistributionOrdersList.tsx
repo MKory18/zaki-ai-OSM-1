@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Select } from '@/components/ui/Input';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import { Modal } from '@/components/ui/Modal';
+import { OrderRef } from '@/components/orders/OrderRef';
 import { SavedViews } from '@/components/ui/SavedViews';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import {
@@ -172,18 +173,19 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
             const isOpen = expanded === row.id;
             return (
               <li key={row.id}>
-                <Button
-                  variant="quiet"
-                  className="!h-auto w-full !justify-start !whitespace-normal py-2 text-start"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpanded(isOpen ? null : row.id)}
-                >
-                  <span className="flex w-full min-w-0 flex-col gap-1">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Badge variant={row.bucket === 'ISSUE' ? 'danger' : row.bucket === 'CONFIRMED' ? 'success' : row.bucket === 'NO_ANSWER' ? 'warning' : 'default'}>
-                        {BUCKET_AR[row.bucket]}
-                      </Badge>
-                      <span className="font-medium">{row.orderNumber}</span>
+                <div className="flex min-w-0 items-center gap-2 py-1">
+                  <Badge variant={row.bucket === 'ISSUE' ? 'danger' : row.bucket === 'CONFIRMED' ? 'success' : row.bucket === 'NO_ANSWER' ? 'warning' : 'default'}>
+                    {BUCKET_AR[row.bucket]}
+                  </Badge>
+                  <OrderRef id={row.id} number={row.orderNumber} onOpen={() => (onOpenOrder ? onOpenOrder(row.id) : setExpanded(isOpen ? null : row.id))} className="font-medium" />
+                  <Button
+                    variant="quiet"
+                    className="!h-auto min-w-0 flex-1 !justify-start !whitespace-normal py-1 text-start"
+                    aria-expanded={isOpen}
+                    aria-label={`${row.orderNumber}: ${row.product?.name ?? ''}`}
+                    onClick={() => setExpanded(isOpen ? null : row.id)}
+                  >
+                    <span className="flex w-full min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate">{row.product?.name ?? '—'}</span>
                       {row.manual && <Badge variant="info">يدوي</Badge>}
                       {row.forcedNow && <Badge variant="purple">إجباري</Badge>}
@@ -194,8 +196,10 @@ export function DistributionOrdersList({ storeId, agentId, onOpenOrder, renderEx
                         {row.holder ? initials(row.holder.name) : 'ط'}
                       </span>
                     </span>
-                    <span className="truncate text-note text-[var(--sys-muted)]">{nextStepAr(row)}</span>
-                  </span>
+                  </Button>
+                </div>
+                <Button variant="quiet" className="!h-auto w-full !justify-start py-0 text-start" tabIndex={-1} onClick={() => setExpanded(isOpen ? null : row.id)}>
+                  <span className="truncate text-note text-[var(--sys-muted)]">{nextStepAr(row)}</span>
                 </Button>
                 {isOpen && (
                   <div className="pb-3 ps-2">

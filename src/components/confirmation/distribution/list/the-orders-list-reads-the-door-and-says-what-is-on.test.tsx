@@ -17,6 +17,7 @@ import React from 'react';
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('@/lib/api-client', () => ({ apiJson: (...a: unknown[]) => api(...a), apiFetch: vi.fn() }));
+vi.mock('@/components/orders/OrderRef', () => ({ OrderRef: ({ number, onOpen }: { number: string; onOpen?: () => void }) => <button type="button" onClick={onOpen}>{number}</button> }));
 vi.mock('@/components/ui/SavedViews', () => ({ SavedViews: () => <div>العروض المحفوظة</div> }));
 
 import { DistributionOrdersList } from './DistributionOrdersList';
@@ -78,7 +79,7 @@ describe('D4-list · the screen', () => {
     const onOpen = vi.fn();
     render(<DistributionOrdersList onOpenOrder={onOpen} />);
     await screen.findByText('SY-1');
-    fireEvent.click(screen.getByText('SY-1'));
+    fireEvent.click(screen.getByText('كريم'));
     fireEvent.click(screen.getByText('افتح الطلب'));
     expect(onOpen).toHaveBeenCalledWith('o1');
   });
