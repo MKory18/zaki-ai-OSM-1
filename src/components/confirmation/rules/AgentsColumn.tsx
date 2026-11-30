@@ -21,6 +21,7 @@ export const NOBODY_ON_DESK = 'ما في حدا بيسحب بهالمتجر';
 export const WHERE_DESK_IS_SET = 'أعطي موظفة صلاحية السحب من «الصلاحيات».';
 export const EMPTY_SEAT = 'فاضي — قواعده بتستنى اللي بتقعد فيه';
 export const NO_SEAT = 'بلا دور — بتيجي بعدهن، وقواعدها عامة';
+const BASE_WORDS = 'من القاعدة الأساسية';
 export const GENERAL = 'عامة';
 export const OWN = 'خاصة إلها';
 export const CUSTOMISE = 'خصّصها';
@@ -113,6 +114,7 @@ export function AgentsColumn({
                   )}
                   {seat ? (
                     <ul className="divide-y divide-[var(--sys-border)]">
+                      <RuleLine id="turn" label="دورها بالدورة" value={`الدور ${seat.turn}`} own canEdit={false} />
                       <RuleLine
                         id="no-answer-hour"
                         label="ساعة «لا رد»"
@@ -146,17 +148,24 @@ export function AgentsColumn({
                   ) : (
                     <p className="text-note text-[var(--sys-muted-foreground)]">{NO_SEAT}</p>
                   )}
-                  {agent?.numbers && (
+                  {agent && (
                     <div className="space-y-1" data-agent-numbers>
-                      <ul className="space-y-0.5 text-note text-[var(--sys-muted-foreground)]">
-                        {numbersSentences(agent.numbers).map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
+                      <ul className="divide-y divide-[var(--sys-border)]">
+                        <RuleLine
+                          id="hand-limit"
+                          label="حد اليد"
+                          value={agent.numbers ? `${agent.numbers.hand.value} — ${agent.numbers.hand.from}` : 'ما قدرنا نقرأه هلق'}
+                          own={!!agent.numbers && agent.numbers.hand.from !== BASE_WORDS}
+                          canEdit={canEdit && !!agent.numbers}
+                          onToggle={onSpecialRules}
+                        />
                       </ul>
-                      {canEdit && (
-                        <Button variant="secondary" size="sm" onClick={onSpecialRules}>
-                          غيّر حد يدها بقاعدة خاصة
-                        </Button>
+                      {agent.numbers && (
+                        <ul className="space-y-0.5 text-note text-[var(--sys-muted-foreground)]">
+                          {numbersSentences(agent.numbers).slice(1).map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
                       )}
                     </div>
                   )}
