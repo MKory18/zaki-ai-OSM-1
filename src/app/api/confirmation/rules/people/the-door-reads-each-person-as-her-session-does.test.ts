@@ -15,7 +15,7 @@ import type { SessionUser } from '@/types/auth';
  *     desk key.
  *  3. A personal «منع» / «سماح» is read: the answer is NOT the role template's.
  *  4. The owner is the owner. `confirmation.supervise` frees nobody.
- *  5. 403 without `settings.view`, 403 without `users.view` — and nothing is read.
+ *  5. 403 without `confirmation.rules_view`, 403 without `users.view` — and nothing is read.
  *  6. No order and no customer in the answer: exactly id, name, roleLabel, readiness.
  * ═══════════════════════════════════════════════════════════════════════
  */
@@ -101,7 +101,7 @@ const LIVE_AGENT = [
 const FOLLOW_UP = ['confirmation.work', 'confirmation.pull', 'orders.confirm', 'orders.contact_log', 'orders.claim', 'orders.view', 'orders.release'];
 const MODERATOR = ['orders.view', 'orders.confirm', 'orders.contact_log', 'orders.edit', 'orders.claim', 'orders.release'];
 const WAREHOUSE = ['orders.view', 'dashboard.view'];
-const ADMIN_VIEW = ['settings.view', 'users.view', 'orders.view'];
+const ADMIN_VIEW = ['confirmation.rules_view', 'users.view', 'orders.view'];
 
 async function viewer(keys: string[]): Promise<SessionUser> {
   const base = { id: 'viewer', email: 'v@x', name: 'المدير', role: 'MANAGER', roleId: 'r-viewer', status: 'ACTIVE', companyId: 'c1', permissions: [] } as unknown as SessionUser;
@@ -236,7 +236,7 @@ describe('each person as her session builds her', () => {
 });
 
 describe('who may ask, and what the answer carries', () => {
-  it('403 without settings.view — and nobody is read', async () => {
+  it('403 without confirmation.rules_view — and nobody is read', async () => {
     state.viewer = await viewer(['users.view']);
     const { status, body } = await read();
     expect(status).toBe(403);
@@ -245,7 +245,7 @@ describe('who may ask, and what the answer carries', () => {
   });
 
   it('403 without users.view — and nobody is read', async () => {
-    state.viewer = await viewer(['settings.view']);
+    state.viewer = await viewer(['confirmation.rules_view']);
     const { status } = await read();
     expect(status).toBe(403);
     expect(db.user.findMany).not.toHaveBeenCalled();

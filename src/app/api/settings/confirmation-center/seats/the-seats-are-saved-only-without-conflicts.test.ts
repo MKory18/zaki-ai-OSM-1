@@ -64,14 +64,14 @@ beforeEach(() => {
   state.center = undefined;
   state.desk = [{ id: 'a', name: 'ألف' }, { id: 'b', name: 'باء' }];
   granted.clear();
-  for (const k of ['settings.view', 'settings.manage', 'users.view']) granted.add(k);
+  for (const k of ['confirmation.rules_view', 'confirmation.rules_edit', 'users.view']) granted.add(k);
 });
 
 describe('who', () => {
-  it('reading needs settings.view, saving settings.manage — 403 with nothing written', async () => {
-    granted.delete('settings.manage');
+  it('reading needs confirmation.rules_view, saving confirmation.rules_edit — 403 with nothing written', async () => {
+    granted.delete('confirmation.rules_edit');
     expect((await put([seat(1, 'a')])).status).toBe(403);
-    granted.delete('settings.view');
+    granted.delete('confirmation.rules_view');
     expect((await GET()).status).toBe(403);
     expect(state.writes).toEqual([]);
     expect(logAudit).not.toHaveBeenCalled();

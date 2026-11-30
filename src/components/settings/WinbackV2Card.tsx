@@ -12,7 +12,7 @@ import { DAILY_FROM_HOURS, DAILY_TO_HOURS } from '@/lib/winback-daily-words';
  *
  * Off, nothing changes. On, the «ملغاة سابقاً» tab opens with a daily list: orders lost for a changed mind, a price, or five unanswered calls, and postponed orders whose date passed — each 24 to
  * 72 hours after it happened — with whoever should call and what the call came to. Nothing is offered, discounted or closed by the list; the existing offer is unchanged. The card says so,
- * because the owner cannot see that from the switch's name. Its own key. Seen by whoever opens the settings; turned by whoever holds `settings.manage` — the server asks it again.
+ * because the owner cannot see that from the switch's name. Its own key. Seen by whoever opens the settings; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
 interface WinbackV2View {
   enabled: boolean;
@@ -24,7 +24,7 @@ interface WinbackV2Answer {
 
 export function WinbackV2Card() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [state, setState] = useState<WinbackV2Answer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -85,7 +85,7 @@ export function WinbackV2Card() {
           مفعّل
         </label>
         {!canManage && (
-          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>
+          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

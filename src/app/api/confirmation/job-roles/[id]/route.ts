@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { requirePermission } from '@/lib/authorization';
+import { requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { logAudit } from '@/lib/audit';
 import { resolveAudience } from '@/lib/notification-audience';
 import { DESK_KEYS } from '@/lib/desk-readiness';
@@ -10,7 +11,7 @@ import { forgetConfirmationRules } from '@/lib/employee-numbers';
 import { readMembers, readRoleName, readShifts, rulesUsingRole } from '@/lib/confirmation-job-roles';
 
 /**
- * PATCH /api/confirmation/job-roles/[id] — `settings.manage` AND `users.view`, a role of the OPEN store.
+ * PATCH /api/confirmation/job-roles/[id] — `confirmation.rules_edit` AND `users.view`, a role of the OPEN store.
  *
  *   { action: 'save', name, memberIds, shifts }  → the role as written: its name, ALL its holders and its WHOLE weekly
  *                                                  schedule, replaced in one transaction. A new holder or shift line
@@ -26,7 +27,7 @@ function refuse(status: number, code: string, errorAr: string, extra: Record<str
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { user, companyId, storeId } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
     await requirePermission('users.view');
     if (!storeId) return refuse(400, 'STORE_REQUIRED', 'اختار متجر من فوق أول.');
     const { id } = await params;

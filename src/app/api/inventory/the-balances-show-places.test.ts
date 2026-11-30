@@ -45,6 +45,7 @@ vi.mock('@/lib/db', () => {
     if (c && typeof c === 'object' && !Array.isArray(c)) {
       const o = c as Row;
       if ('in' in o && !(o.in as unknown[]).includes(v)) return false;
+      if ('notIn' in o && (o.notIn as unknown[]).includes(v)) return false;
       if ('not' in o && (o.not === null ? v === null || v === undefined : v === o.not)) return false;
       if ('gt' in o && !((v as number) > o.gt)) return false;
       if ('lt' in o && !((v instanceof Date ? v.getTime() : (v as number)) < (o.lt instanceof Date ? o.lt.getTime() : o.lt))) return false;
@@ -56,6 +57,9 @@ vi.mock('@/lib/db', () => {
     Object.entries(w).every(([k, c]) => {
       if (c === undefined) return true;
       if (k === 'OR') return (c as Row[]).some((x) => matches(r, x));
+      if (k === 'AND') return (c as Row[]).every((x) => matches(r, x));
+      // The held lines of an order (`reservation.holdingWhere`) ask the order they belong to.
+      if (k === 'order') return (S.data.order ?? []).some((o) => o.id === r.orderId && matches(o, c as Row));
       return scalar(r[k], c);
     });
   const sortBy = (rows: Row[], orderBy?: Row | Row[]) => {
@@ -428,6 +432,22 @@ describe('2 — a placed store: the same store figures, and places that add up t
       expect(after.warehouses.map((w: Row) => w.name)).toEqual(['مخزن أ', 'مخزن ب']);
     }
     expect(split, 'no batch was ever split — the test proved nothing').toBeGreaterThan(20);
+  });
+
+  // The owner, 29/11: an order leaves the shelf the moment its waybill is printed.
+  it('«مع الشحن بلا مخزن» takes a parcel by its waybill: «جاهز للاستلام» with none is held, and not with the courier', async () => {
+    freshStore(SEEDS[0]);
+    S.data.product.push({ id: 'p-shelf', companyId: 'c1', storeId: 's1', name: 'منتج الرف', sku: 'SHELF', status: 'ACTIVE', sourceType: 'PURCHASED', basePrice: 1 });
+    S.data.warehousePlacement.push({ id: 'pl-s1', storeId: 's1', companyId: 'c1' });
+    S.reserved.set('p-shelf', 5);
+    const waiting = { storeId: 's1', confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', shippedAt: null, sourceWarehouseId: null };
+    S.data.order = [{ id: 'o-paper', ...waiting, labelPrintedAt: NOW }, { id: 'o-no-paper', ...waiting, labelPrintedAt: null }];
+    S.data.orderItem = [
+      { id: 'i-paper', orderId: 'o-paper', companyId: 'c1', productId: 'p-shelf', reservedQty: 2 },
+      { id: 'i-no-paper', orderId: 'o-no-paper', companyId: 'c1', productId: 'p-shelf', reservedQty: 3 },
+    ];
+    const row = (await json(await balancesGet())).stockSummary.find((x: Row) => x.id === 'p-shelf');
+    expect([row.places.unsourcedWithCourier, row.places.unassigned]).toEqual([2, 3]);
   });
 
   it('the runs list shows each run once, carrying its twins’ units; the twins are never listed', async () => {

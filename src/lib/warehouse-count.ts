@@ -6,9 +6,10 @@ import { offTheShelfWhere } from './order-state';
 type Tx = Prisma.TransactionClient | typeof prismaDb;
 
 /**
- * The units a COUNT takes off the shelf: «still held» (the reservation's rule) AND «off the shelf» (the counts' own line
- * of the order states, `order-state.offTheShelfWhere`: shipped, or the waybill printed). One `where` for the quick count
- * and for every figure of the count sheet — a product's, a combination's, and the parcels that name no warehouse.
+ * The units that are NOT ON THE SHELF: «still held» (the reservation's rule) AND «off the shelf» (the shelf's line of the
+ * order states, `order-state.offTheShelfWhere`: shipped, or the waybill printed). One `where` for the quick count, for
+ * every figure of the count sheet — a product's, a combination's, and the parcels that name no warehouse — and for the
+ * opening placement and the balances' «مع الشحن» (`warehouse-placement.unitsWithCourier`).
  */
 export function offShelfHoldingWhere(p: { companyId: string; storeId: string; productIds: string[] }) {
   const held = holdingWhere({ companyId: p.companyId, productId: { in: [...new Set(p.productIds)] }, storeId: p.storeId });

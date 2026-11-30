@@ -11,7 +11,7 @@ import { useCan } from '@/hooks/useCan';
  *
  * Off, the webhook answers «received» and keeps nothing. On, a person who left his details on a page of pages.zakiai.io and has not ordered is kept once, and flagged if his number already ordered the
  * same product in the last day. The card says what it does NOT do — no order is created, nothing is messaged — and that the webhook only accepts what is signed with a secret kept in the server's
- * environment. Its own key. Seen by whoever opens the settings; turned by whoever holds `settings.manage` — the server asks it again.
+ * environment. Its own key. Seen by whoever opens the settings; turned by whoever holds `confirmation.rules_edit` — the server asks it again.
  */
 interface LeadsV2View {
   enabled: boolean;
@@ -23,7 +23,7 @@ interface LeadsV2Answer {
 
 export function LeadsV2Card() {
   const toast = useToast();
-  const canManage = useCan('settings.manage');
+  const canManage = useCan('confirmation.rules_edit');
   const [state, setState] = useState<LeadsV2Answer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -84,7 +84,7 @@ export function LeadsV2Card() {
           مفعّل
         </label>
         {!canManage && (
-          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «إعدادات النظام الحسّاسة».</p>
+          <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تعديل قواعد مركز التأكيد وإرجاع نسخها».</p>
         )}
       </CardContent>
     </Card>

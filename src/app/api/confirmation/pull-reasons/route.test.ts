@@ -80,7 +80,7 @@ describe('the counts', () => {
 });
 
 describe('who asks, and for which stores', () => {
-  it.each(['settings.view', 'team.monitor'])('without «%s» nothing is read', async (missing) => {
+  it.each(['confirmation.rules_view', 'team.monitor'])('without «%s» nothing is read', async (missing) => {
     requirePermission.mockImplementation(async (key: string) => {
       if (key === missing) throw new Error('Forbidden: missing permission');
       return {};

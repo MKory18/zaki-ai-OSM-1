@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { apiErrorResponse } from '@/lib/api-error';
 import { can, requirePermission } from '@/lib/authorization';
+import { requireRulesView, requireRulesEdit } from '@/lib/confirmation-center/rules-doors';
 import { rateLimit } from '@/lib/rate-limit';
 import { logAudit } from '@/lib/audit';
 import { resolveAudience } from '@/lib/notification-audience';
@@ -15,10 +16,10 @@ import { activeRuleRoleUse } from '@/lib/confirmation-own-rules';
 /**
  * GET/POST /api/confirmation/job-roles — «أدوار المتجر والمناوبات» on the rules page, for the open store.
  *
- *  · GET (`settings.view` AND `users.view` — the keys of «مين مربوطة», since it names people) → the store's job roles, each
+ *  · GET (`confirmation.rules_view` AND `users.view` — the keys of «مين مربوطة», since it names people) → the store's job roles, each
  *    with its holders, its weekly schedule, who is on its shift NOW (the store's clock) and the running rules that name
  *    it; the store's confirmation desk (whom a role may hold); the weekdays; whether the viewer may edit.
- *  · POST (`settings.manage` — the rules page's edit key — AND `users.view`) `{ name }` → a new, empty role.
+ *  · POST (`confirmation.rules_edit` — the rules page's edit key — AND `users.view`) `{ name }` → a new, empty role.
  * A role grants nothing (`store-roles.ts`). There is no DELETE: a role is stopped from `…/[id]`.
  */
 
@@ -33,7 +34,7 @@ function refuse(status: number, code: string, errorAr: string, extra: Record<str
 export async function GET() {
   try {
     const { user, companyId, storeId, country } = await requireContext();
-    const viewer = await requirePermission('settings.view');
+    const viewer = await requireRulesView();
     await requirePermission('users.view');
     const limit = rateLimit(`job-roles:${user.id}`, REQUESTS_PER_WINDOW, WINDOW_MS);
     if (!limit.allowed) return refuse(429, 'RATE_LIMITED', TOO_MANY);
@@ -80,7 +81,7 @@ export async function GET() {
       people: desk.map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name, 'ar')),
       weekdays: WEEKDAYS_AR,
       storeId,
-      canEdit: can(viewer, 'settings.manage'),
+      canEdit: can(viewer, 'confirmation.rules_edit'),
     });
   } catch (error) {
     return apiErrorResponse(error);
@@ -90,7 +91,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const { user, companyId, storeId } = await requireContext();
-    await requirePermission('settings.manage');
+    await requireRulesEdit();
     await requirePermission('users.view');
     const limit = rateLimit(`job-roles-save:${user.id}`, REQUESTS_PER_WINDOW, WINDOW_MS);
     if (!limit.allowed) return refuse(429, 'RATE_LIMITED', TOO_MANY);
