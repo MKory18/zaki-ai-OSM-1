@@ -15,6 +15,7 @@ export {
   fieldOptions,
   operatorByKey,
   sortPieceByKey,
+  wiredOnly,
 } from './registry';
 export type {
   ActionDef,
@@ -27,6 +28,7 @@ export type {
   Operand,
   Operator,
   OptionReaders,
+  Registry,
   SortPieceDef,
   SortPieceKey,
 } from './registry';

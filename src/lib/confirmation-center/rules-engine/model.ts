@@ -206,6 +206,8 @@ function readScalar(field: FieldDef, raw: unknown, at: string): Scalar {
   switch (field.type) {
     case 'bool':
       return typeof raw === 'boolean' ? raw : refuse(at, `«${field.labelAr}» بتاخد صح أو غلط`);
+    case 'decimal':
+      return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 100_000_000 && Math.round(raw * 1000) / 1000 === raw ? raw : refuse(at, `«${field.labelAr}» بتاخد رقم موجب بحد أقصى 3 خانات عشرية`);
     case 'number':
     case 'minutes':
     case 'weekday':
@@ -377,9 +379,17 @@ function readParam(def: ParamDef, raw: unknown, at: string): unknown {
       return typeof raw === 'string' && def.values?.includes(raw) ? raw : bad('قيمة من الخيارات');
     case 'textList':
       return Array.isArray(raw) && raw.length <= (def.max ?? 50) && new Set(raw).size === raw.length && raw.every((s) => typeof s === 'string' && s.length >= 1 && s.length <= 120) ? raw : bad('قائمة نصوص قصيرة بلا تكرار');
+    case 'ranges':
+      return readRanges(raw, at, def);
     case 'stack':
       return readStack(raw, at);
   }
+}
+
+function readRanges(raw: unknown, at: string, def: ParamDef): { from: number; to: number }[] {
+  const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100_000_000 && Math.round(n * 1000) / 1000 === n;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > (def.max ?? 20)) return refuse(at, `«${def.labelAr}» من 1 لـ${def.max ?? 20} نطاق`);
+  return raw.map((r) => (isObject(r) && Object.keys(r).length === 2 && fine(r.from) && fine(r.to) && r.from <= r.to ? { from: r.from, to: r.to } : refuse(at, 'النطاق: من وإلى أرقام موجبة، والأول ما بيكبر التاني')));
 }
 
 function readParams(defs: readonly ParamDef[], raw: Record<string, unknown>, at: string, skip: readonly string[]): Record<string, unknown> {

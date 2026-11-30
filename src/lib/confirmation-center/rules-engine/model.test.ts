@@ -36,7 +36,7 @@ describe('the three example rules from the program all validate', () => {
       filters: cond('order.age', 'olderThan', 3 * 24 * 60),
       then: [
         { action: 'PULL', buckets: ['RETURNS'], stack: { none: false, pieces: [{ piece: 'OLDEST', on: true, params: {} }] } },
-        { action: 'QUOTA', bucket: 'RETURNS', per: 'RUN', amount: 20 },
+        { action: 'QUOTA', bucket: 'RETURNS', per: 'RUN', limit: 20 },
       ],
       end: { count: 20 },
       oneOff: true,
@@ -111,7 +111,7 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ then: [{ action: 'PULL', buckets: ['RETURNS'], stack: { none: false, pieces: [{ piece: 'FRESH_UNDER', on: true, params: { minutes: 5 } }] } }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'OLDEST', on: true, params: {} }, { piece: 'OLDEST', on: false, params: {} }] } }] }));
     refused(base({ then: [{ action: 'MOVE', from: 'NEW', to: 'NEW' }] }));
-    refused(base({ then: [{ action: 'QUOTA', per: 'FOREVER', amount: 1 }] }));
+    refused(base({ then: [{ action: 'QUOTA', per: 'FOREVER', limit: 1 }] }));
     refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], surprise: 1 }] }));
     refused(base({ blend: 'ORDER', then: [{ action: 'MOVE', from: 'NEW', to: 'RETURNS' }] }));
     refused(base({ blend: 'MIX' }));
@@ -130,12 +130,23 @@ describe('the validators refuse each bad shape, in one Arabic sentence', () => {
     refused(base({ end: {} }));
     refused(base({ oneOff: true, end: null }));
   });
+  it('the order value filters and orders: a decimal bound, ranges in order; bad ones are refused', () => {
+    expect(validateRule(base({ filters: cond('order.value', 'between', [21, 35.5]) })).ok).toBe(true);
+    refused(base({ filters: cond('order.value', 'is', 21) }));
+    refused(base({ filters: cond('order.value', 'gt', -1) }));
+    refused(base({ filters: cond('order.value', 'gt', 1.2345) }));
+    const stack = (ranges: unknown) => ({ none: false, pieces: [{ piece: 'VALUE_RANGE_FIRST', on: false, params: { ranges } }] });
+    expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 21, to: 35 }, { from: 0, to: 20.5 }]) }] })).ok).toBe(true);
+    refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([]) }] }));
+    refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 9, to: 1 }]) }] }));
+    refused(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: stack([{ from: 1, to: 9, price: 3 }]) }] }));
+  });
   it('accepts an event with its number, an explicit «بلا», and each of the eight actions', () => {
     expect(validateRule(base({ when: { kind: 'EVENT', event: 'QUEUE_OVER', threshold: 50 } })).ok).toBe(true);
     expect(validateRule(base({ then: [{ action: 'PULL', buckets: ['NEW'], stack: { none: true, pieces: [] } }] })).ok).toBe(true);
     const sample: Record<string, Record<string, unknown>> = {
       PULL: { buckets: ['NEW'], stack: { none: false, pieces: [{ piece: 'SOURCE_RANK', on: false, params: { ranking: ['Facebook Ads', 'Manual'] } }] } },
-      QUOTA: { per: 'DAY', amount: 'UNLIMITED' },
+      QUOTA: { per: 'DAY', limit: 'UNLIMITED' },
       LIST: { bucket: 'WINBACK_OLD', listNameAr: 'قائمة الاسترجاع' },
       MOVE: { from: 'NEW', to: 'ISSUES' },
       POSTPONE: { bucket: 'NEW', minutes: 30 },

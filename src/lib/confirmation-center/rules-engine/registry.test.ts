@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -20,6 +20,7 @@ import {
   type Operand,
   type OptionReaders,
   type Value,
+  wiredOnly,
 } from './registry';
 
 const HAS_ARABIC = /[؀-ۿ]/;
@@ -85,7 +86,7 @@ describe('every field of the registry', () => {
   });
   it('covers the four nouns and the order fields the program names', () => {
     expect(new Set(FIELDS.map((f) => f.noun))).toEqual(new Set(['ORDER', 'AGENT', 'QUEUE', 'TIME']));
-    for (const key of ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.cancelReason', 'order.region', 'order.attempts', 'order.lastOutcome', 'order.promisedIn', 'agent.role', 'agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date']) {
+    for (const key of ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.cancelReason', 'order.region', 'order.attempts', 'order.lastOutcome', 'order.promisedIn', 'order.value', 'agent.role', 'agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date']) {
       expect(FIELDS.some((f) => f.key === key), key).toBe(true);
     }
     for (const b of BUCKET_KEYS) for (const key of [`agent.doneToday.${b}`, `agent.quotaLeft.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]) expect(FIELDS.some((f) => f.key === key), key).toBe(true);
@@ -93,7 +94,7 @@ describe('every field of the registry', () => {
   it('reads its value from the facts, and a missing noun reads as null', () => {
     const zero = Object.fromEntries(BUCKET_KEYS.map((b) => [b, 0])) as Record<(typeof BUCKET_KEYS)[number], number>;
     const facts: Facts = {
-      order: { bucket: 'NEW', confirmationStatus: 'NEW', ageMinutes: 90, source: 'Facebook Ads', channelKind: 'FACEBOOK', productId: 'p1', offerId: null, cancelReason: null, regionId: 'r1', attempts: 2, lastOutcome: 'NO_ANSWER', promisedInMinutes: -5 },
+      order: { bucket: 'NEW', confirmationStatus: 'NEW', ageMinutes: 90, source: 'Facebook Ads', channelKind: 'FACEBOOK', productId: 'p1', offerId: null, cancelReason: null, regionId: 'r1', attempts: 2, lastOutcome: 'NO_ANSWER', promisedInMinutes: -5, value: 27.5, currency: 'JOD' },
       agent: { role: 'confirmer', inShift: true, inHand: 3, doneToday: { ...zero, NEW: 7 }, quotaLeft: { ...zero, NEW: 93, RETURNS: null } },
       queue: { count: { ...zero, NEW: 12 }, oldestAgeMinutes: { ...zero, NEW: 300 } },
       time: { hour: 14, weekday: 2, date: '2026-12-01' },
@@ -102,6 +103,7 @@ describe('every field of the registry', () => {
     expect(by('order.age').read(facts)).toBe(90);
     expect(by('order.source').read(facts)).toBe('Facebook Ads');
     expect(by('order.offer').read(facts)).toBeNull();
+    expect(by('order.value').read(facts)).toBe(27.5);
     expect(by('agent.doneToday.NEW').read(facts)).toBe(7);
     expect(by('agent.quotaLeft.RETURNS').read(facts)).toBeNull();
     expect(by('queue.count.NEW').read(facts)).toBe(12);
@@ -137,6 +139,51 @@ describe('guard: no registry field reaches a customer, a price or an order value
   });
 });
 
+describe('the order value is read-only, and nothing in the registry can write money', () => {
+  it('order.value takes the numeric comparisons only, and its piece starts OFF', () => {
+    const f = FIELDS.find((x) => x.key === 'order.value')!;
+    expect(f.type).toBe('decimal');
+    expect([...f.operators].sort()).toEqual(['between', 'gt', 'gte', 'lt', 'lte']);
+    expect(SORT_PIECES.find((p) => p.key === 'VALUE_RANGE_FIRST')!.defaultOn).toBe(false);
+  });
+  it('no action parameter or ordering parameter is a money field, and no entry carries a writer', () => {
+    const MONEY = /price|total|value|money|cod|fee|discount|currency|cash|refund|commission/i;
+    for (const a of ACTIONS) for (const p of a.params) expect(p.key, `${a.key}.${p.key}`).not.toMatch(MONEY);
+    for (const piece of SORT_PIECES) for (const p of piece.params) expect(p.key, `${piece.key}.${p.key}`).toMatch(/^(ranking|excluded|from|to|minutes|percent|ranges)$/);
+    for (const entry of [...FIELDS, ...ACTIONS, ...SORT_PIECES, ...BUCKETS, ...OPERATORS, ...EVENTS]) {
+      for (const k of Object.keys(entry)) expect(k, `${entry.key}.${k}`).not.toMatch(/^(write|set|update|apply|save)/i);
+    }
+  });
+});
+
+describe('wired or planned: the editor lists only what really works', () => {
+  const all = { fields: FIELDS, buckets: BUCKETS, operators: OPERATORS, sortPieces: SORT_PIECES, actions: ACTIONS, events: EVENTS };
+  const entries = [...FIELDS, ...BUCKETS, ...OPERATORS, ...SORT_PIECES, ...ACTIONS, ...EVENTS];
+  it('every entry has a status; WIRED needs a proof that is an existing test file; PLANNED has none', () => {
+    for (const e of entries) {
+      expect(['PLANNED', 'WIRED'], e.key).toContain(e.status);
+      if (e.status === 'WIRED') {
+        expect(e.proof, `${e.key}: WIRED without proof`).toBeTruthy();
+        expect(existsSync(join(__dirname, '../../../..', e.proof!)), `${e.key}: proof is not a file`).toBe(true);
+        expect(e.proof).toMatch(/\.test\.tsx?$/);
+      } else {
+        expect(e.proof).toBeUndefined();
+      }
+    }
+  });
+  it('in RE1a everything is PLANNED, so the editor lists nothing yet', () => {
+    expect(entries.every((e) => e.status === 'PLANNED')).toBe(true);
+    const out = wiredOnly(all);
+    for (const list of Object.values(out)) expect(list).toEqual([]);
+  });
+  it('wiredOnly keeps a wired entry and drops the planned ones', () => {
+    const one = { ...FIELDS[0], status: 'WIRED' as const, proof: 'x.test.ts' };
+    const out = wiredOnly({ ...all, fields: [one, FIELDS[1]] });
+    expect(out.fields).toEqual([one]);
+    expect(out.actions).toEqual([]);
+  });
+});
+
 describe('every bucket, piece and action', () => {
   it('has all seven buckets, with sort keys from the pieces', () => {
     expect(BUCKETS.map((b) => b.key)).toEqual([...BUCKET_KEYS]);
@@ -146,7 +193,7 @@ describe('every bucket, piece and action', () => {
       for (const k of b.sortKeys) expect(SORT_PIECE_KEYS).toContain(k);
     }
   });
-  it('has all seven ordering pieces, labelled, with params that carry a label', () => {
+  it('has all eight ordering pieces, labelled, with params that carry a label', () => {
     expect(SORT_PIECES.map((p) => p.key).sort()).toEqual([...SORT_PIECE_KEYS].sort());
     for (const p of SORT_PIECES) {
       expect(HAS_ARABIC.test(p.labelAr)).toBe(true);
