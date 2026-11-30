@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { placeStore, previewPlacement, PlacementRefused, RECOUNT_FIRST_AR, type PlacementCount } from './warehouse-placement';
+import { placeStore, previewPlacement, unitsWithCourier, PlacementRefused, RECOUNT_FIRST_AR, type PlacementCount } from './warehouse-placement';
+import { expectedInWarehouse } from './warehouse-count';
 import { reserveOrderLines } from './reservation';
 
 /**
@@ -250,7 +251,8 @@ function randomStore(seed: number) {
 
 const GONE = ['SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'PARTIALLY_DELIVERED', 'FAILED_DELIVERY', 'RETURN_REQUESTED', 'RETURNED'];
 const holds = (o: Row) => o.storeId === S && !['REJECTED', 'CANCELLED'].includes(o.confirmationStatus) && !['DELIVERED', 'CANCELLED'].includes(o.shippingStatus);
-const left = (o: Row) => !!o.shippedAt || GONE.includes(o.shippingStatus) || !!o.labelPrintedAt || o.shippingStatus === 'READY_FOR_PICKUP';
+// The owner, 29/11: off the shelf from the printed waybill, or shipped and past it. «جاهز للاستلام» alone is still on the shelf.
+const left = (o: Row) => !!o.shippedAt || GONE.includes(o.shippingStatus) || !!o.labelPrintedAt;
 
 function heldBy(data: Record<string, Row[]>, productId: string, also: (o: Row) => boolean = () => true) {
   let n = 0;
@@ -573,7 +575,7 @@ describe('how the units are divided — warehouses in the order given, oldest ba
 
   it('the courier’s units are the newest and stay in the batch row; the placed part leaves as a twin', async () => {
     const data = oneProductStore([baseBatch('b1', 10, 2)], {
-      order: [{ id: 'o1', storeId: S, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', shippedAt: null, labelPrintedAt: null }],
+      order: [{ id: 'o1', storeId: S, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', shippedAt: null, labelPrintedAt: new Date() }],
       orderItem: [{ id: 'i1', orderId: 'o1', companyId: C, productId: 'p0', reservedQty: 3 }],
     });
     await press(makeDb(data).tx, [{ warehouseId: 'w1', lines: [{ productId: 'p0', quantity: 7 }] }]);
@@ -599,6 +601,36 @@ describe('how the units are divided — warehouses in the order given, oldest ba
     });
     const plan = await previewPlacement(makeDb(data).root, { companyId: C, storeId: S, counts: [] });
     expect(plan.rows[0]).toMatchObject({ onHand: 10, withCourier: 3, toPlace: 7 });
+  });
+
+  // The owner, 29/11: an order leaves the shelf the moment its waybill is printed. A parcel gets «جاهز للاستلام» when it
+  // joins a shipment, before any paper exists, so the person placing the store finds its units in front of her.
+  it('«جاهز للاستلام» with NO waybill is on the shelf: it is not with the courier, and its units are counted and placed', async () => {
+    const data = oneProductStore([baseBatch('b1', 10, 2)], {
+      order: [{ id: 'o1', storeId: S, confirmationStatus: 'CONFIRMED', shippingStatus: 'READY_FOR_PICKUP', shippedAt: null, labelPrintedAt: null }],
+      orderItem: [{ id: 'i1', orderId: 'o1', companyId: C, productId: 'p0', reservedQty: 3 }],
+      orderAddOn: [{ id: 'a1', orderId: 'o1', companyId: C, productId: 'p0', reservedQty: 2 }],
+    });
+    const { plan } = await press(makeDb(data).tx, [{ warehouseId: 'w1', lines: [{ productId: 'p0', quantity: 10 }] }]);
+    expect(plan.rows[0]).toMatchObject({ onHand: 10, withCourier: 0, toPlace: 10, difference: 0 });
+    expect(data.productionBatch.map((b) => [b.warehouseId, b.quantityRemaining])).toEqual([['w1', 10]]);
+  });
+
+  it('the placement and the counts draw one line: for every state, with and without a waybill, they take the same units off', async () => {
+    for (const shippingStatus of SHIPPING) {
+      for (const labelPrintedAt of [null, new Date('2026-11-01')]) {
+        for (const shippedAt of [null, new Date('2026-11-01')]) {
+          const data = oneProductStore([baseBatch('b1', 10, 2, { warehouseId: 'w1', inTransitTransferId: null })], {
+            order: [{ id: 'o1', companyId: C, storeId: S, sourceWarehouseId: 'w1', confirmationStatus: 'CONFIRMED', shippingStatus, shippedAt, labelPrintedAt }],
+            orderItem: [{ id: 'i1', orderId: 'o1', companyId: C, productId: 'p0', reservedQty: 3 }],
+          });
+          const { tx } = makeDb(data);
+          const placement = (await unitsWithCourier(tx, { companyId: C, storeId: S, productIds: ['p0'] })).get('p0') ?? 0;
+          const count = (await expectedInWarehouse(tx, { companyId: C, storeId: S, productId: 'p0', warehouseId: 'w1' })).withCourier;
+          expect([shippingStatus, !!labelPrintedAt, !!shippedAt, placement]).toEqual([shippingStatus, !!labelPrintedAt, !!shippedAt, count]);
+        }
+      }
+    }
   });
 
   it('a product with no stock at all: a row of zeros, placed by a count of zero', async () => {

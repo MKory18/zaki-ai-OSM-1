@@ -30,6 +30,11 @@ import { EXIT_REASONS } from './stock-exit-reasons';
  * `{ kind: 'BETWEEN_COUNTRIES' }`. New: 400 TO_OTHER_COUNTRY with its sentence and no extra — transfers across stores and
  * countries are built, and such a warehouse holds none of this store's goods. Every other answer, row, write and lock of
  * the frozen file is main's, untouched.
+ *
+ * 30/11: the frozen file is untouched. The placement's line moved on purpose (the owner, 29/11: off the shelf from the
+ * printed waybill), so «جاهز للاستلام» with no waybill is on the shelf now. Here every such order of the random stores
+ * carries a waybill: for it main's line and today's are the same, so main's frozen answer is still the answer. The case
+ * with no waybill is pinned in `warehouse-placement.test.ts`.
  */
 
 const H = vi.hoisted(() => ({ hex: 0 }));
@@ -142,6 +147,9 @@ function world(r: () => number) {
       // Some orders are sourced from a warehouse (W4a) — their reserved units are not free there.
       sourceWarehouseId: placedLater ? (r() < 0.5 ? 'w1' : 'w2') : null,
     });
+    // No random number is drawn here, so the stores stay the ones the frozen file was written from (see the header).
+    const added = data.order[data.order.length - 1];
+    if (added.shippingStatus === 'READY_FOR_PICKUP') added.labelPrintedAt = new Date('2026-10-02T00:00:00Z');
     data.orderItem.push({ id: `oi${o}`, orderId: `o${o}`, companyId: C, productId: `p${int(nProducts)}`, reservedQty: int(4) });
     if (r() < 0.3) data.orderAddOn.push({ id: `oa${o}`, orderId: `o${o}`, companyId: C, productId: `p${int(nProducts)}`, reservedQty: int(3) });
   }
