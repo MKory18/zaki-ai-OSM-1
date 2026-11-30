@@ -64,7 +64,9 @@ Wave 1 has 14 independent rows (R1, E1, S3, W6, A7, R5, R5-plan, D4×6, B0) — 
 ## Status — 30/11 (orchestrator; the source of truth is the PR)
 
 **Merged (confirmation work):** F0 #505 · R1 #507 · E1 #513 · D4-journey #515 · X1 #516 · W6 #510 · D4-strip #514 · X6 #517 · D4-mode #519 · X7 #523 · S3 #509 · D4-board #520 · S3b #524 · D4-manual #521 · X4 #526 · A7 #511 · R5 #508 · D4-list #527 · X2 #533 · Z1 #534. Docs: B0 #518, deploy logs #522/#525.
-**In flight:** R5-plan #531 (merge main, CI) → X3 (mounts `PlanBuilder` and `WinbackRulesSection` in the rules center) → PARITY.
+**Merged after that:** R5-plan #531 · X3 #535 · PARITY fixes PX1–PX9 (#538–#546) · PY3 #549 · PY4 #550 · PZ-B #552 · PZ-A #553. Reports: PARITY #537, PARITY-2 #548, PARITY-3 #551, PARITY-4 #554.
+**PARITY result (round 4, main `211d03ef`): 107 PASS / 0 FAIL** — `docs/agents/PARITY_REPORT_4.md`. Two rows are «PASS (documented limit)»: the queue-health card only draws when «أولوية الطابور» is ON; the per-agent hand limit is shown as the general limit with «خصّصها» opening special rules (the frozen rules model has no per-agent field). Deploy line: `DEPLOY.md` دفعة 5.
+**In flight:** nothing. Next: the owner's Redeploy → health 10 min → girls' switch ON after 22:00 Damascus (PART A) with one-click OFF.
 **Out of scope (owner, 30/11):** the backlog. BK rows are not taken; #529, #530, #532 stay open and unmerged; BK sessions archived.
 
 ### PARITY — the last row (owner decision, final gate)
@@ -81,3 +83,5 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 7. R5 review: the duplicate `/api/settings/confirmation-center/mode` door was deleted (D4-mode is the single mode door); the new forced-hour refusal in the old special-rules doors is gated on `agentFlowOn`; SaveBar test is required. Switching a store INTO AI needs full access (X2).
 8. BK-40 measured: 800/900 already render as the 700 face from the same two files (63,784 B), zero pixel diff — nothing to lazy-load, look kept as is. BK-161 decided role-based (owner of the order, confirmation team-lead, owner/admin); `#532` is open, unmerged (backlog out of scope).
 9. #534 was merged with **squash** (a build folder had been committed in its history by mistake).
+10. PARITY FAIL 9 was first judged «keep as is», then **built per the owner's override** (PX9 #543): a paired phone's reading unlocks «ما ردّ» (card, and since #552 the open sheet), the timer stays the fallback for unpaired phones, proof enforced on the server; 2.12(a)/(b) unchanged (no minimum ring time, no supervisor alert).
+11. The shell promo «جرّب الشكل الجديد» (#550) and the install bar «ثبّت النظام» (#553) are not rendered on `/confirmation/mine` and `/confirmation/distribution`; everywhere else byte-identical.
