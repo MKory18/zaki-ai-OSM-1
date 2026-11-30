@@ -72,7 +72,7 @@ export const LIVE_RULES: WeekRules = {
   centerSaved: false,
 };
 
-export function seed(mem: MemoryDb, ids: { companyId: string; storeId: string }, rules: WeekRules): void {
+export function seed(mem: MemoryDb, ids: { companyId: string; storeId: string }, rules: WeekRules = LIVE_RULES): void {
   const { companyId, storeId } = ids;
   mem.insert('company', {
     id: companyId,
@@ -256,7 +256,7 @@ export async function runWeek(
     const answer = await doors.contact(agent, orderId, body, now);
     if (answer.status !== 200) {
       count(`call-refused:${answer.body.code ?? answer.status}`);
-      say(now, `${agent} ${numberOf(orderId)} ${body.result} ✗ ${answer.body.code ?? answer.status}`);
+      say(now, `${agent} ${numberOf(orderId)} ${body.result} refused ${answer.body.code ?? answer.status}`);
     }
     return answer;
   }
@@ -380,7 +380,7 @@ export async function runWeek(
       const routedEmpty = code === 'QUEUE_EMPTY' && String(answer.body.error).includes('قاعدة توزيع');
       if (routedEmpty) count('refused:ROUTED_EMPTY');
       // An empty answer is said once until her answer changes, so the transcript stays readable.
-      const said = `${agent} pull ✗ ${routedEmpty ? 'ROUTED_EMPTY' : code}${answer.body.orderNumber ? ` ${answer.body.orderNumber}` : ''}`;
+      const said = `${agent} pull refused ${routedEmpty ? 'ROUTED_EMPTY' : code}${answer.body.orderNumber ? ` ${answer.body.orderNumber}` : ''}`;
       say(now, said);
       run.transcript.push(...side);
 
@@ -448,3 +448,6 @@ export async function runWeek(
   run.transcript.push(`END ${Object.keys(ends).sort().map((k) => `${k}=${ends[k]}`).join(' · ')}`);
   return run;
 }
+
+/** What a played week hands back — the transcript, the counts and the extremes the checks read. */
+export type PlayedWeek = Awaited<ReturnType<typeof runWeek>>;

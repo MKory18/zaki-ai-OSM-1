@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SessionUser } from '@/types/auth';
 import { storeCenterOf } from '../store-settings';
 import { memoryDb, type MemoryDb, type MemoryOptions, type Row } from './memory-db';
-import { AGENTS, COUNTRY, LIVE_RULES, SUPERVISOR, canPullAt, runWeek, seed, type Doors, type WeekRules, type WeekRun } from './week';
+import { AGENTS, COUNTRY, LIVE_RULES, SUPERVISOR, canPullAt, runWeek, seed, type Doors, type PlayedWeek, type WeekRules } from './week';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -84,7 +84,7 @@ let contactDoor: (req: Request, ctx: { params: Promise<{ id: string }> }) => Pro
 const warnings: string[] = [];
 let runs = 0;
 
-interface Played extends WeekRun {
+interface Played extends PlayedWeek {
   mem: MemoryDb;
   ids: { companyId: string; storeId: string };
 }

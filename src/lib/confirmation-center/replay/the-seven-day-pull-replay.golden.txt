@@ -6,7 +6,7 @@ D1 10:03:48 ألف #001 CONFIRM
 D1 10:04:23 جيم #002 NO_ANSWER 1/5 due D1 10:34:23 returned
 D1 10:09:31 ألف pull → #003 NEW NEW
     held #004 for ألف HELD_WITH_HIS_OTHER_ORDER
-D1 10:10:05 ألف pull ✗ UNTOUCHED_ORDER #003
+D1 10:10:05 ألف pull refused UNTOUCHED_ORDER #003
 D1 10:11:07 جيم pull → #005 NEW NEW
 D1 10:11:37 ألف #003 NO_ANSWER 1/5 due D1 10:41:37 returned
 D1 10:13:03 جيم #005 REJECT
@@ -62,22 +62,22 @@ D1 12:01:49 ألف #019 NO_ANSWER 1/5 due D1 12:31:49 returned
 D1 12:03:22 جيم pull → #010 RETRY_DUE BACKLOG
 D1 12:06:13 جيم #010 BUSY 2/5 due D1 14:06:13 returned
 D1 12:09:48 ألف pull → #020 NEW NEW
-D1 12:10:57 ألف pull ✗ UNTOUCHED_ORDER #020
+D1 12:10:57 ألف pull refused UNTOUCHED_ORDER #020
 D1 12:12:37 ألف #020 NO_ANSWER 1/5 due D1 12:42:37 returned
 D1 12:14:06 جيم pull → #007 RETRY_DUE BACKLOG
 D1 12:17:16 جيم pull → #015 RETRY_DUE BACKLOG
 D1 12:20:43 ألف pull → #014 RETRY_DUE BACKLOG
-D1 12:21:56 جيم pull ✗ QUEUE_EMPTY
+D1 12:21:56 جيم pull refused QUEUE_EMPTY
 D1 12:22:58 ألف #014 CONFIRM
 D1 12:25:07 جيم #007 NO_ANSWER 2/5 due D1 14:25:07 returned
-D1 12:26:59 جيم pull ✗ QUEUE_EMPTY
+D1 12:26:59 جيم pull refused QUEUE_EMPTY
 D1 12:28:37 جيم #015 POSTPONE until D1 16:28:52 returned
-D1 12:30:53 ألف pull ✗ QUEUE_EMPTY
+D1 12:30:53 ألف pull refused QUEUE_EMPTY
 D1 12:33:09 جيم pull → #021 NEW NEW
 D1 12:39:58 جيم pull → #019 RETRY_DUE BACKLOG
-D1 12:40:41 ألف pull ✗ QUEUE_EMPTY
+D1 12:40:41 ألف pull refused QUEUE_EMPTY
 D1 12:47:51 جيم pull → #020 RETRY_DUE BACKLOG
-D1 12:48:33 ألف pull ✗ QUEUE_EMPTY
+D1 12:48:33 ألف pull refused QUEUE_EMPTY
 D1 12:57:13 جيم pull → #002 RETRY_DUE BACKLOG
     released #021 from جيم AUTO_RELEASE_IDLE_RETURNED
 D1 13:00:07 باء بداية الدوام
@@ -93,12 +93,12 @@ D1 13:08:19 باء pull → #023 NEW NEW
 D1 13:11:22 باء #023 NO_ANSWER 1/5 due D1 13:41:22 returned
 D1 13:11:23 جيم pull → #020 RETRY_DUE BACKLOG
 D1 13:13:06 جيم #020 FOLLOW_UP until D1 15:13:26 returned
-D1 13:15:32 باء pull ✗ QUEUE_EMPTY
+D1 13:15:32 باء pull refused QUEUE_EMPTY
 D1 13:20:15 جيم pull → #008 RETRY_DUE BACKLOG
 D1 13:21:54 جيم #008 NO_ANSWER 3/5 due D2 11:00:00 returned
 D1 13:27:33 باء pull → #019 RETRY_DUE BACKLOG
     released #019 from ألف AUTO_RELEASE_IDLE_RETURNED
-D1 13:30:34 جيم pull ✗ QUEUE_EMPTY
+D1 13:30:34 جيم pull refused QUEUE_EMPTY
 D1 13:35:10 باء pull → #022 RETRY_DUE BACKLOG
 D1 13:37:29 باء #022 NO_ANSWER 2/5 due D1 15:37:29 returned
 D1 13:40:26 جيم pull → #024 NEW NEW
@@ -124,7 +124,7 @@ D1 14:15:25 ألف pull → #016 OLDEST BACKLOG
     released #016 from جيم AUTO_RELEASE_IDLE_RETURNED
 D1 14:16:58 جيم pull → #019 RETRY_DUE BACKLOG
     released #019 from باء AUTO_RELEASE_IDLE_RETURNED
-D1 14:17:23 باء pull ✗ QUEUE_EMPTY
+D1 14:17:23 باء pull refused QUEUE_EMPTY
 D1 14:18:03 ألف #016 CONFIRM
 D1 14:20:03 جيم #019 UNDECIDED
 D1 14:26:37 ألف pull → #025 RETRY_DUE BACKLOG
@@ -133,124 +133,124 @@ D1 14:28:22 باء pull → #007 RETRY_DUE BACKLOG
 D1 14:28:34 ألف #025 CONFIRM
 D1 14:30:26 باء #007 NO_ANSWER 3/5 due D2 11:00:00 returned
 D1 14:30:30 جيم #028 UNDECIDED
-D1 14:32:54 جيم pull ✗ QUEUE_EMPTY
-D1 14:35:37 باء pull ✗ QUEUE_EMPTY
+D1 14:32:54 جيم pull refused QUEUE_EMPTY
+D1 14:35:37 باء pull refused QUEUE_EMPTY
 D1 14:36:12 جيم #019 NO_ANSWER 2/5 due D1 16:36:12 returned
-D1 14:37:32 ألف pull ✗ QUEUE_EMPTY
-D1 14:38:44 جيم pull ✗ QUEUE_EMPTY
+D1 14:37:32 ألف pull refused QUEUE_EMPTY
+D1 14:38:44 جيم pull refused QUEUE_EMPTY
 D1 14:40:37 جيم #028 UNDECIDED
 D1 14:46:55 باء pull → #029 NEW NEW
 D1 14:48:18 باء #029 CONFIRM
 D1 14:49:22 جيم pull → #024 PROMISE BACKLOG
-D1 14:50:09 جيم pull ✗ QUEUE_EMPTY
-D1 14:50:39 ألف pull ✗ QUEUE_EMPTY
+D1 14:50:09 جيم pull refused QUEUE_EMPTY
+D1 14:50:39 ألف pull refused QUEUE_EMPTY
 D1 14:52:08 جيم #028 NO_ANSWER 1/5 due D1 15:22:08 returned
-D1 14:57:06 باء pull ✗ QUEUE_EMPTY
-D1 14:58:28 جيم pull ✗ QUEUE_EMPTY
+D1 14:57:06 باء pull refused QUEUE_EMPTY
+D1 14:58:28 جيم pull refused QUEUE_EMPTY
     held #030 for ألف HELD_FOR_AGENT
 D1 15:00:21 دال بداية الدوام
 D1 15:01:16 ألف pull → #030 HELD_FOR_HER NEW
 D1 15:01:44 جيم #024 CONFIRM
-D1 15:02:36 دال pull ✗ ROUTED_EMPTY
+D1 15:02:36 دال pull refused ROUTED_EMPTY
 D1 15:03:52 ألف #030 POSTPONE until D2 13:04:22 returned
 D1 15:07:07 ألف pull → #031 HELD_FOR_HER NEW
     held #031 for ألف HELD_FOR_AGENT
 D1 15:08:00 باء pull → #032 NEW NEW
-D1 15:08:12 جيم pull ✗ ROUTED_EMPTY
+D1 15:08:12 جيم pull refused ROUTED_EMPTY
 D1 15:08:58 ألف #031 NO_ANSWER 1/5 due D1 15:38:58 returned
 D1 15:09:26 باء #032 CONFIRM
-D1 15:10:49 دال pull ✗ ROUTED_EMPTY
+D1 15:10:49 دال pull refused ROUTED_EMPTY
 D1 15:13:32 باء pull → #020 PROMISE BACKLOG
 D1 15:14:59 باء #020 BUSY 2/5 due D1 17:14:59 returned
-D1 15:15:32 ألف pull ✗ QUEUE_EMPTY
-D1 15:18:06 باء pull ✗ QUEUE_EMPTY
+D1 15:15:32 ألف pull refused QUEUE_EMPTY
+D1 15:18:06 باء pull refused QUEUE_EMPTY
     held #033 for ألف HELD_FOR_AGENT
-D1 15:18:23 جيم pull ✗ ROUTED_EMPTY
-D1 15:23:10 دال pull ✗ ROUTED_EMPTY
+D1 15:18:23 جيم pull refused ROUTED_EMPTY
+D1 15:23:10 دال pull refused ROUTED_EMPTY
 D1 15:25:58 ألف pull → #033 HELD_FOR_HER NEW
-D1 15:26:31 جيم pull ✗ ROUTED_EMPTY
+D1 15:26:31 جيم pull refused ROUTED_EMPTY
 D1 15:27:56 ألف #033 NO_ANSWER 1/5 due D1 15:57:56 returned
 D1 15:31:20 باء pull → #028 RETRY_DUE BACKLOG
-D1 15:32:51 دال pull ✗ ROUTED_EMPTY
+D1 15:32:51 دال pull refused ROUTED_EMPTY
 D1 15:33:04 باء #028 POSTPONE until D3 03:33:32 returned
-D1 15:34:47 جيم pull ✗ ROUTED_EMPTY
+D1 15:34:47 جيم pull refused ROUTED_EMPTY
 D1 15:34:58 ألف pull → #034 HELD_FOR_HER NEW
     held #034 for ألف HELD_FOR_AGENT
 D1 15:38:40 ألف #034 REJECT
 D1 15:41:28 باء pull → #022 RETRY_DUE BACKLOG
-D1 15:44:04 دال pull ✗ ROUTED_EMPTY
+D1 15:44:04 دال pull refused ROUTED_EMPTY
 D1 15:45:40 ألف pull → #035 NEW NEW
-D1 15:47:49 جيم pull ✗ ROUTED_EMPTY
+D1 15:47:49 جيم pull refused ROUTED_EMPTY
 D1 15:48:27 ألف #035 NO_ANSWER 1/5 due D1 16:18:27 returned
-D1 15:55:01 دال pull ✗ ROUTED_EMPTY
+D1 15:55:01 دال pull refused ROUTED_EMPTY
 D1 15:56:19 ألف pull → #031 RETRY_DUE BACKLOG
-D1 15:58:03 جيم pull ✗ ROUTED_EMPTY
+D1 15:58:03 جيم pull refused ROUTED_EMPTY
 D1 15:58:06 ألف #031 BUSY 2/5 due D1 17:58:06 returned
 D1 16:01:48 ألف pull → #036 PRIORITY NEW
     released #022 from باء AUTO_RELEASE_IDLE_RETURNED
-D1 16:02:09 ألف pull ✗ UNTOUCHED_ORDER #036
+D1 16:02:09 ألف pull refused UNTOUCHED_ORDER #036
 D1 16:04:25 ألف #036 BUSY 1/5 due D1 16:34:25 returned
-D1 16:06:47 دال pull ✗ ROUTED_EMPTY
-D1 16:06:48 جيم pull ✗ ROUTED_EMPTY
+D1 16:06:47 دال pull refused ROUTED_EMPTY
+D1 16:06:48 جيم pull refused ROUTED_EMPTY
 D1 16:10:03 ألف pull → #022 PRIORITY BACKLOG
 D1 16:17:35 ألف pull → #033 PRIORITY BACKLOG
-D1 16:17:50 دال pull ✗ ROUTED_EMPTY
-D1 16:18:01 جيم pull ✗ ROUTED_EMPTY
+D1 16:17:50 دال pull refused ROUTED_EMPTY
+D1 16:18:01 جيم pull refused ROUTED_EMPTY
 D1 16:18:36 ألف #033 REJECT
-D1 16:26:12 دال pull ✗ ROUTED_EMPTY
+D1 16:26:12 دال pull refused ROUTED_EMPTY
 D1 16:26:45 ألف pull → #021 PRIORITY BACKLOG
 D1 16:27:28 باء pull → #035 RETRY_DUE BACKLOG
 D1 16:28:42 ألف #021 NO_ANSWER 3/5 due D2 11:00:00 returned
 D1 16:30:00 باء #035 CONFIRM
-D1 16:30:22 جيم pull ✗ ROUTED_EMPTY
+D1 16:30:22 جيم pull refused ROUTED_EMPTY
 D1 16:35:39 ألف pull → #015 PRIORITY BACKLOG
     released #022 from ألف AUTO_RELEASE_IDLE_RETURNED
 D1 16:37:16 ألف #015 NO_ANSWER 2/5 due D1 18:37:16 returned
-D1 16:37:28 دال pull ✗ ROUTED_EMPTY
+D1 16:37:28 دال pull refused ROUTED_EMPTY
 D1 16:39:08 باء pull → #022 RETRY_DUE BACKLOG
-D1 16:39:36 جيم pull ✗ ROUTED_EMPTY
+D1 16:39:36 جيم pull refused ROUTED_EMPTY
 D1 16:41:58 باء #022 FOLLOW_UP until D2 19:42:20 returned
 D1 16:44:37 باء pull → #036 RETRY_DUE BACKLOG
 D1 16:44:59 ألف pull → #019 RETRY_DUE BACKLOG
 D1 16:46:55 ألف #019 BUSY 3/5 due D2 11:00:00 returned
-D1 16:47:32 دال pull ✗ ROUTED_EMPTY
+D1 16:47:32 دال pull refused ROUTED_EMPTY
     held #037 for ألف HELD_FOR_AGENT
 D1 16:47:49 باء #036 NO_ANSWER 2/5 due D1 18:47:49 returned
-D1 16:49:39 باء pull ✗ QUEUE_EMPTY
+D1 16:49:39 باء pull refused QUEUE_EMPTY
 D1 16:52:18 ألف pull → #037 HELD_FOR_HER NEW
-D1 16:52:29 جيم pull ✗ ROUTED_EMPTY
+D1 16:52:29 جيم pull refused ROUTED_EMPTY
 D1 16:54:37 ألف #037 CONFIRM
-D1 16:57:44 دال pull ✗ ROUTED_EMPTY
+D1 16:57:44 دال pull refused ROUTED_EMPTY
 D1 17:00:00 ألف نهاية الدوام
 D1 17:00:52 باء pull → #038 PRIORITY NEW
 D1 17:03:26 باء #038 POSTPONE until D1 18:04:04 returned
 D1 17:03:34 جيم pull → #039 PRIORITY NEW
-D1 17:06:00 دال pull ✗ QUEUE_EMPTY
+D1 17:06:00 دال pull refused QUEUE_EMPTY
 D1 17:06:48 جيم #039 POSTPONE until D1 19:07:27 returned
-D1 17:08:03 باء pull ✗ QUEUE_EMPTY
-D1 17:11:04 جيم pull ✗ QUEUE_EMPTY
+D1 17:08:03 باء pull refused QUEUE_EMPTY
+D1 17:11:04 جيم pull refused QUEUE_EMPTY
 D1 17:18:29 جيم pull → #040 PRIORITY NEW
 D1 17:19:21 باء pull → #020 RETRY_DUE BACKLOG
 D1 17:20:09 جيم #040 NO_ANSWER 1/5 due D1 17:50:09 returned
-D1 17:20:55 دال pull ✗ QUEUE_EMPTY
+D1 17:20:55 دال pull refused QUEUE_EMPTY
 D1 17:22:21 باء #020 NO_ANSWER 3/5 due D2 11:00:00 returned
-D1 17:24:27 جيم pull ✗ QUEUE_EMPTY
-D1 17:30:49 باء pull ✗ QUEUE_EMPTY
+D1 17:24:27 جيم pull refused QUEUE_EMPTY
+D1 17:30:49 باء pull refused QUEUE_EMPTY
 D1 17:34:10 دال pull → #041 PRIORITY NEW
-D1 17:35:52 جيم pull ✗ QUEUE_EMPTY
+D1 17:35:52 جيم pull refused QUEUE_EMPTY
 D1 17:37:27 دال #041 POSTPONE until D3 07:38:08 returned
-D1 17:42:05 دال pull ✗ QUEUE_EMPTY
-D1 17:44:30 باء pull ✗ QUEUE_EMPTY
-D1 17:48:05 جيم pull ✗ QUEUE_EMPTY
+D1 17:42:05 دال pull refused QUEUE_EMPTY
+D1 17:44:30 باء pull refused QUEUE_EMPTY
+D1 17:48:05 جيم pull refused QUEUE_EMPTY
 D1 17:54:19 باء pull → #040 RETRY_DUE BACKLOG
-D1 17:56:56 دال pull ✗ QUEUE_EMPTY
+D1 17:56:56 دال pull refused QUEUE_EMPTY
 D1 17:58:40 باء pull → #031 RETRY_DUE BACKLOG
 D1 18:00:00 جيم نهاية الدوام
 D1 18:05:05 باء pull → #038 PRIORITY BACKLOG
 D1 18:05:41 دال pull → #042 PRIORITY NEW
 D1 18:07:31 باء #038 POSTPONE until D1 21:08:09 returned
 D1 18:08:35 دال #042 NO_ANSWER 1/5 due D1 18:38:35 returned
-D1 18:11:49 دال pull ✗ QUEUE_EMPTY
+D1 18:11:49 دال pull refused QUEUE_EMPTY
 D1 18:15:54 باء pull → #010 PRIORITY BACKLOG
     released #040 from باء AUTO_RELEASE_IDLE_RETURNED
 D1 18:19:02 باء #010 NO_ANSWER 3/5 due D2 11:00:00 returned
@@ -261,7 +261,7 @@ D1 18:24:10 دال pull → #044 PRIORITY NEW
 D1 18:27:06 دال #044 NO_ANSWER 1/5 due D1 18:57:06 returned
 D1 18:27:34 باء pull → #040 RETRY_DUE BACKLOG
 D1 18:33:36 باء pull → #031 RETRY_DUE BACKLOG
-D1 18:34:52 دال pull ✗ QUEUE_EMPTY
+D1 18:34:52 دال pull refused QUEUE_EMPTY
 D1 18:35:17 باء #031 NO_ANSWER 3/5 due D2 11:00:00 returned
 D1 18:40:12 باء pull → #015 RETRY_DUE BACKLOG
 D1 18:41:44 باء #015 REJECT
@@ -288,31 +288,31 @@ D1 19:26:48 دال pull → #044 PRIORITY BACKLOG
 D1 19:28:52 دال #044 NO_ANSWER 2/5 due D1 21:28:52 returned
 D1 19:29:38 باء pull → #045 RETRY_DUE BACKLOG
 D1 19:32:34 باء #045 POSTPONE until D3 03:33:19 returned
-D1 19:34:38 باء pull ✗ QUEUE_EMPTY
-D1 19:37:17 دال pull ✗ QUEUE_EMPTY
-D1 19:46:07 باء pull ✗ QUEUE_EMPTY
-D1 19:49:50 دال pull ✗ QUEUE_EMPTY
+D1 19:34:38 باء pull refused QUEUE_EMPTY
+D1 19:37:17 دال pull refused QUEUE_EMPTY
+D1 19:46:07 باء pull refused QUEUE_EMPTY
+D1 19:49:50 دال pull refused QUEUE_EMPTY
 D1 19:58:47 باء pull → #048 PRIORITY NEW
 D1 20:00:19 باء #048 CONFIRM
-D1 20:04:32 باء pull ✗ QUEUE_EMPTY
-D1 20:04:40 دال pull ✗ QUEUE_EMPTY
+D1 20:04:32 باء pull refused QUEUE_EMPTY
+D1 20:04:40 دال pull refused QUEUE_EMPTY
 D1 20:16:58 دال pull → #049 PRIORITY NEW
 D1 20:18:46 باء pull → #050 PRIORITY NEW
 D1 20:21:31 باء #050 POSTPONE until D1 23:22:21 returned
-D1 20:29:40 باء pull ✗ QUEUE_EMPTY
+D1 20:29:40 باء pull refused QUEUE_EMPTY
 D1 20:41:29 باء pull → #049 PRIORITY NEW
     released #049 from دال AUTO_RELEASE_IDLE_RETURNED
 D1 20:44:38 باء #049 REJECT
-D1 20:50:53 باء pull ✗ QUEUE_EMPTY
+D1 20:50:53 باء pull refused QUEUE_EMPTY
 D1 21:00:00 باء نهاية الدوام
 D1 21:16:58 دال pull → #038 PRIORITY BACKLOG
-D1 21:17:21 دال pull ✗ QUEUE_EMPTY
+D1 21:17:21 دال pull refused QUEUE_EMPTY
 D1 21:20:47 دال #038 NO_ANSWER 1/5 due D1 21:50:47 returned
 D1 21:28:11 دال pull → #040 RETRY_DUE BACKLOG
 D1 21:30:50 دال #040 NO_ANSWER 3/5 due D2 11:00:00 returned
 D1 21:35:43 دال pull → #044 RETRY_DUE BACKLOG
 D1 21:38:46 دال #044 NO_ANSWER 3/5 due D2 11:00:00 returned
-D1 21:42:49 دال pull ✗ QUEUE_EMPTY
+D1 21:42:49 دال pull refused QUEUE_EMPTY
 D1 21:55:01 دال pull → #038 RETRY_DUE BACKLOG
 D1 21:57:43 دال #038 NO_ANSWER 2/5 due D2 10:00:00 returned
 D1 22:00:00 دال نهاية الدوام
@@ -378,7 +378,7 @@ D2 11:46:07 جيم #054 NO_ANSWER 2/5 due D2 13:46:07 returned
 D2 11:52:36 جيم pull → #070 NEW NEW
     released #070 from ألف AUTO_RELEASE_IDLE_RETURNED
     held #071 for جيم HELD_WITH_HIS_OTHER_ORDER
-D2 11:53:18 جيم pull ✗ UNTOUCHED_ORDER #070
+D2 11:53:18 جيم pull refused UNTOUCHED_ORDER #070
 D2 11:55:12 جيم #070 NO_ANSWER 1/5 due D2 12:25:12 returned
 D2 12:02:48 جيم pull → #071 HELD_FOR_HER NEW
 D2 12:06:09 جيم pull → #072 NEW NEW
@@ -430,7 +430,7 @@ D2 13:25:08 باء pull → #031 RETRY_DUE BACKLOG
 D2 13:26:04 جيم pull → #063 RETRY_DUE BACKLOG
 D2 13:26:28 ألف pull → #065 RETRY_DUE BACKLOG
 D2 13:27:10 باء pull → #067 RETRY_DUE BACKLOG
-D2 13:27:53 ألف pull ✗ CAP_TOTAL
+D2 13:27:53 ألف pull refused CAP_TOTAL
 D2 13:29:28 باء #067 NO_ANSWER 2/5 due D2 15:29:28 returned
 D2 13:29:49 ألف #010 POSTPONE until D2 17:29:59 returned
 D2 13:32:12 باء pull → #077 NEW NEW
@@ -452,7 +452,7 @@ D2 13:48:35 باء pull → #007 PROMISE BACKLOG
     released #065 from ألف AUTO_RELEASE_IDLE_RETURNED
 D2 13:50:06 باء #007 CONFIRM
 D2 13:50:38 ألف pull → #078 NEW NEW
-D2 13:51:35 ألف pull ✗ UNTOUCHED_ORDER #078
+D2 13:51:35 ألف pull refused UNTOUCHED_ORDER #078
 D2 13:52:25 باء pull → #031 RETRY_DUE BACKLOG
 D2 13:53:35 باء #031 NO_ANSWER 4/5 due D2 19:30:00 returned
 D2 13:54:03 ألف #078 REJECT
@@ -502,64 +502,64 @@ D2 14:53:59 باء pull → #082 NEW NEW
 D2 14:57:19 ألف pull → #083 NEW NEW
 D2 15:00:21 دال بداية الدوام
 D2 15:01:25 باء pull → #084 NEW NEW
-D2 15:02:36 دال pull ✗ ROUTED_EMPTY
+D2 15:02:36 دال pull refused ROUTED_EMPTY
 D2 15:03:26 باء #084 NO_ANSWER 1/5 due D2 15:33:26 returned
 D2 15:04:03 ألف pull → #050 RETRY_DUE BACKLOG
 D2 15:06:06 ألف #050 NO_ANSWER 2/5 due D2 17:06:06 returned
 D2 15:08:21 ألف pull → #036 PROMISE BACKLOG
 D2 15:11:17 ألف #036 NO_ANSWER 4/5 due D2 19:30:00 returned
 D2 15:11:41 باء pull → #051 RETRY_DUE BACKLOG
-D2 15:14:22 دال pull ✗ ROUTED_EMPTY
+D2 15:14:22 دال pull refused ROUTED_EMPTY
 D2 15:15:28 باء #051 NO_ANSWER 2/5 due D2 17:15:28 returned
 D2 15:16:35 ألف pull → #052 RETRY_DUE BACKLOG
     released #082 from باء AUTO_RELEASE_IDLE_RETURNED
 D2 15:20:13 ألف #052 NO_ANSWER 2/5 due D2 17:20:13 returned
 D2 15:20:16 باء pull → #080 RETRY_DUE BACKLOG
     released #083 from ألف AUTO_RELEASE_IDLE_RETURNED
-D2 15:23:59 جيم pull ✗ ROUTED_EMPTY
+D2 15:23:59 جيم pull refused ROUTED_EMPTY
 D2 15:26:03 باء pull → #085 NEW NEW
 D2 15:28:29 باء #085 CONFIRM
-D2 15:29:19 دال pull ✗ ROUTED_EMPTY
+D2 15:29:19 دال pull refused ROUTED_EMPTY
 D2 15:29:19 ألف pull → #086 NEW NEW
 D2 15:30:01 باء pull → #087 NEW NEW
 D2 15:31:06 ألف #086 BUSY 1/5 due D2 16:01:06 returned
-D2 15:31:59 جيم pull ✗ ROUTED_EMPTY
+D2 15:31:59 جيم pull refused ROUTED_EMPTY
 D2 15:32:13 باء #087 CONFIRM
 D2 15:38:54 باء pull → #075 PROMISE BACKLOG
 D2 15:39:36 ألف pull → #081 RETRY_DUE BACKLOG
 D2 15:40:52 باء #075 NO_ANSWER 1/5 due D2 16:10:52 returned
-D2 15:40:56 دال pull ✗ ROUTED_EMPTY
+D2 15:40:56 دال pull refused ROUTED_EMPTY
     released #080 from باء AUTO_RELEASE_IDLE_RETURNED
 D2 15:41:04 ألف pull → #080 RETRY_DUE BACKLOG
 D2 15:42:42 ألف #080 NO_ANSWER 2/5 due D2 17:42:42 returned
-D2 15:44:51 جيم pull ✗ ROUTED_EMPTY
+D2 15:44:51 جيم pull refused ROUTED_EMPTY
 D2 15:45:17 باء pull → #067 RETRY_DUE BACKLOG
-D2 15:49:53 دال pull ✗ ROUTED_EMPTY
+D2 15:49:53 دال pull refused ROUTED_EMPTY
 D2 15:51:33 ألف pull → #088 NEW NEW
 D2 15:54:02 ألف #088 CONFIRM
 D2 15:56:36 ألف pull → #084 RETRY_DUE BACKLOG
-D2 15:57:28 جيم pull ✗ ROUTED_EMPTY
+D2 15:57:28 جيم pull refused ROUTED_EMPTY
 D2 15:58:55 ألف #084 CONFIRM
-D2 16:02:44 دال pull ✗ ROUTED_EMPTY
+D2 16:02:44 دال pull refused ROUTED_EMPTY
     released #081 from ألف AUTO_RELEASE_IDLE_RETURNED
 D2 16:03:21 ألف pull → #065 PRIORITY BACKLOG
-D2 16:05:22 جيم pull ✗ ROUTED_EMPTY
+D2 16:05:22 جيم pull refused ROUTED_EMPTY
     released #067 from باء AUTO_RELEASE_IDLE_RETURNED
 D2 16:11:31 ألف pull → #089 PRIORITY NEW
-D2 16:13:32 دال pull ✗ ROUTED_EMPTY
-D2 16:14:56 جيم pull ✗ ROUTED_EMPTY
-D2 16:23:10 دال pull ✗ ROUTED_EMPTY
-D2 16:24:30 جيم pull ✗ ROUTED_EMPTY
+D2 16:13:32 دال pull refused ROUTED_EMPTY
+D2 16:14:56 جيم pull refused ROUTED_EMPTY
+D2 16:23:10 دال pull refused ROUTED_EMPTY
+D2 16:24:30 جيم pull refused ROUTED_EMPTY
     released #065 from ألف AUTO_RELEASE_IDLE_RETURNED
-D2 16:30:51 دال pull ✗ ROUTED_EMPTY
-D2 16:34:31 جيم pull ✗ ROUTED_EMPTY
+D2 16:30:51 دال pull refused ROUTED_EMPTY
+D2 16:34:31 جيم pull refused ROUTED_EMPTY
     released #089 from ألف AUTO_RELEASE_IDLE_RETURNED
-D2 16:38:57 دال pull ✗ ROUTED_EMPTY
-D2 16:44:21 جيم pull ✗ ROUTED_EMPTY
+D2 16:38:57 دال pull refused ROUTED_EMPTY
+D2 16:44:21 جيم pull refused ROUTED_EMPTY
 D2 16:51:17 باء pull → #044 PRIORITY BACKLOG
     held #092 for ألف HELD_FOR_AGENT
 D2 16:53:28 باء #044 NO_ANSWER 4/5 due D2 19:53:28 returned
-D2 16:53:55 دال pull ✗ ROUTED_EMPTY
+D2 16:53:55 دال pull refused ROUTED_EMPTY
     held #093 for جيم HELD_FOR_AGENT
 D2 16:57:43 باء pull → #006 PRIORITY BACKLOG
 D2 16:59:19 جيم pull → #093 HELD_FOR_HER NEW
@@ -569,7 +569,7 @@ D2 17:01:40 جيم #093 CONFIRM
 D2 17:02:30 دال pull → #065 PRIORITY BACKLOG
 D2 17:04:27 دال #065 POSTPONE until D2 20:05:32 returned
 D2 17:05:22 باء pull → #089 PRIORITY NEW
-D2 17:05:52 باء pull ✗ UNTOUCHED_ORDER #089
+D2 17:05:52 باء pull refused UNTOUCHED_ORDER #089
 D2 17:06:38 جيم pull → #090 PRIORITY NEW
     held #091 for جيم HELD_WITH_HIS_OTHER_ORDER
 D2 17:07:08 باء #089 NO_ANSWER 1/5 due D2 17:37:08 returned
@@ -760,7 +760,7 @@ D3 11:57:55 ألف pull → #122 NEW NEW
 D3 12:01:08 جيم pull → #123 NEW NEW
 D3 12:02:51 جيم #123 POSTPONE until D3 16:04:54 returned
 D3 12:09:45 جيم pull → #124 NEW NEW
-D3 12:10:09 جيم pull ✗ UNTOUCHED_ORDER #124
+D3 12:10:09 جيم pull refused UNTOUCHED_ORDER #124
 D3 12:13:37 جيم #124 NO_ANSWER 1/5 due D3 12:43:37 returned
 D3 12:15:27 جيم pull → #125 NEW NEW
 D3 12:18:02 جيم #125 NO_ANSWER 1/5 due D3 12:48:02 returned
@@ -800,7 +800,7 @@ D3 13:24:33 ألف #132 NO_ANSWER 1/5 due D3 13:54:33 returned
 D3 13:26:35 باء #010 NO_ANSWER 5/5 CLOSED
 D3 13:29:23 جيم pull → #133 NEW NEW
 D3 13:30:01 باء pull → #095 RETRY_DUE BACKLOG
-D3 13:30:28 جيم pull ✗ UNTOUCHED_ORDER #133
+D3 13:30:28 جيم pull refused UNTOUCHED_ORDER #133
 D3 13:31:43 ألف pull → #101 RETRY_DUE BACKLOG
 D3 13:32:51 جيم #133 CONFIRM
 D3 13:33:27 ألف #101 NO_ANSWER 2/5 due D3 15:33:27 returned
@@ -826,7 +826,7 @@ D3 14:05:53 باء pull → #107 RETRY_DUE BACKLOG
 D3 14:09:07 باء #107 POSTPONE until D5 00:10:54 returned
 D3 14:10:48 جيم pull → #135 NEW NEW
 D3 14:10:48 باء pull → #027 RETRY_DUE BACKLOG
-D3 14:12:10 جيم pull ✗ UNTOUCHED_ORDER #135
+D3 14:12:10 جيم pull refused UNTOUCHED_ORDER #135
     released #045 from جيم AUTO_RELEASE_IDLE_RETURNED
 D3 14:13:44 جيم #135 NO_ANSWER 1/5 due D3 14:43:44 returned
 D3 14:13:54 باء #027 BUSY 4/5 due D3 19:30:00 returned
@@ -869,72 +869,72 @@ D3 15:01:39 باء pull → #074 RETRY_DUE BACKLOG
 D3 15:02:00 جيم #073 CONFIRM
 D3 15:02:36 دال pull → #104 HELD_FOR_HER NEW
 D3 15:04:13 باء #074 NO_ANSWER 4/5 due D3 19:30:00 returned
-D3 15:04:21 جيم pull ✗ ROUTED_EMPTY
+D3 15:04:21 جيم pull refused ROUTED_EMPTY
 D3 15:05:17 دال #104 BUSY 1/5 due D3 15:35:17 returned
 D3 15:06:51 باء pull → #114 PROMISE BACKLOG
 D3 15:08:00 باء pull → #111 RETRY_DUE BACKLOG
 D3 15:08:01 ألف pull → #112 RETRY_DUE BACKLOG
 D3 15:09:34 ألف #112 BUSY 2/5 due D3 17:09:34 returned
-D3 15:10:00 دال pull ✗ ROUTED_EMPTY
+D3 15:10:00 دال pull refused ROUTED_EMPTY
 D3 15:10:37 باء #111 FOLLOW_UP until D3 16:12:28 returned
 D3 15:15:42 باء pull → #054 PROMISE BACKLOG
 D3 15:17:17 ألف pull → #028 RETRY_DUE BACKLOG
-D3 15:17:36 جيم pull ✗ ROUTED_EMPTY
+D3 15:17:36 جيم pull refused ROUTED_EMPTY
 D3 15:18:23 باء #054 POSTPONE until D4 12:19:17 returned
-D3 15:23:28 دال pull ✗ ROUTED_EMPTY
+D3 15:23:28 دال pull refused ROUTED_EMPTY
 D3 15:24:48 باء pull → #110 RETRY_DUE BACKLOG
 D3 15:27:32 باء #110 POSTPONE until D4 12:29:22 returned
-D3 15:31:17 جيم pull ✗ ROUTED_EMPTY
+D3 15:31:17 جيم pull refused ROUTED_EMPTY
     released #114 from باء AUTO_RELEASE_IDLE_RETURNED
 D3 15:31:33 باء pull → #139 NEW NEW
-D3 15:31:58 دال pull ✗ ROUTED_EMPTY
+D3 15:31:58 دال pull refused ROUTED_EMPTY
 D3 15:33:57 باء pull → #140 NEW NEW
 D3 15:36:39 باء #140 FOLLOW_UP until D3 19:38:59 returned
 D3 15:38:46 باء pull → #114 PROMISE BACKLOG
     released #028 from ألف AUTO_RELEASE_IDLE_RETURNED
-D3 15:39:24 جيم pull ✗ ROUTED_EMPTY
-D3 15:41:33 دال pull ✗ ROUTED_EMPTY
+D3 15:39:24 جيم pull refused ROUTED_EMPTY
+D3 15:41:33 دال pull refused ROUTED_EMPTY
 D3 15:41:40 باء #114 POSTPONE until D3 16:43:34 returned
 D3 15:48:25 باء pull → #141 NEW NEW
 D3 15:50:17 باء #141 NO_ANSWER 1/5 due D3 16:20:17 returned
-D3 15:51:36 جيم pull ✗ ROUTED_EMPTY
-D3 15:52:21 دال pull ✗ ROUTED_EMPTY
+D3 15:51:36 جيم pull refused ROUTED_EMPTY
+D3 15:52:21 دال pull refused ROUTED_EMPTY
     released #139 from باء AUTO_RELEASE_IDLE_RETURNED
 D3 15:57:17 ألف pull → #099 PROMISE BACKLOG
 D3 15:57:55 باء pull → #142 NEW NEW
 D3 16:00:32 باء #142 CONFIRM
 D3 16:01:52 ألف pull → #028 PRIORITY BACKLOG
-D3 16:01:54 دال pull ✗ ROUTED_EMPTY
-D3 16:04:16 جيم pull ✗ ROUTED_EMPTY
+D3 16:01:54 دال pull refused ROUTED_EMPTY
+D3 16:04:16 جيم pull refused ROUTED_EMPTY
 D3 16:05:15 ألف #028 NO_ANSWER 3/5 due D4 11:00:00 returned
 D3 16:07:41 باء pull → #123 PRIORITY BACKLOG
 D3 16:09:41 باء #123 NO_ANSWER 1/5 due D3 16:39:41 returned
 D3 16:09:55 ألف pull → #143 PRIORITY NEW
 D3 16:12:05 ألف #143 NO_ANSWER 1/5 due D3 16:42:05 returned
 D3 16:14:40 باء pull → #111 PRIORITY BACKLOG
-D3 16:15:27 دال pull ✗ ROUTED_EMPTY
+D3 16:15:27 دال pull refused ROUTED_EMPTY
 D3 16:16:34 ألف pull → #081 PRIORITY BACKLOG
 D3 16:18:22 باء #111 NO_ANSWER 2/5 due D3 18:18:22 returned
 D3 16:18:29 ألف pull → #099 PRIORITY BACKLOG
     released #099 from ألف AUTO_RELEASE_IDLE_RETURNED
-D3 16:18:45 جيم pull ✗ ROUTED_EMPTY
+D3 16:18:45 جيم pull refused ROUTED_EMPTY
 D3 16:21:08 باء pull → #130 PRIORITY BACKLOG
 D3 16:24:32 باء #130 POSTPONE until D5 03:26:42 returned
-D3 16:26:01 دال pull ✗ ROUTED_EMPTY
+D3 16:26:01 دال pull refused ROUTED_EMPTY
 D3 16:27:59 ألف pull → #117 PRIORITY BACKLOG
-D3 16:28:50 ألف pull ✗ CAP_TOTAL
+D3 16:28:50 ألف pull refused CAP_TOTAL
 D3 16:30:46 باء pull → #120 PRIORITY BACKLOG
 D3 16:31:45 ألف #081 FOLLOW_UP until D3 17:33:06 returned
-D3 16:33:41 جيم pull ✗ ROUTED_EMPTY
+D3 16:33:41 جيم pull refused ROUTED_EMPTY
 D3 16:34:28 ألف pull → #119 PRIORITY BACKLOG
 D3 16:37:20 ألف #119 POSTPONE until D4 15:39:19 returned
-D3 16:37:21 دال pull ✗ ROUTED_EMPTY
-D3 16:41:33 جيم pull ✗ ROUTED_EMPTY
+D3 16:37:21 دال pull refused ROUTED_EMPTY
+D3 16:41:33 جيم pull refused ROUTED_EMPTY
     released #099 from ألف AUTO_RELEASE_IDLE_RETURNED
 D3 16:42:22 ألف pull → #099 PRIORITY BACKLOG
-D3 16:48:30 دال pull ✗ ROUTED_EMPTY
+D3 16:48:30 دال pull refused ROUTED_EMPTY
     released #117 from ألف AUTO_RELEASE_IDLE_RETURNED
-D3 16:51:33 جيم pull ✗ ROUTED_EMPTY
+D3 16:51:33 جيم pull refused ROUTED_EMPTY
     released #120 from باء AUTO_RELEASE_IDLE_RETURNED
 D3 17:00:00 ألف نهاية الدوام
 D3 17:00:00 جيم نهاية الدوام
@@ -984,7 +984,7 @@ D3 18:31:53 دال pull → #126 PRIORITY BACKLOG
 D3 18:32:50 دال pull → #128 PRIORITY BACKLOG
 D3 18:35:06 دال #128 NO_ANSWER 2/5 due D3 20:35:06 returned
 D3 18:40:12 دال pull → #081 PRIORITY BACKLOG
-D3 18:41:40 دال pull ✗ CAP_TOTAL
+D3 18:41:40 دال pull refused CAP_TOTAL
 D3 18:44:11 دال #149 NO_ANSWER 1/5 due D3 19:14:11 returned
 D3 18:46:49 دال pull → #057 PRIORITY BACKLOG
 D3 18:48:22 دال #057 BUSY 4/5 due D3 21:48:22 returned
@@ -1180,18 +1180,18 @@ D4 14:27:34 جيم pull → #027 RETRY_DUE BACKLOG
 D4 14:30:27 جيم #027 CONFIRM
 D4 14:31:55 دال pull → #189 NEW NEW
 D4 14:32:43 جيم pull → #067 RETRY_DUE BACKLOG
-D4 14:33:18 دال pull ✗ UNTOUCHED_ORDER #189
+D4 14:33:18 دال pull refused UNTOUCHED_ORDER #189
 D4 14:34:33 جيم #067 NO_ANSWER 5/5 CLOSED
 D4 14:35:51 دال #189 NO_ANSWER 1/5 due D4 15:05:51 returned
 D4 14:41:18 جيم pull → #190 NEW NEW
-D4 14:42:42 جيم pull ✗ UNTOUCHED_ORDER #190
+D4 14:42:42 جيم pull refused UNTOUCHED_ORDER #190
 D4 14:43:43 دال pull → #074 RETRY_DUE BACKLOG
 D4 14:43:57 جيم #190 CONFIRM
 D4 14:45:59 دال #074 REJECT
 D4 14:49:17 جيم pull → #124 RETRY_DUE BACKLOG
 D4 14:52:36 جيم #124 NO_ANSWER 3/5 due D5 11:00:00 returned
 D4 14:54:18 دال pull → #191 NEW NEW
-D4 14:54:42 دال pull ✗ UNTOUCHED_ORDER #191
+D4 14:54:42 دال pull refused UNTOUCHED_ORDER #191
 D4 14:55:55 جيم pull → #132 RETRY_DUE BACKLOG
 D4 14:57:23 دال #191 REJECT
 D4 14:57:42 جيم #132 NO_ANSWER 3/5 due D5 11:00:00 returned
@@ -1264,7 +1264,7 @@ D4 17:58:09 دال pull → #028 PRIORITY BACKLOG
 D4 17:59:43 دال #028 POSTPONE until D4 19:00:11 returned
 D4 18:00:00 جيم نهاية الدوام
 D4 18:05:18 دال pull → #200 PRIORITY NEW
-D4 18:05:52 دال pull ✗ UNTOUCHED_ORDER #200
+D4 18:05:52 دال pull refused UNTOUCHED_ORDER #200
 D4 18:08:40 دال #200 REJECT
 D4 18:14:18 دال pull → #075 PRIORITY BACKLOG
 D4 18:20:26 دال pull → #080 PRIORITY BACKLOG
@@ -1327,7 +1327,7 @@ D5 10:08:04 ألف #195 CONFIRM
 D5 10:10:35 جيم pull → #196 NEW NEW
     released #164 from دال AUTO_RELEASE_IDLE_RETURNED
 D5 10:10:45 ألف pull → #197 NEW NEW
-D5 10:11:06 ألف pull ✗ UNTOUCHED_ORDER #197
+D5 10:11:06 ألف pull refused UNTOUCHED_ORDER #197
 D5 10:12:27 جيم #196 NO_ANSWER 1/5 due D5 10:42:27 returned
 D5 10:13:41 ألف #197 CONFIRM
 D5 10:16:15 جيم pull → #205 NEW NEW
@@ -1406,7 +1406,7 @@ D5 13:02:37 ألف pull → #232 NEW NEW
     released #232 from باء AUTO_RELEASE_IDLE_RETURNED
 D5 13:04:27 ألف #232 UNDECIDED
 D5 13:04:41 جيم pull → #236 NEW NEW
-D5 13:05:37 جيم pull ✗ UNTOUCHED_ORDER #236
+D5 13:05:37 جيم pull refused UNTOUCHED_ORDER #236
 D5 13:07:03 جيم #236 CONFIRM
 D5 13:11:26 جيم pull → #130 PROMISE BACKLOG
     released #234 from ألف AUTO_RELEASE_IDLE_RETURNED
@@ -1414,7 +1414,7 @@ D5 13:12:16 ألف pull → #173 PROMISE BACKLOG
 D5 13:13:10 ألف pull → #237 NEW NEW
     released #235 from جيم AUTO_RELEASE_IDLE_RETURNED
 D5 13:13:19 جيم #130 CONFIRM
-D5 13:15:15 ألف pull ✗ CAP_TOTAL
+D5 13:15:15 ألف pull refused CAP_TOTAL
 D5 13:18:06 ألف #232 NO_ANSWER 1/5 due D5 13:48:06 returned
 D5 13:18:26 جيم pull → #222 PROMISE BACKLOG
 D5 13:20:13 جيم #222 BUSY 1/5 due D5 13:50:13 returned
@@ -1498,14 +1498,14 @@ D5 15:06:16 ألف #189 REJECT
 D5 15:07:27 باء #183 NO_ANSWER 2/5 due D5 17:07:27 returned
 D5 15:09:57 ألف pull → #110 RETRY_DUE BACKLOG
 D5 15:10:24 باء pull → #140 RETRY_DUE BACKLOG
-D5 15:10:28 دال pull ✗ ROUTED_EMPTY
+D5 15:10:28 دال pull refused ROUTED_EMPTY
 D5 15:12:15 ألف #110 NO_ANSWER 3/5 due D7 11:00:00 returned
 D5 15:12:16 باء #140 REJECT
 D5 15:14:01 ألف pull → #162 RETRY_DUE BACKLOG
 D5 15:15:20 ألف #162 CONFIRM
 D5 15:16:12 باء pull → #202 RETRY_DUE BACKLOG
 D5 15:18:57 باء #202 CONFIRM
-D5 15:20:58 دال pull ✗ ROUTED_EMPTY
+D5 15:20:58 دال pull refused ROUTED_EMPTY
     released #185 from ألف AUTO_RELEASE_IDLE_RETURNED
     released #161 from جيم AUTO_RELEASE_IDLE_RETURNED
 D5 15:21:06 باء pull → #244 NEW NEW
@@ -1515,7 +1515,7 @@ D5 15:23:37 باء pull → #185 RETRY_DUE BACKLOG
 D5 15:25:33 باء #185 UNDECIDED
 D5 15:25:49 ألف #174 FOLLOW_UP until D5 18:28:43 returned
 D5 15:31:47 ألف pull → #245 NEW NEW
-D5 15:33:52 دال pull ✗ ROUTED_EMPTY
+D5 15:33:52 دال pull refused ROUTED_EMPTY
 D5 15:33:55 ألف #245 NO_ANSWER 1/5 due D5 16:03:55 returned
 D5 15:33:59 باء pull → #161 RETRY_DUE BACKLOG
 D5 15:36:13 ألف pull → #023 POSTPONED_DUE BACKLOG
@@ -1523,63 +1523,63 @@ D5 15:37:04 باء #161 NO_ANSWER 2/5 due D5 17:37:04 returned
 D5 15:37:28 ألف #023 NO_ANSWER 3/5 due D7 11:00:00 returned
 D5 15:42:06 باء pull → #246 NEW NEW
     released #244 from باء AUTO_RELEASE_IDLE_RETURNED
-D5 15:42:26 جيم pull ✗ ROUTED_EMPTY
+D5 15:42:26 جيم pull refused ROUTED_EMPTY
 D5 15:43:34 باء #246 NO_ANSWER 1/5 due D5 16:13:34 returned
 D5 15:45:16 ألف pull → #163 RETRY_DUE BACKLOG
-D5 15:46:11 دال pull ✗ ROUTED_EMPTY
+D5 15:46:11 دال pull refused ROUTED_EMPTY
     released #185 from باء AUTO_RELEASE_IDLE_RETURNED
 D5 15:47:09 ألف #163 CONFIRM
 D5 15:48:29 باء pull → #185 RETRY_DUE BACKLOG
 D5 15:51:29 باء #185 NO_ANSWER 2/5 due D5 17:51:29 returned
 D5 15:53:07 ألف pull → #204 RETRY_DUE BACKLOG
-D5 15:53:15 جيم pull ✗ ROUTED_EMPTY
+D5 15:53:15 جيم pull refused ROUTED_EMPTY
 D5 15:54:07 ألف pull → #154 RETRY_DUE BACKLOG
 D5 15:55:14 باء pull → #247 NEW NEW
-D5 15:56:18 دال pull ✗ ROUTED_EMPTY
+D5 15:56:18 دال pull refused ROUTED_EMPTY
 D5 15:56:20 ألف pull → #248 NEW NEW
 D5 15:57:09 باء #247 CONFIRM
-D5 15:57:12 ألف pull ✗ CAP_TOTAL
+D5 15:57:12 ألف pull refused CAP_TOTAL
 D5 15:59:21 ألف #204 FOLLOW_UP until D6 23:02:45 returned
 D5 16:00:50 باء pull → #080 PRIORITY BACKLOG
 D5 16:04:02 باء #080 NO_ANSWER 5/5 CLOSED
-D5 16:05:19 دال pull ✗ ROUTED_EMPTY
-D5 16:05:48 جيم pull ✗ ROUTED_EMPTY
+D5 16:05:19 دال pull refused ROUTED_EMPTY
+D5 16:05:48 جيم pull refused ROUTED_EMPTY
 D5 16:06:45 باء pull → #113 PRIORITY BACKLOG
-D5 16:06:50 ألف pull ✗ UNTOUCHED_ORDER #248
+D5 16:06:50 ألف pull refused UNTOUCHED_ORDER #248
 D5 16:09:09 باء #113 POSTPONE until D5 20:11:02 returned
 D5 16:09:23 ألف #248 UNDECIDED
 D5 16:11:23 ألف pull → #053 PRIORITY BACKLOG
 D5 16:17:00 باء pull → #249 PRIORITY NEW
     released #154 from ألف AUTO_RELEASE_IDLE_RETURNED
 D5 16:17:07 ألف pull → #154 PRIORITY BACKLOG
-D5 16:19:17 دال pull ✗ ROUTED_EMPTY
-D5 16:19:47 جيم pull ✗ ROUTED_EMPTY
+D5 16:19:17 دال pull refused ROUTED_EMPTY
+D5 16:19:47 جيم pull refused ROUTED_EMPTY
 D5 16:19:47 ألف #154 BUSY 3/5 due D7 11:00:00 returned
 D5 16:20:11 باء #249 CONFIRM
 D5 16:26:40 باء pull → #177 PRIORITY BACKLOG
 D5 16:27:46 ألف pull → #091 PRIORITY BACKLOG
-D5 16:29:12 ألف pull ✗ CAP_TOTAL
-D5 16:29:39 دال pull ✗ ROUTED_EMPTY
+D5 16:29:12 ألف pull refused CAP_TOTAL
+D5 16:29:39 دال pull refused ROUTED_EMPTY
 D5 16:30:18 باء #177 UNDECIDED
 D5 16:31:50 ألف #248 UNDECIDED
 D5 16:32:03 باء pull → #053 PRIORITY BACKLOG
     released #053 from ألف AUTO_RELEASE_IDLE_RETURNED
 D5 16:33:42 ألف pull → #165 PRIORITY BACKLOG
-D5 16:34:01 جيم pull ✗ ROUTED_EMPTY
+D5 16:34:01 جيم pull refused ROUTED_EMPTY
 D5 16:35:19 باء #053 NO_ANSWER 2/5 due D5 18:35:19 returned
 D5 16:35:54 ألف #165 REJECT
-D5 16:39:30 دال pull ✗ ROUTED_EMPTY
+D5 16:39:30 دال pull refused ROUTED_EMPTY
 D5 16:40:02 باء pull → #229 PRIORITY BACKLOG
 D5 16:40:08 ألف pull → #250 PRIORITY NEW
 D5 16:43:05 باء pull → #231 PRIORITY BACKLOG
 D5 16:46:38 باء #231 CONFIRM
-D5 16:46:42 دال pull ✗ ROUTED_EMPTY
-D5 16:47:14 جيم pull ✗ ROUTED_EMPTY
+D5 16:46:42 دال pull refused ROUTED_EMPTY
+D5 16:47:14 جيم pull refused ROUTED_EMPTY
 D5 16:53:57 باء pull → #177 PRIORITY BACKLOG
     released #248 from ألف AUTO_RELEASE_IDLE_RETURNED
     released #177 from باء AUTO_RELEASE_IDLE_RETURNED
     released #091 from ألف AUTO_RELEASE_IDLE_RETURNED
-D5 16:55:58 دال pull ✗ ROUTED_EMPTY
+D5 16:55:58 دال pull refused ROUTED_EMPTY
 D5 16:56:27 باء #177 NO_ANSWER 2/5 due D5 18:56:27 returned
 D5 17:00:00 ألف نهاية الدوام
 D5 17:00:09 جيم pull → #091 PRIORITY BACKLOG
@@ -1675,7 +1675,7 @@ D6 11:01:59 جيم pull → #280 HELD_FOR_HER NEW
     held #280 for جيم HELD_FOR_AGENT
 D6 11:03:36 جيم #280 NO_ANSWER 1/5 due D7 10:00:00 returned
 D6 11:05:33 جيم pull → #250 NEW NEW
-D6 11:05:56 جيم pull ✗ UNTOUCHED_ORDER #250
+D6 11:05:56 جيم pull refused UNTOUCHED_ORDER #250
 D6 11:06:11 مشرفة #065 MESSAGE_SENT
 D6 11:06:11 مشرفة #115 MESSAGE_SENT
 D6 11:07:42 جيم #250 BUSY 1/5 due D7 10:00:00 returned
@@ -1717,7 +1717,7 @@ D6 12:56:41 جيم #271 CONFIRM
 D6 13:02:41 جيم pull → #272 NEW NEW
 D6 13:05:05 جيم #272 NO_ANSWER 1/5 due D7 10:00:00 returned
 D6 13:13:18 جيم pull → #273 NEW NEW
-D6 13:14:03 جيم pull ✗ UNTOUCHED_ORDER #273
+D6 13:14:03 جيم pull refused UNTOUCHED_ORDER #273
 D6 13:16:23 جيم #273 BUSY 1/5 due D7 10:00:00 returned
 D6 13:21:54 جيم pull → #274 NEW NEW
 D6 13:24:50 جيم #274 POSTPONE until D6 16:29:24 returned
@@ -1736,9 +1736,9 @@ D6 14:03:10 جيم #279 CONFIRM
 D6 14:08:39 جيم pull → #281 NEW NEW
 D6 14:10:34 جيم #281 UNDECIDED
 D6 14:19:03 جيم pull → #282 NEW NEW
-D6 14:20:05 جيم pull ✗ CAP_TOTAL
+D6 14:20:05 جيم pull refused CAP_TOTAL
 D6 14:22:46 جيم #277 CONFIRM
-D6 14:29:59 جيم pull ✗ UNTOUCHED_ORDER #282
+D6 14:29:59 جيم pull refused UNTOUCHED_ORDER #282
 D6 14:32:48 جيم #282 REJECT
 D6 14:37:47 جيم pull → #284 NEW NEW
 D6 14:40:44 جيم #284 NO_ANSWER 1/5 due D7 10:00:00 returned
@@ -1747,19 +1747,19 @@ D6 14:52:59 جيم pull → #286 NEW NEW
 D6 14:55:15 جيم #286 NO_ANSWER 1/5 due D7 10:00:00 returned
 D6 15:00:00 جيم نهاية الدوام
 D6 15:00:21 دال بداية الدوام
-D6 15:02:36 دال pull ✗ ROUTED_EMPTY
+D6 15:02:36 دال pull refused ROUTED_EMPTY
 D6 15:04:18 دال #119 CONFIRM
-D6 15:08:38 دال pull ✗ ROUTED_EMPTY
-D6 15:23:15 دال pull ✗ ROUTED_EMPTY
-D6 15:31:26 دال pull ✗ ROUTED_EMPTY
-D6 15:42:37 دال pull ✗ ROUTED_EMPTY
-D6 15:51:01 دال pull ✗ ROUTED_EMPTY
-D6 16:01:18 دال pull ✗ ROUTED_EMPTY
-D6 16:09:14 دال pull ✗ ROUTED_EMPTY
-D6 16:23:58 دال pull ✗ ROUTED_EMPTY
-D6 16:36:23 دال pull ✗ ROUTED_EMPTY
-D6 16:45:14 دال pull ✗ ROUTED_EMPTY
-D6 16:56:14 دال pull ✗ ROUTED_EMPTY
+D6 15:08:38 دال pull refused ROUTED_EMPTY
+D6 15:23:15 دال pull refused ROUTED_EMPTY
+D6 15:31:26 دال pull refused ROUTED_EMPTY
+D6 15:42:37 دال pull refused ROUTED_EMPTY
+D6 15:51:01 دال pull refused ROUTED_EMPTY
+D6 16:01:18 دال pull refused ROUTED_EMPTY
+D6 16:09:14 دال pull refused ROUTED_EMPTY
+D6 16:23:58 دال pull refused ROUTED_EMPTY
+D6 16:36:23 دال pull refused ROUTED_EMPTY
+D6 16:45:14 دال pull refused ROUTED_EMPTY
+D6 16:56:14 دال pull refused ROUTED_EMPTY
 D6 17:10:48 دال pull → #256 PRIORITY BACKLOG
 D6 17:13:17 دال #256 CONFIRM
 D6 17:19:43 دال pull → #137 PRIORITY BACKLOG
@@ -1793,7 +1793,7 @@ D6 18:55:40 دال pull → #307 PRIORITY NEW
 D6 18:58:00 دال #307 NO_ANSWER 1/5 due D7 10:00:00 returned
 D6 19:02:23 دال pull → #224 PRIORITY BACKLOG
 D6 19:10:07 دال pull → #226 PRIORITY BACKLOG
-D6 19:12:16 دال pull ✗ CAP_TOTAL
+D6 19:12:16 دال pull refused CAP_TOTAL
 D6 19:14:04 دال #218 NO_ANSWER 1/5 due D7 10:00:00 returned
 D6 19:22:48 دال pull → #196 PRIORITY BACKLOG
 D6 19:24:12 دال #196 CONFIRM
@@ -1901,11 +1901,11 @@ D7 10:26:41 جيم pull → #332 NEW NEW
 D7 10:27:16 جيم #332 NO_ANSWER 1/5 due D7 10:57:16 returned
 D7 10:27:20 جيم pull → #333 NEW NEW
 D7 10:27:55 جيم #333 NO_ANSWER 1/5 due D7 10:57:55 returned
-D7 10:27:59 جيم pull ✗ PULL_TOO_FAST
-D7 10:37:59 جيم pull ✗ PULL_TOO_FAST
+D7 10:27:59 جيم pull refused PULL_TOO_FAST
+D7 10:37:59 جيم pull refused PULL_TOO_FAST
     released #311 from ألف AUTO_RELEASE_IDLE_RETURNED
-D7 10:47:59 جيم pull ✗ PULL_TOO_FAST
-D7 10:57:59 جيم pull ✗ PULL_TOO_FAST
+D7 10:47:59 جيم pull refused PULL_TOO_FAST
+D7 10:57:59 جيم pull refused PULL_TOO_FAST
 D7 10:58:54 ألف pull → #311 NEW NEW
 D7 11:01:33 ألف #311 CONFIRM
 D7 11:06:11 مشرفة #065 MESSAGE_SENT
@@ -1998,7 +1998,7 @@ D7 12:03:00 جيم #283 REJECT
 D7 12:10:47 جيم pull → #112 RETRY_DUE BACKLOG
 D7 12:14:09 جيم #112 NO_ANSWER 5/5 CLOSED
 D7 12:21:03 جيم pull → #338 NEW NEW
-D7 12:21:54 جيم pull ✗ UNTOUCHED_ORDER #338
+D7 12:21:54 جيم pull refused UNTOUCHED_ORDER #338
 D7 12:23:22 جيم #338 CONFIRM
 D7 12:26:33 ألف pull → #339 NEW NEW
     held #340 for جيم HELD_FOR_AGENT
@@ -2095,17 +2095,17 @@ D7 14:57:15 ألف pull → #272 RETRY_DUE BACKLOG
 D7 14:57:57 جيم pull → #273 RETRY_DUE BACKLOG
 D7 14:58:40 ألف #272 CONFIRM
 D7 15:00:30 جيم #273 FOLLOW_UP until D7 16:05:03 returned
-D7 15:02:34 جيم pull ✗ ROUTED_EMPTY
+D7 15:02:34 جيم pull refused ROUTED_EMPTY
     released #259 from ألف AUTO_RELEASE_IDLE_RETURNED
 D7 15:04:32 ألف pull → #259 RETRY_DUE BACKLOG
 D7 15:05:01 باء pull → #274 RETRY_DUE BACKLOG
 D7 15:06:49 باء #274 NO_ANSWER 2/5 due D7 17:06:49 returned
 D7 15:07:01 ألف #259 NO_ANSWER 2/5 due D7 17:07:01 returned
-D7 15:10:06 جيم pull ✗ ROUTED_EMPTY
+D7 15:10:06 جيم pull refused ROUTED_EMPTY
 D7 15:13:26 ألف pull → #275 RETRY_DUE BACKLOG
 D7 15:13:56 باء pull → #276 RETRY_DUE BACKLOG
 D7 15:15:26 باء #276 NO_ANSWER 2/5 due D7 17:15:26 returned
-D7 15:22:31 جيم pull ✗ ROUTED_EMPTY
+D7 15:22:31 جيم pull refused ROUTED_EMPTY
 D7 15:22:33 ألف pull → #278 RETRY_DUE BACKLOG
 D7 15:23:12 باء pull → #280 RETRY_DUE BACKLOG
 D7 15:24:52 ألف #278 POSTPONE until D7 19:29:30 returned
@@ -2113,38 +2113,38 @@ D7 15:25:15 باء #280 POSTPONE until D8 11:29:55 returned
 D7 15:31:05 ألف pull → #351 NEW NEW
 D7 15:32:38 ألف #351 BUSY 1/5 due D7 16:02:38 returned
 D7 15:33:20 باء pull → #352 NEW NEW
-D7 15:34:41 جيم pull ✗ ROUTED_EMPTY
+D7 15:34:41 جيم pull refused ROUTED_EMPTY
     released #275 from ألف AUTO_RELEASE_IDLE_RETURNED
 D7 15:35:21 باء #352 POSTPONE until D7 19:41:13 returned
 D7 15:36:38 ألف pull → #353 NEW NEW
 D7 15:39:38 ألف #353 NO_ANSWER 1/5 due D7 16:09:38 returned
 D7 15:39:44 باء pull → #275 RETRY_DUE BACKLOG
 D7 15:43:23 باء #275 CONFIRM
-D7 15:47:11 جيم pull ✗ ROUTED_EMPTY
+D7 15:47:11 جيم pull refused ROUTED_EMPTY
 D7 15:48:07 ألف pull → #284 RETRY_DUE BACKLOG
 D7 15:49:16 ألف #284 NO_ANSWER 2/5 due D7 17:49:16 returned
 D7 15:50:39 باء pull → #354 NEW NEW
 D7 15:52:44 ألف pull → #345 PROMISE BACKLOG
 D7 15:53:26 باء #354 BUSY 1/5 due D7 16:23:26 returned
 D7 15:55:15 ألف #345 CONFIRM
-D7 16:00:49 جيم pull ✗ ROUTED_EMPTY
+D7 16:00:49 جيم pull refused ROUTED_EMPTY
 D7 16:01:20 باء pull → #286 PRIORITY BACKLOG
 D7 16:03:00 ألف pull → #305 PRIORITY BACKLOG
 D7 16:03:46 باء #286 BUSY 2/5 due D7 18:03:46 returned
 D7 16:06:11 ألف #305 REJECT
-D7 16:10:41 جيم pull ✗ ROUTED_EMPTY
+D7 16:10:41 جيم pull refused ROUTED_EMPTY
 D7 16:11:07 باء pull → #273 PRIORITY BACKLOG
 D7 16:13:49 باء #273 FOLLOW_UP until D8 23:18:22 returned
 D7 16:15:22 ألف pull → #349 PRIORITY BACKLOG
 D7 16:16:33 باء pull → #306 PRIORITY BACKLOG
 D7 16:17:07 ألف #349 NO_ANSWER 1/5 due D7 16:47:07 returned
 D7 16:17:41 باء #306 POSTPONE until D8 18:22:47 returned
-D7 16:23:15 جيم pull ✗ ROUTED_EMPTY
+D7 16:23:15 جيم pull refused ROUTED_EMPTY
 D7 16:23:40 باء pull → #307 PRIORITY BACKLOG
 D7 16:24:50 ألف pull → #308 PRIORITY BACKLOG
 D7 16:25:09 باء #307 NO_ANSWER 2/5 due D7 18:25:09 returned
 D7 16:28:22 ألف #308 CONFIRM
-D7 16:32:31 جيم pull ✗ ROUTED_EMPTY
+D7 16:32:31 جيم pull refused ROUTED_EMPTY
 D7 16:34:12 باء pull → #313 PRIORITY BACKLOG
 D7 16:35:39 ألف pull → #329 PRIORITY BACKLOG
 D7 16:37:15 باء #313 NO_ANSWER 2/5 due D7 18:37:15 returned
@@ -2152,10 +2152,10 @@ D7 16:38:05 ألف #329 POSTPONE until D7 19:43:34 returned
 D7 16:40:01 باء pull → #287 PRIORITY BACKLOG
 D7 16:42:37 باء #287 CONFIRM
 D7 16:42:39 ألف pull → #355 PRIORITY NEW
-D7 16:42:53 جيم pull ✗ ROUTED_EMPTY
+D7 16:42:53 جيم pull refused ROUTED_EMPTY
 D7 16:44:01 ألف #355 POSTPONE until D8 12:49:56 returned
 D7 16:47:58 ألف pull → #289 PRIORITY BACKLOG
-D7 16:50:08 جيم pull ✗ ROUTED_EMPTY
+D7 16:50:08 جيم pull refused ROUTED_EMPTY
 D7 16:51:08 ألف #289 NO_ANSWER 2/5 due D7 18:51:08 returned
 D7 16:51:14 باء pull → #356 PRIORITY NEW
 D7 16:53:51 ألف pull → #290 PRIORITY BACKLOG
@@ -2163,7 +2163,7 @@ D7 16:54:09 باء #356 UNDECIDED
 D7 16:56:15 باء pull → #357 PRIORITY NEW
 D7 16:57:25 ألف #290 BUSY 2/5 due D7 18:57:25 returned
 D7 16:57:44 باء #357 FOLLOW_UP until D7 19:03:41 returned
-D7 16:59:16 جيم pull ✗ ROUTED_EMPTY
+D7 16:59:16 جيم pull refused ROUTED_EMPTY
 D7 17:00:00 ألف نهاية الدوام
 D7 17:00:08 باء pull → #291 PRIORITY BACKLOG
 D7 17:01:20 باء #291 CONFIRM
@@ -2171,7 +2171,7 @@ D7 17:07:50 جيم pull → #293 PRIORITY BACKLOG
     held #358 for باء HELD_FOR_AGENT
 D7 17:09:35 جيم #293 POSTPONE until D9 02:14:28 returned
 D7 17:10:08 باء pull → #358 HELD_FOR_HER NEW
-D7 17:10:33 باء pull ✗ UNTOUCHED_ORDER #358
+D7 17:10:33 باء pull refused UNTOUCHED_ORDER #358
 D7 17:11:48 جيم pull → #359 PRIORITY NEW
 D7 17:12:59 باء #358 NO_ANSWER 1/5 due D7 17:42:59 returned
 D7 17:15:17 جيم #359 NO_ANSWER 1/5 due D7 17:45:17 returned
