@@ -675,7 +675,6 @@ const PLANNED_BUT_UNUSED: Record<string, string> = {
   'src/lib/confirmation-center-split-keys.ts:CENTER_PERMISSION_KEYS': 'الأساس (30/11): قائمة مفاتيح مركز التأكيد الثلاثة — صفوف R5 وD4 بتقرأها لشاشة القواعد والتوزيع',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_KEYS': 'الأساس (30/11): اللي بتاخده المشرفة — الـmigration والتست بيقروها، والشاشات اللاحقة بتعرضها',
   'src/lib/confirmation-center-split-keys.ts:CENTER_SUPERVISOR_ROLE': 'الأساس (30/11): اسم دور المشرفة — الـmigration والتست بيقروه، والشاشات اللاحقة بتعرضه',
-  'src/lib/confirmation-center/agent-flow.ts:agentFlowOn': 'الأساس (30/11): سؤال «الشاشة الجديدة شغّالة بهالمتجر؟» — صف X1 بيربطه بـcenterPickFor، وصفوف S3 وD4 بيسألوه',
   'src/lib/no-answer-rounds-switch.ts:saveRoundsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns-switch.ts:saveReturnsSwitch': 'C2 (18/11): بابه صار يرفض الكتابة — كود المحرّك باقٍ لحد C4 (14 يوم استقرار وكلمة المالك)',
   'src/lib/no-answer-returns.ts:firstRetryByDue': 'مواصفة ترتيب الإعادات التي تثبّتها فحوص no-answer-retry-order؛ الإنتاج يقرأ نفس الترتيب عبر firstRetryWithDue (الخطوة D1) — تبقى الدالة المرجع',
