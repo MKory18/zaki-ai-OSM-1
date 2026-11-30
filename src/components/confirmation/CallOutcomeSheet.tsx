@@ -226,15 +226,22 @@ export function CallOutcomeSheet({
   const [consumed, setConsumed] = useState(false);
   const usableStart = typeof call.startedAt === 'number' && Number.isFinite(call.startedAt) && call.startedAt <= nowMs + FUTURE_TOLERANCE_MS;
   const unlockAt = usableStart ? (call.startedAt as number) + proofMs : null;
+  // PX9: the paired phone's reading of THIS press (the screen passes it from `useHelperReading`, the same one the card says «مفتوح» from)
+  // opens the three at once; the server checks it again. A used-up press stays shut, and an unpaired phone waits the timer out.
+  const heard = !!reading;
   const proofLock: string | null = !proofOn
     ? null
-    : consumed || unlockAt === null
+    : consumed
       ? CALL_PROOF_WORDS.noOpened
-      : nowMs < unlockAt
+      : heard
+        ? null
+        : unlockAt === null
+          ? CALL_PROOF_WORDS.noOpened
+          : nowMs < unlockAt
         ? CALL_PROOF_WORDS.wait(secondsLeft(unlockAt, nowMs))
         : null;
   // A locked outcome is on screen only on the question itself, and only a countdown has anything to tick.
-  const ticking = proofOn && step === 'ask' && unlockAt !== null && nowMs < unlockAt;
+  const ticking = proofOn && !heard && step === 'ask' && unlockAt !== null && nowMs < unlockAt;
   useEffect(() => {
     if (!ticking) return;
     setNowMs(Date.now());
