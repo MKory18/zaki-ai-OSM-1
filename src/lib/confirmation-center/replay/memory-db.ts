@@ -35,12 +35,13 @@ const cols = (names: string, defaults: Row = {}): Row => ({ ...Object.fromEntrie
 const MODELS: Record<string, Model> = {
   order: {
     columns: cols(
-      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId',
+      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId',
       { signatureStatus: 'UNSIGNED', version: 1, status: 'NEW', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY' }
     ),
     relations: {
       contactAttempts: many('orderContactAttempt', 'orderId'),
       claimHistory: many('orderClaimHistory', 'orderId'),
+      statusLogs: many('orderStatusLog', 'orderId'),
       items: many('orderItem', 'orderId'),
       addOns: many('orderAddOn', 'orderId'),
       issues: many('orderIssue', 'orderId'),
@@ -60,6 +61,7 @@ const MODELS: Record<string, Model> = {
   orderItem: { columns: cols('id orderId productId productName quantity freeQuantity lineTotal variantSummary') },
   orderAddOn: { columns: cols('id orderId productId productName quantity total') },
   orderChannel: { columns: cols('id kind') },
+  returnReceipt: { columns: cols('id companyId orderId inspectedAt') },
   customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt') },
   notification: { columns: cols('id companyId storeId userId type title message titleAr messageAr link entity entityId severity data metadata isRead createdAt priority dedupeKey') },
   company: { columns: cols('id settings') },

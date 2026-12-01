@@ -141,6 +141,8 @@ const PULL_STEP_AR: Record<PullStep, string> = {
   POSTPONED_DUE: 'تأجيل حان موعده',
   RETRY_DUE: 'محاولة «لا رد» حان موعدها',
   OLDEST: 'أقدم طلب بالطابور',
+  WINBACK_NEW: 'استرجاع جديد',
+  WINBACK_OLD: 'استرجاع قديم',
 };
 
 /** Why an order is in her hands, from the last line that put it there. No person is named; a line that says nothing known says nothing. */

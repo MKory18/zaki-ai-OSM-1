@@ -19,3 +19,19 @@ export async function rulesEngineOn(companyId: string, storeId: string): Promise
     return false;
   }
 }
+
+/**
+ * «IS THE WIN-BACK PULL ON IN THIS STORE?» (RE2b) — its own switch inside the engine's document (`winback.pull`), independent of the engine's `enabled`: when the new
+ * queue is empty the pull may hand her a win-back order. Same pattern as `rulesEngineOn`: FAILS CLOSED, NOT CACHED — «إطفاء» reaches the very next pull.
+ */
+export async function winbackPullOn(companyId: string, storeId: string): Promise<boolean> {
+  try {
+    if (!companyId || !storeId) return false;
+    const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
+    if (unreadable) return false;
+    return engineAt(doc, Date.now()).inForce.winback?.pull === true;
+  } catch (error) {
+    console.warn('[confirmation/winback-pull] unreadable — the pull stays as before:', error instanceof Error ? error.name : 'unknown');
+    return false;
+  }
+}

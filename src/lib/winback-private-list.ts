@@ -83,6 +83,15 @@ export function offeredBeforeWhere(scope: { companyId: string; storeId: string }
 }
 
 /**
+ * THE WIN-BACK POOL THE PULL MAY DRAW FROM (RE2b): a win-back order (it replaces a cancelled one) that is in the pool above — let go or never handed, nobody's, NEW, not
+ * shipping, no OPEN issue, its customer not closed for good, and on nobody's private list. ONE predicate: the pull's pick and its tests read it, never a copy. It is never
+ * part of `claimableWhere` — the NEW queue and its count do not see these rows.
+ */
+export function winbackPoolWhere(scope: { companyId: string; storeId: string }): Prisma.OrderWhereInput {
+  return { ...offeredBeforeWhere(scope), replacesOrderId: { not: null } };
+}
+
+/**
  * HAND ONE ORDER TO HER LIST — one conditional write: only a fresh win-back order nobody holds (`fresh`), or one let go from a list
  * (`rehand`). The clock starts here (a re-hand is a new hand-out). Never the cancelled source: only the new order is written.
  */

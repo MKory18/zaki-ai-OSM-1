@@ -116,6 +116,15 @@ export interface EngineDocument {
   rules: Rule[];
   plans: Plan[];
   assignments: Assignment[];
+  /**
+   * THE WIN-BACK SWITCHES (RE2b…): each its own, default OFF, independent of `enabled`. A document saved before they existed has none, and reads as all OFF.
+   * `pull` — «لما الطابور يفضى طلبات جديدة اوتوماتيكي ينزل طلبات استرجاع». RE2c/d/e add their own keys.
+   */
+  winback?: WinbackSwitches;
+}
+
+export interface WinbackSwitches {
+  pull: boolean;
 }
 
 export type Check<T> = { ok: true; value: T } | { ok: false; field: string; errorAr: string };
@@ -182,6 +191,7 @@ const documentShape = z.strictObject(
     rules: z.array(z.unknown(), { error: 'القواعد لازم تكون قائمة' }).max(ENGINE_LIMITS.rulesMax, { error: 'قواعد كتير' }),
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
+    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط') }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
 );
@@ -513,7 +523,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));
