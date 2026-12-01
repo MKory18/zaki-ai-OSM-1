@@ -7,6 +7,7 @@ import { apiErrorResponse } from '@/lib/api-error';
 import { pullNextOrder } from '@/lib/confirmation-queue';
 import { routingWhereForPuller } from '@/lib/routing-staff';
 import { centerPickFor } from '@/lib/confirmation-center/center-pull';
+import type { PullTold } from '@/lib/confirmation-center/rules-engine/pull';
 import { reserveReturningCustomers } from '@/lib/reserve-returning-customers';
 import { sweepIntakeForPull } from '@/lib/intake-filter';
 import { db } from '@/lib/db';
@@ -57,7 +58,9 @@ export async function POST() {
     // null — no routing rule in force, every one names her, or a read failed — and the pull is today's.
     const routing = await routingWhereForPuller({ scope: { companyId, storeId }, userId: user.id, cal, now });
     // The store's own pull order and forced hours (the centre). null — nothing saved for this store, or a read failed — and the pull is today's.
-    const center = await centerPickFor({ companyId, storeId, userId: user.id, country: cal, now });
+    // `told`: the engine's note to this door — «your quotas are used» when that, and not an empty queue, is what stopped her (RE2a3).
+    const told: PullTold = {};
+    const center = await centerPickFor({ companyId, storeId, userId: user.id, country: cal, now }, told);
     const result = await pullNextOrder({ companyId, storeId }, { id: user.id, role: user.role }, cal, now, { ...(routing ? { routing } : {}), ...(center ? { center } : {}) });
 
     if (!result.ok) {
@@ -70,6 +73,8 @@ export async function POST() {
       return NextResponse.json(
         {
           error: refusal?.message,
+          // Same status and same code as «no order» — the desk already handles them; only the sentence says her quotas are what stopped her (RE2a3, engine on only).
+          ...(refusal?.code === 'QUEUE_EMPTY' && told.exhaustedAr ? { errorAr: told.exhaustedAr } : {}),
           code: refusal?.code,
           autoReleased: result.released,
           // A refusal that is about an order names it, as the claim-by-id door does for `UNTOUCHED_ORDER` — so a screen that

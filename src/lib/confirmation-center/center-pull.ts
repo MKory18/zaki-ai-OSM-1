@@ -6,9 +6,9 @@ import { readDeskAgents, type DeskCountry } from './desk-context';
 import { agentFlowOn } from './agent-flow';
 import { rulesEngineOn, winbackPullOn } from './rules-engine/engine-switch';
 import { pickWinback, winbackReadingOf, type WinbackReading } from '../winback-pool-pull';
-import { enginePickFor } from './rules-engine/pull';
+import { enginePickFor, type PullTold } from './rules-engine/pull';
 import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
-import { firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
+import { allDueFor, firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
 import { decidePull, type PullDecision } from './pull-decision';
 import { PULL_BUCKETS, type NoAnswerPlan, type PullBucket } from './settings-model';
 import { CONFIRMATION_CENTER_SETTINGS_KEY, centerAt, storeCenterOf, type CenterDocument } from './store-settings';
@@ -87,7 +87,7 @@ export interface CenterAsk {
 }
 
 /** How this store deals to this puller now — or null: today's pull. */
-export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> {
+export async function centerPickFor(ask: CenterAsk, told?: PullTold): Promise<CenterPick | null> {
   try {
     const stored = await storedDocument(ask.companyId, ask.storeId, ask.now.getTime());
     const saved = centerAt(stored.doc, ask.now.getTime()).rule;
@@ -111,11 +111,11 @@ export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> 
     const byWinback = winback ? winbackBucket(winback) : undefined;
     const local = zonedParts(ask.now, ask.country.timezone);
     const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
-    // ON: the engine deals when a rule of it reaches her; null (no layer, no rule for her, another mode) is today's pull below, unchanged.
+    // ON: the engine deals when a rule of it reaches her (the rules mode and the AI mode alike; never the manual one, which returned above); null (no layer, no rule for her) is today's pull below, unchanged.
     if (engineOn) {
       const dealt = await enginePickFor({
         companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, country: ask.country, now: ask.now, settings, onDuty, puller,
-        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, winback,
+        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, planDue: plan ? planDueIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, winback, told,
       });
       if (dealt) return dealt;
     }
@@ -193,22 +193,49 @@ type Bucket = (typeof BUCKET)[PullBucket];
  * «لا رد المستحق» UNDER THE SAVED PLAN: the same pool as the usual bucket (the engine's own readiness predicate, orders already rung), but an order is dealt only when
  * the plan says its next attempt is due and it is this puller's (`no-answer-plan/`). The history is read from the lines the order already has.
  */
-function planBucket(plan: NoAnswerPlan, ctx: { desk: readonly CenterAgent[]; onDuty: readonly CenterAgent[]; puller: CenterAgent; timezone: string }): Bucket {
+function planBucket(plan: NoAnswerPlan, ctx: PlanCtx): Bucket {
   const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
-  const known = new Map(ctx.desk.map((a) => [a.id, a]));
-  const deskOf = (id: string): CenterAgent => known.get(id) ?? { id, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+  const deskOf = deskLookup(ctx);
   return async (tx, ask) => {
-    const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
-    const rows = await tx.order.findMany({
-      where: ask.only ? { AND: [where, ask.only] } : where,
-      orderBy: [{ createdAt: 'asc' }],
-      take: PLAN_WINDOW,
-      select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
-    });
-    const orders: PlanOrder[] = rows.map((r) => ({ id: r.id, lines: r.contactAttempts }));
+    const orders = await planWindow(tx, ask, undefined);
     const due = firstDueFor(orders, plan, world, ctx.puller.id, ask.now, deskOf);
     return due ? { id: due.id, step: 'RETRY_DUE' } : null;
   };
+}
+
+interface PlanCtx {
+  desk: readonly CenterAgent[];
+  onDuty: readonly CenterAgent[];
+  puller: CenterAgent;
+  timezone: string;
+}
+
+const deskLookup = (ctx: PlanCtx) => {
+  const known = new Map(ctx.desk.map((a) => [a.id, a]));
+  return (id: string): CenterAgent => known.get(id) ?? { id, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+};
+
+/** The oldest rung orders of the pool (the engine's own readiness predicate), narrowed by `extra` when the rules' filter is asked on top, with the lines the plan reads. */
+async function planWindow(tx: Parameters<CenterPick>[0], ask: Ask, extra: object | undefined): Promise<PlanOrder[]> {
+  const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
+  const rows = await tx.order.findMany({
+    where: { AND: [where, ...(ask.only ? [ask.only] : []), ...(extra ? [extra] : [])] },
+    orderBy: [{ createdAt: 'asc' }],
+    take: PLAN_WINDOW,
+    select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } },
+  });
+  return rows.map((r) => ({ id: r.id, lines: r.contactAttempts }));
+}
+
+/**
+ * RE2a3 — THE PLAN STAYS THE AUTHORITY ON WHAT IS DUE AND WHOSE TURN IT IS; the engine's filter and ordering are applied ON TOP of it. This hands the engine every order
+ * the plan says is due to this puller now (oldest first, within the plan's window, narrowed in SQL by `extra` when the rules' filter is asked), so the rules narrow and order
+ * among them — and an order the plan does not call due is never among them.
+ */
+function planDueIds(plan: NoAnswerPlan, ctx: PlanCtx): (extra?: object) => (tx: Parameters<CenterPick>[0], ask: Ask) => Promise<string[]> {
+  const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
+  const deskOf = deskLookup(ctx);
+  return (extra) => async (tx, ask) => allDueFor(await planWindow(tx, ask, extra), plan, world, ctx.puller.id, ask.now, deskOf).map((o) => o.id);
 }
 
 /** The buckets asked in the decision's order; the first that answers deals. `byPlan` replaces the no-answer bucket when the saved plan runs. */

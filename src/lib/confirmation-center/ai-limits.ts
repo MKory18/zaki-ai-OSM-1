@@ -2,6 +2,9 @@ import { hhmmToMinutes } from '../work-hours';
 import type { CenterAgent } from './conflicts';
 import { forcedSlots } from './conflicts';
 import { decidePull } from './pull-decision';
+import { matches } from './rules-engine/resolve';
+import type { BucketKey, OrderFacts } from './rules-engine/registry';
+import type { Selection } from './rules-engine/model';
 import type { CenterSettings, DiscountKind, PullBucket } from './settings-model';
 
 /**
@@ -18,6 +21,9 @@ import type { CenterSettings, DiscountKind, PullBucket } from './settings-model'
  *   · work hours                 — now, and at the time the AI named;
  *   · the hand limit             — and the two caps of the pull (no attempt yet, in all);
  *   · the winback discount       — the rule's discount or less, never more; no discount where the rule gives none.
+ *   · the rules engine (RE2a3)   — while it is ON for the store the judge reads THE SAME `resolve()` the pull reads (handed in as `state.engine`, never recomputed here): the
+ *                                  bucket must be one the rules pull from for her, its quota must not be spent, and the order must pass the rules' filter. OFF, `state.engine`
+ *                                  is absent and none of this runs — the judge is exactly what it was.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -45,6 +51,9 @@ export const AI_REFUSAL_AR = {
   DISCOUNT_NOT_WINBACK: 'خصم على طلب مش استرجاع',
   DISCOUNT_NOT_ALLOWED: 'القاعدة ما بتعطي خصم على هالعرض',
   DISCOUNT_ABOVE_CEILING: 'خصم أكبر من خصم القاعدة',
+  ENGINE_BUCKET: 'قواعد المتجر ما بتسحب هالسلة للموظفة هلق',
+  ENGINE_QUOTA: 'الموظفة خلّصت حصتها من هالسلة',
+  ENGINE_FILTER: 'الطلب برّا فلتر قواعد المتجر للموظفة',
 } as const;
 export type AiRefusalCode = keyof typeof AI_REFUSAL_AR;
 
@@ -91,7 +100,23 @@ export interface AiOrderState {
   customerKey: string | null;
 }
 
+/** What the pull's resolver says of one agent now (`resolve()`): the buckets the rules pull from for her, their filters, and what is left of each quota (`null` = no limit). */
+export interface AiEngineAgent {
+  buckets: readonly BucketKey[];
+  filters: Partial<Record<BucketKey, Selection>>;
+  quotaLeft: Partial<Record<BucketKey, number | null>>;
+}
+
+/** The engine's side of the state — present only while the engine is ON for the store. An agent not in `agents` is one no rule reaches: today's pull, today's judge. */
+export interface AiEngineState {
+  agents: ReadonlyMap<string, AiEngineAgent>;
+  /** Each order of the queue as the rules read it. No customer: ids, counts, times and the order's own value. Server only — never put in a payload. */
+  orders: ReadonlyMap<string, OrderFacts>;
+}
+
 export interface AiLimitState {
+  /** Present only while the rules engine is ON for the store (RE2a3). */
+  engine?: AiEngineState;
   settings: Pick<CenterSettings, 'pullOrder' | 'forced' | 'noAnswerPlan'>;
   /** On duty now, in turn order — the same list the pull counts its rotations among. */
   agents: readonly AiAgentState[];
@@ -121,9 +146,29 @@ export interface AiBatch {
   offNew: Set<string>;
   /** One customer, one agent. */
   customers: Map<string, string>;
+  /** Taken from an agent's quota of a bucket by this batch (`agent|bucket`). */
+  quota: Map<string, number>;
 }
 
-export const emptyBatch = (): AiBatch => ({ orders: new Set(), hand: new Map(), noAttempt: new Map(), offNew: new Set(), customers: new Map() });
+export const emptyBatch = (): AiBatch => ({ orders: new Set(), hand: new Map(), noAttempt: new Map(), offNew: new Set(), customers: new Map(), quota: new Map() });
+
+const quotaKey = (agentId: string, bucket: string) => `${agentId}|${bucket}`;
+
+/**
+ * The rules engine's word on this order for this agent — the pull's own: the bucket is one the rules pull from for her, it still has quota, and the order passes the
+ * rules' filter for that bucket. Null = the engine does not refuse it (or does not reach her).
+ */
+export function engineRefusal(state: AiLimitState, order: AiOrderState, agent: AiAgentState, batch: AiBatch): AiRefusalCode | null {
+  const view = state.engine?.agents.get(agent.id);
+  if (!view || order.bucket === 'WINBACK') return null;
+  const bucket: BucketKey = order.bucket;
+  if (!view.buckets.includes(bucket)) return 'ENGINE_BUCKET';
+  const left = view.quotaLeft[bucket];
+  if (left !== null && left !== undefined && left - (batch.quota.get(quotaKey(agent.id, bucket)) ?? 0) <= 0) return 'ENGINE_QUOTA';
+  const filter = view.filters[bucket];
+  const facts = state.engine?.orders.get(order.orderId);
+  return filter && facts && !matches(filter, { order: facts }) ? 'ENGINE_FILTER' : null;
+}
 
 const DAY_MINUTES = 24 * 60;
 
@@ -210,6 +255,8 @@ export function checkProposal(state: AiLimitState, proposal: AiProposal, batch: 
 
   const plan = planRefusal(state, order, agent, minute);
   if (plan) return no(plan);
+  const engine = engineRefusal(state, order, agent, batch);
+  if (engine) return no(engine);
 
   // The hand limit and the pull's two caps. A winback order is outside the hand limit (the prompt's 2.6, rule 4).
   const taken = batch.hand.get(agent.id) ?? 0;
@@ -235,6 +282,7 @@ export function takeIntoBatch(state: AiLimitState, proposal: AiProposal, batch: 
   batch.orders.add(order.orderId);
   if (order.customerKey !== null) batch.customers.set(order.customerKey, proposal.agentId);
   if (order.bucket !== 'WINBACK') batch.hand.set(proposal.agentId, (batch.hand.get(proposal.agentId) ?? 0) + 1);
+  if (order.bucket !== 'WINBACK') batch.quota.set(quotaKey(proposal.agentId, order.bucket), (batch.quota.get(quotaKey(proposal.agentId, order.bucket)) ?? 0) + 1);
   if (order.bucket === 'NEW') batch.noAttempt.set(proposal.agentId, (batch.noAttempt.get(proposal.agentId) ?? 0) + 1);
   else batch.offNew.add(proposal.agentId);
 }

@@ -50,16 +50,22 @@ export function planOf(order: PlanOrder, plan: NoAnswerPlan, world: PlanWorld, d
 }
 
 /**
- * The first order, in the given order, that the plan hands to this puller NOW: its attempt is due and it is hers (or anyone's). An order whose plan is finished is the
+ * The orders, in the given order, that the plan hands to this puller NOW: its attempt is due and it is hers (or anyone's). An order whose plan is finished is the
  * door's to close, never dealt; one whose agent is somebody else, or nobody yet, is left for her.
  */
-export function firstDueFor(orders: readonly PlanOrder[], plan: NoAnswerPlan, world: PlanWorld, pullerId: string, now: Date, deskOf: (id: string) => CenterAgent): PlannedOrder | null {
+export function allDueFor(orders: readonly PlanOrder[], plan: NoAnswerPlan, world: PlanWorld, pullerId: string, now: Date, deskOf: (id: string) => CenterAgent): PlannedOrder[] {
+  const out: PlannedOrder[] = [];
   for (const order of orders) {
     const planned = planOf(order, plan, world, deskOf);
     if (!planned || planned.next.kind !== 'ATTEMPT') continue;
     const { dueAt, agent, anyAgent } = planned.next;
     if (dueAt.getTime() > now.getTime()) continue;
-    if (anyAgent || agent?.id === pullerId) return planned;
+    if (anyAgent || agent?.id === pullerId) out.push(planned);
   }
-  return null;
+  return out;
+}
+
+/** The first of them, in the given order. */
+export function firstDueFor(orders: readonly PlanOrder[], plan: NoAnswerPlan, world: PlanWorld, pullerId: string, now: Date, deskOf: (id: string) => CenterAgent): PlannedOrder | null {
+  return allDueFor(orders, plan, world, pullerId, now, deskOf)[0] ?? null;
 }

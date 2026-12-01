@@ -86,8 +86,9 @@ describe('today’s pull, whatever the engine says', () => {
     expect((await w.pull(route, 'a1')).id).toBe('old');
   });
 
-  it('the manual mode and the AI mode deal by today’s order, not the engine’s', async () => {
-    for (const mode of ['MANUAL', 'AI'] as const) {
+  // RE2a3: the AI mode now pulls by the engine too (its own proof: `the-ai-judge-reads-the-same-resolver.proof.test.ts`); only the manual mode keeps today's order.
+  it('the manual mode deals by today’s order, not the engine’s', async () => {
+    for (const mode of ['MANUAL'] as const) {
       const w = new World(['a1']);
       seed(w);
       w.setCenter({ mode });
