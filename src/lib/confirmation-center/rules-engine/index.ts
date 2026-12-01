@@ -32,10 +32,10 @@ export type {
   SortPieceDef,
   SortPieceKey,
 } from './registry';
-export { EMPTY_ENGINE_DOCUMENT, ENGINE_LIMITS, validateAssignment, validateEngineDocument, validatePlan, validateRule } from './model';
-export type { Action, Assignment, Check, Condition, EngineDocument, End, Limits, OrderingStack, Plan, Quota, Rule, Schedule, Selection, StackPiece, When } from './model';
-export { SHIFT_EDGE_MINUTES, isEnded, matches, momentOf, planRanksOf, precedenceTie, resolve } from './resolve';
-export type { AgentContext, BaseState, BucketCaps, Counters, Effect, Moment, ResolveState, Resolved, RuleRun, ShapeState, Why } from './resolve';
+export { EMPTY_ENGINE_DOCUMENT, END_REASONS, END_REASON_AR, ENGINE_LIMITS, validateAssignment, validateEngineDocument, validatePlan, validateRule } from './model';
+export type { Action, Assignment, Check, Condition, EndReason, EngineDocument, End, Limits, OrderingStack, Plan, Quota, Rule, Schedule, Selection, StackPiece, When } from './model';
+export { SHIFT_EDGE_MINUTES, endReasonOf, isEnded, oneOffStatus, matches, momentOf, planRanksOf, precedenceTie, resolve } from './resolve';
+export type { AgentContext, BaseState, BucketCaps, Counters, Effect, Moment, OneOffStatus, ResolveState, Resolved, RuleRun, ShapeState, Why } from './resolve';
 export { activePieces, compareOrders, lateRetryTurn } from './sort';
 export type { SortContext, SortFacts } from './sort';
 export { mapEngineDesk, readEngineDesk } from './desk';

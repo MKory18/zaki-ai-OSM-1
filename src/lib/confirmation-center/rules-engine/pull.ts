@@ -174,7 +174,7 @@ const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
 const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
 
 /** The queue, only as far as a rule reads it: how many are waiting in each shared bucket and how old the oldest is. */
-async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean }): Promise<QueueFacts> {
+export async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean }): Promise<QueueFacts> {
   const count = zeros();
   const oldestAgeMinutes = zeros();
   if (!read.counts && !read.oldest) return { count, oldestAgeMinutes };
@@ -190,7 +190,7 @@ async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: b
 }
 
 /** How far the rules that end by a count or a duration have got: the engine's own history lines. One read, only when such a rule exists. */
-async function runsOf(tx: Tx, doc: EngineDocument, ask: { companyId: string; storeId: string; now: Date }): Promise<Record<string, RuleRun>> {
+export async function runsOf(tx: Tx, doc: EngineDocument, ask: { companyId: string; storeId: string; now: Date }): Promise<Record<string, RuleRun>> {
   const counted = new Set(doc.rules.filter((r) => r.limits.count !== undefined || r.end?.count !== undefined || r.end?.durationMinutes !== undefined).map((r) => r.id));
   if (counted.size === 0) return {};
   const lines = await tx.orderClaimHistory.findMany({
@@ -201,6 +201,8 @@ async function runsOf(tx: Tx, doc: EngineDocument, ask: { companyId: string; sto
     select: { createdAt: true, metadata: true },
   });
   const runs: Record<string, RuleRun> = {};
+  // A one-off counts its duration from the instant it came into force (RE2f), not from its first pull — a rule nobody pulled through still runs out.
+  for (const rule of doc.rules) if (counted.has(rule.id) && rule.startedAt) runs[rule.id] = { uses: 0, startedAtMs: Date.parse(rule.startedAt) };
   for (const line of lines) {
     for (const id of rulesOfLine(line.metadata)) {
       if (!counted.has(id)) continue;

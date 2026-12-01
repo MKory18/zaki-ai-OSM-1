@@ -22,8 +22,10 @@ import { convertWaitingCartsJob } from './convert-waiting-carts';
 import { pruneDeskRefusals } from './prune-desk-refusals';
 import { refreshExchangeRatesJob } from './refresh-exchange-rates';
 import { winbackLists } from './winback-lists';
+import { rulesEngineEnds } from './rules-engine-ends';
 
 export {
+  rulesEngineEnds,
   winbackLists,
   pruneDeskRefusals,
   pullAdSpendNight,
@@ -96,6 +98,8 @@ export const JOBS: JobDefinition[] = [
   refreshExchangeRatesJob,
   // «قوايم الاسترجاع» (25/11, F12): the 3-day return of untouched list rows and the one-shift move to an active agent. Lists only.
   winbackLists,
+  // «نهاية القواعد العابرة» (RE2f): a one-off of the rules engine that ended is written down as ended, with an audit line and a notice. Never touches an order.
+  rulesEngineEnds,
 ];
 
 export function jobByName(name: string): JobDefinition | undefined {

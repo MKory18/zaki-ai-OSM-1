@@ -85,6 +85,17 @@ export interface End {
   until?: Selection;
 }
 
+/** Why a one-off («عابرة») ended: its date · its duration · its count · its condition · somebody pressed «خلّصها هلق». */
+export const END_REASONS = ['AT', 'DURATION', 'COUNT', 'UNTIL', 'MANUAL'] as const;
+export type EndReason = (typeof END_REASONS)[number];
+export const END_REASON_AR: Record<EndReason, string> = {
+  AT: 'وصل تاريخ النهاية',
+  DURATION: 'خلصت المدة',
+  COUNT: 'وصل العدد المحدد',
+  UNTIL: 'تحقق شرط النهاية',
+  MANUAL: 'انخلّصت يدوي',
+};
+
 export interface Rule {
   id: string;
   nameAr: string;
@@ -97,6 +108,15 @@ export interface Rule {
   limits: Limits;
   end: End | null;
   oneOff: boolean;
+  /**
+   * RE2f, all three OPTIONAL and additive (a document saved before them reads exactly as it did — a one-off with none of them is RUNNING):
+   *  `startedAt` — the instant the one-off came into force (the door stamps it on save); a duration counts from it.
+   *  `endedAt` + `endReason` — a one-off that ENDED, persisted by the ends job or by «خلّصها هلق». The resolver treats it as ended for good, so it stays ended
+   *  whatever the counts say later. The base needs no undoing: an ended layer is simply skipped.
+   */
+  startedAt?: string;
+  endedAt?: string;
+  endReason?: EndReason;
 }
 export interface Assignment {
   id: string;
@@ -173,6 +193,9 @@ const ruleShape = z.strictObject(
     limits: z.unknown(),
     end: z.unknown(),
     oneOff: bool('«عابرة» لازم تكون صح أو غلط'),
+    startedAt: z.unknown().optional(),
+    endedAt: z.unknown().optional(),
+    endReason: z.unknown().optional(),
   },
   { error: 'شكل القاعدة غلط' }
 );
@@ -474,7 +497,20 @@ function readRule(input: unknown, at: string): Rule {
     oneOff: r.oneOff,
   };
   if (rule.oneOff && !rule.end) refuse(sub(at, 'end'), 'القاعدة العابرة لازم إلها نهاية (تاريخ أو مدة أو عدد أو شرط)');
+  readLife(rule, r, at);
   return rule;
+}
+
+const isInstant = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+
+/** The life of a one-off (`startedAt`, `endedAt`, `endReason`): only on a one-off, and an end always has its reason. Written onto the rule only when given. */
+function readLife(rule: Rule, raw: { startedAt?: unknown; endedAt?: unknown; endReason?: unknown }, at: string): void {
+  if (raw.startedAt !== undefined) rule.startedAt = isInstant(raw.startedAt) ? raw.startedAt : refuse(sub(at, 'startedAt'), 'وقت بداية القاعدة العابرة غلط');
+  if (raw.endedAt !== undefined) rule.endedAt = isInstant(raw.endedAt) ? raw.endedAt : refuse(sub(at, 'endedAt'), 'وقت انتهاء القاعدة العابرة غلط');
+  if (raw.endReason !== undefined) rule.endReason = END_REASONS.find((k) => k === raw.endReason) ?? refuse(sub(at, 'endReason'), 'سبب الانتهاء مش معروف');
+  const given = rule.startedAt !== undefined || rule.endedAt !== undefined || rule.endReason !== undefined;
+  if (given && !rule.oneOff) refuse(sub(at, 'oneOff'), 'بداية القاعدة ونهايتها بتنكتب بس على القاعدة العابرة');
+  if ((rule.endedAt === undefined) !== (rule.endReason === undefined)) refuse(sub(at, 'endReason'), 'القاعدة المنتهية لازم إلها وقت وسبب انتهاء مع بعض');
 }
 
 const readAssignment = (input: unknown, at: string): Assignment => {
