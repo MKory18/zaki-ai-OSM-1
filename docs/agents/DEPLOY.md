@@ -85,3 +85,8 @@ Docs فقط: #537 #548 #551 #554 (تقارير PARITY). ملاحظة: #547 (شر
 Deploy: `ed2a6ec0` (آخر commit على main لحظة كتابة هالسطر). بيغطّي كل شي بعد `ae3f40b3`. Migrations اللي لسا ما انطبقت من قبل: `20261130120000_winback_offer_terms` و`20261130130000_ai_distribution_decisions` (إضافية فقط، مع `rollback.sql`). المفتاح «شاشة البنات الجديدة» (`agentFlow`) بيضل OFF. بعد الـRedeploy: `https://crm.zakiai.io/api/health` = `{"status":"ok","db":"up","scheduler":"alive"}` لمدة 10 دقايق، وافتح `/confirmation/distribution` و`/confirmation/rules` كمالك و`/confirmation/mine` كموظفة.
 
 Next: تشغيل المفتاح (PART A) بعد 22:00 دمشق، بعد الـRedeploy + health OK، ومع زر OFF بضغطة وحدة من بطاقة مركز القواعد.
+
+## محرر القواعد — المرحلة 1 (#556–#560): لا Redeploy مطلوب
+
+مكتبة `src/lib/confirmation-center/rules-engine/` فقط (registry، model، resolve، conflicts، storage، golden). ما في باب ولا شاشة ولا migration ولا مفتاح مفعّل؛ لا شي من الجديد بيتقرأ من السحب (المرحلة 2). الـRedeploy الجاي بيلتقطها بدون أثر. ما في سطر Deploy جديد لهالمرحلة.
+

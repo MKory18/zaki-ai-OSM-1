@@ -85,3 +85,19 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 9. #534 was merged with **squash** (a build folder had been committed in its history by mistake).
 10. PARITY FAIL 9 was first judged «keep as is», then **built per the owner's override** (PX9 #543): a paired phone's reading unlocks «ما ردّ» (card, and since #552 the open sheet), the timer stays the fallback for unpaired phones, proof enforced on the server; 2.12(a)/(b) unchanged (no minimum ring time, no supervisor alert).
 11. The shell promo «جرّب الشكل الجديد» (#550) and the install bar «ثبّت النظام» (#553) are not rendered on `/confirmation/mine` and `/confirmation/distribution`; everywhere else byte-identical.
+
+## محرر القواعد (برنامج جديد — قرار المالك 01/12)
+
+الخطة: `docs/agents/rules-editor/PLAN.md` · المتطلبات: `REQUIREMENTS.md` · المراحل: 0 خطة · 1 محرك (lib فقط) · 2 توصيل السحب والجوبات (خلف مفتاح «محرّك القواعد الجديد»، OFF) · 3 محرر بسيط · 4 محرر محترف · 5 تجربة وأداء · 6 قطع. كل مرحلة PR أو أكثر، ما بتبدأ قبل دمج السابقة.
+
+| الصف | الوصف | PR | الحالة |
+|---|---|---|---|
+| Phase 0 | خريطة + خطة (PLAN.md) | #556 | merged |
+| RE1a | registry + model (قيمة الطلب قراءة فقط، حالة PLANNED/WIRED لكل عنصر) | #557 | merged |
+| RE1b | المحلّل الواحد `resolve` + `sort` + `readEngineDesk` + جدول الـblend بـAGENTS.md | #558 | merged |
+| RE1c | فاحص التعارض + segments + guard (`applyChange`) + بوابة property-based (3000 seed + mutants) | #559 | merged |
+| RE1d | تخزين `rulesEngine` + نسخ/معلّق/رجّع + `rulesEngineOn` + 6 قوالب + بوابة golden | #560 | merged |
+| Phase 2 | سحب + جوبات + بوابة الاسترجاع (PR لحاله، وقفة مراجعة) + حذف pool + إطلاق يومي + اسم الموظفة | — | بانتظار «نفّذ» |
+
+**قرارات المالك 01/12:** Q1 CSS المحرر مفصول للمسار بسقف خاص · قيمة الطلب مضافة (قراءة فقط، ترتيب/فلتر فقط) · سلك `winbackFlowOn` بـPR لحاله OFF افتراضياً مع وقفة مراجعة · A0c: ولا عنصر بالمحرر للزينة — كل عنصر `WIRED` بدليل e2e أو ما بيظهر. **ملاحظة:** المرحلة 1 كلها lib غير موصولة بأي باب أو شاشة؛ كل عناصر الـregistry `PLANNED`.
+
