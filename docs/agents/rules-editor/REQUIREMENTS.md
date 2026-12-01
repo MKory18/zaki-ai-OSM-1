@@ -60,3 +60,29 @@
 | RE1b | `resolve` + blend (الجدول §5) |
 | RE1c | conflicts + quotas + guards (property-based) |
 | RE1d | storage + versions + golden |
+
+## 12. إغلاق المرحلة 1 (RE1d) — من يغطّي أي متطلّب
+> المرحلة 1 = lib فقط: ولا باب ولا شاشة ولا migration، وكل مسارات اليوم ما انلمست. الاختبارات بـ`src/lib/confirmation-center/rules-engine/`.
+
+| المتطلّب | اللي بيغطيه |
+|---|---|
+| §1 محرك واحد، ما في قائمة أنواع بالكود | `registry.test.ts` · `model.test.ts` |
+| §2 متى (جدول + أحداث) | `resolve.test.ts` · `templates.test.ts` (نسبي «بكرا»، «الأسبوع الجاي»، متكرر) |
+| §3 إذا + «لا حقل زبون» | `model.test.ts` · `desk.test.ts` · `resolve.test.ts` (facts بلا زبون) |
+| §4–§5 سحب/حصة/قطع ترتيب | `resolve.test.ts` · `sort.test.ts` · `templates.test.ts` (ليل، مصدر + أقدم، نطاق القيمة) |
+| §6 حصص | `resolve.test.ts` · `templates.test.ts` («100 جديد و20 استرجاع، والباقي بلا حد») |
+| §7 قاعدة مسمّاة + تعيين منفصل | `model.test.ts` · `templates.test.ts` (القالب بلا أشخاص) |
+| §8 طبقات/خطط/blend | `resolve.test.ts` (الخصائص السبع) · `today.golden.test.ts` (ج: اليوم كطبقات = اليوم) |
+| §9 حدود وانتهاء، «عابرة» | `resolve.test.ts` · `storage.test.ts` (عابرة اليوم تُرفض لحفظ معلّق بكرا) |
+| §10 بلا تعارض بالتصميم | `gate.test.ts` · `guard.test.ts` · `storage.test.ts` (كل كتابة عبر `applyChange`، التعارض = لا كتابة) |
+| §10 ما بيقرأ زبون / ما بيلمس مال | `desk.test.ts` · `resolve.test.ts` · `storage.test.ts` (`describeChange` بلا معرّفات أشخاص) |
+| A6 «هلق» مقابل «من بداية الدوام الجاي»، المعلّق، إلغاؤه | `storage.test.ts` («versions: save, pending, cancel») |
+| A6 «النسخ السابقة» + «رجّع» بضغطة = نسخة جديدة، ≤10 | `storage.test.ts` («رجّع»، «keeps at most ten») |
+| A6 audit | `storage.test.ts` (`describeChange`: جمل عربية، الأشخاص بالعدد فقط) |
+| A6b القاعدة العابرة | `resolve.test.ts` · `storage.test.ts` |
+| A4b أمثلة المالك الستة | `templates.test.ts` (واحد لكل قالب: صالح، `applyChange`، بيحلّ لجملته) |
+| D4 مفتاح `rulesEngine` المنفصل | `storage.test.ts` («the new key leaves every other key … byte for byte»، القارئات ما بتتأثر، المتجر غير المقروء ما بيُكتب فوقه) |
+| D5 مفتاح المحرك OFF افتراضياً، بلا cache، يفشل مسكّر | `storage.test.ts` («rulesEngineOn»، «the engine switch») |
+| §6 الخطة: المحرك OFF = اليوم؛ المحرك الفاضي/كطبقات = اليوم | `today.golden.test.ts` (أ–د: ≥2400 حالة seeded + أسبوع كامل بكل دقيقة) |
+
+**ما زال PLANNED:** كل entries الـregistry (حقول، سلال، معاملات، قطع، أفعال، أحداث) — `WIRED_PROOFS` فاضي. المرحلة 2 بتقلب كل واحد مع إثباته e2e (A0c)، وبتوصّل `rulesEngineOn` + `baseStateOf` بـ`centerPickFor` ببابه.

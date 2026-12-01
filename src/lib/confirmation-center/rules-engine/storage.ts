@@ -1,0 +1,286 @@
+import type { Prisma } from '@prisma/client';
+import type { db } from '../../db';
+import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type VersionedDocument } from '../../versioned-settings';
+import { mergePending } from './conflicts';
+import { applyChange, type EngineChange, type GuardContext } from './guard';
+import { EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type EngineDocument } from './model';
+import type { EngineConflict } from './conflicts';
+
+type Client = Prisma.TransactionClient | typeof db;
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * WHERE THE ENGINE'S DATA LIVES (RE1d; lib only): `Company.settings.rulesEngine = { v: 1, stores: { [storeId]: <versioned document of an EngineDocument> } }`.
+ *
+ * A TOP-LEVEL KEY OF ITS OWN (PLAN D4), not a field of `confirmationCenter`: that store document is validated strictly, and one foreign key would make the whole
+ * store unreadable. Same envelope as every other versioned setting (`versioned-settings.ts`): `current` / `effectiveAt` / `previous` (≤10) — a change with a future
+ * `effectiveAt` is pending, the document in force is `previous[0]` until then, and «رجّع» to a version is a NEW version, never a rewind.
+ *
+ * Every write goes through `guard.applyChange` — an ERROR conflict refuses the change and nothing is written. Writes happen under the company's settings ROW LOCK
+ * (the same `SELECT … FOR UPDATE` as `updateCompanySettings`), and they leave EVERY OTHER top-level key of the settings as it was. A value this build cannot read
+ * is never written over (`EngineUnreadable`, like `CenterUnreadable`) and reads as OFF.
+ *
+ * THE ENGINE SWITCH (PLAN D5) is `enabled` inside the document. It is kept in EVERY version, so neither a pending change reaching its moment nor «رجّع» can turn
+ * the engine on or off — only `setEngineSwitch` does, at once. The question «is it on?» is `rulesEngineOn` (`engine-switch.ts`).
+ *
+ * Nothing here knows a customer, a staff name or a clock: the instant is a parameter and `db` is injected.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+
+export const RULES_ENGINE_SETTINGS_KEY = 'rulesEngine';
+
+export type EngineStoreDocument = VersionedDocument<EngineDocument>;
+
+export interface StoredEngine {
+  doc: EngineStoreDocument | null;
+  /** Something is stored for this store and this build cannot read it. */
+  unreadable: boolean;
+}
+
+export class EngineUnreadable extends Error {
+  constructor() {
+    super('rules engine: the stored value is not readable by this build');
+  }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+const readDocument = (value: unknown): EngineDocument | null => {
+  const checked = validateEngineDocument(value);
+  return checked.ok ? checked.value : null;
+};
+
+/** The stored value of the whole key → one store's document. */
+export function engineStoreOf(raw: unknown, storeId: string): StoredEngine {
+  if (raw === undefined || raw === null) return { doc: null, unreadable: false };
+  if (!isObject(raw) || raw.v !== 1 || !isObject(raw.stores)) return { doc: null, unreadable: true };
+  if (!Object.prototype.hasOwnProperty.call(raw.stores, storeId)) return { doc: null, unreadable: false };
+  const doc = parseVersionedDocument(raw.stores[storeId], readDocument);
+  return { doc, unreadable: doc === null };
+}
+
+/** The document in force at `nowMs` and the one waiting for its moment. Nothing stored = the empty document: OFF, no rules. */
+export function engineAt(doc: EngineStoreDocument | null, nowMs: number): { inForce: EngineDocument; pending: { document: EngineDocument; effectiveAt: string; byUserId: string | null } | null } {
+  const at = versionAt(doc, nowMs, EMPTY_ENGINE_DOCUMENT);
+  return { inForce: at.rule, pending: at.pending && { document: at.pending.rule, effectiveAt: at.pending.effectiveAt, byUserId: at.pending.byUserId } };
+}
+
+/**
+ * THE DOCUMENT WITH ITS SWITCH SET — at once, in EVERY version it keeps. Not a rules save: no version is added. A store with nothing stored gets a document only to
+ * be turned on, and none to be turned off.
+ */
+export function setEngineSwitch(doc: EngineStoreDocument | null, enabled: boolean, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!enabled) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, enabled: true }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, enabled });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
+// ───────────────────────── reading ─────────────────────────
+
+async function readSettingsOf(client: Client, companyId: string): Promise<Record<string, unknown> | null> {
+  const company = await client.company.findUnique({ where: { id: companyId }, select: { settings: true } });
+  try {
+    const parsed: unknown = company?.settings ? JSON.parse(company.settings) : {};
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readEngineDocument(client: Client, companyId: string, storeId: string): Promise<StoredEngine> {
+  const all = await readSettingsOf(client, companyId);
+  if (!all) return { doc: null, unreadable: true };
+  return engineStoreOf(all[RULES_ENGINE_SETTINGS_KEY], storeId);
+}
+
+/** What a reader acts on: the document in force now, and OFF when anything is unreadable. */
+export async function readEngineNow(client: Client, companyId: string, storeId: string, nowMs: number): Promise<ReturnType<typeof engineAt> & { unreadable: boolean }> {
+  const { doc, unreadable } = await readEngineDocument(client, companyId, storeId);
+  return unreadable ? { inForce: EMPTY_ENGINE_DOCUMENT, pending: null, unreadable } : { ...engineAt(doc, nowMs), unreadable };
+}
+
+// ───────────────────────── writing, under the row lock ─────────────────────────
+
+/** One store's change on the stored value of the whole key — the one rule both writers below go through. */
+function changedKey(raw: unknown, storeId: string, next: (stored: EngineStoreDocument | null) => EngineStoreDocument | null): { written: boolean; raw: unknown } {
+  const current = engineStoreOf(raw, storeId);
+  if (current.unreadable) throw new EngineUnreadable();
+  const out = next(current.doc);
+  if (!out) return { written: false, raw };
+  const stores = isObject(raw) && isObject(raw.stores) ? raw.stores : {};
+  return { written: true, raw: { v: 1, stores: { ...stores, [storeId]: out } } };
+}
+
+/**
+ * Change one store's document INSIDE THE CALLER'S TRANSACTION, after taking the company's settings row lock. `next` gets the document AS STORED NOW and answers the
+ * new one, or null to write nothing. Throws `EngineUnreadable` rather than write over a value (or a settings text) it cannot read. Every other top-level key is
+ * written back exactly as it was read.
+ */
+export async function changeStoreEngineIn(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  storeId: string,
+  next: (stored: EngineStoreDocument | null) => EngineStoreDocument | null
+): Promise<{ written: boolean; doc: EngineStoreDocument | null }> {
+  const rows = await tx.$queryRaw<{ settings: string | null }[]>`
+    SELECT "settings" FROM "companies" WHERE "id" = ${companyId} FOR UPDATE`;
+  let all: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = rows[0]?.settings ? JSON.parse(rows[0].settings) : {};
+    if (!isObject(parsed)) throw new EngineUnreadable();
+    all = parsed;
+  } catch {
+    throw new EngineUnreadable();
+  }
+  const out = changedKey(all[RULES_ENGINE_SETTINGS_KEY], storeId, next);
+  if (out.written) {
+    all[RULES_ENGINE_SETTINGS_KEY] = out.raw;
+    await tx.company.update({ where: { id: companyId }, data: { settings: JSON.stringify(all) } });
+  }
+  return { written: out.written, doc: engineStoreOf(out.raw, storeId).doc };
+}
+
+/** The same, in a transaction of its own — or in the caller's when `client` already is one. */
+export function changeStoreEngine(
+  client: Client,
+  companyId: string,
+  storeId: string,
+  next: (stored: EngineStoreDocument | null) => EngineStoreDocument | null
+): Promise<{ written: boolean; doc: EngineStoreDocument | null }> {
+  if ('$transaction' in client) return client.$transaction((tx) => changeStoreEngineIn(tx, companyId, storeId, next));
+  return changeStoreEngineIn(client, companyId, storeId, next);
+}
+
+// ───────────────────────── save, revert ─────────────────────────
+
+/** «هلق», or «من بداية الدوام الجاي» (the caller, which knows the country's window, says when that is). */
+export type EngineWhen = 'NOW' | 'NEXT_WORK_START';
+
+export interface EngineScope {
+  companyId: string;
+  storeId: string;
+}
+export interface EngineSaveEnv {
+  now: Date;
+  /** The start of the next work window of the store's country. Not after `now` = the same as «هلق». */
+  nextWorkStart: Date;
+  byUserId: string | null;
+  /** The desk and the base the guard judges against; the instant is set here, per save. */
+  context: Omit<GuardContext, 'instant'>;
+}
+
+export type EngineSaveResult =
+  | { ok: true; doc: EngineStoreDocument; effectiveAt: string; warnings: EngineConflict[] }
+  | { ok: false; reason: 'CONFLICT'; conflicts: EngineConflict[] }
+  | { ok: false; reason: 'NO_SUCH_VERSION' };
+
+const effectiveOf = (when: EngineWhen, env: EngineSaveEnv): Date => (when === 'NEXT_WORK_START' && env.nextWorkStart.getTime() > env.now.getTime() ? env.nextWorkStart : env.now);
+
+/**
+ * Save a change from `when`. The change is made on the LATEST version (the pending one when there is one, so two edits stack) and judged by `applyChange` AT THE
+ * MOMENT IT WILL BE IN FORCE — a pending document is judged as it will stand then, a «هلق» one now. An ERROR refuses it and nothing is written. The switch stays
+ * as the store has it. A saved change replaces a waiting one; the version in force becomes the newest of `previous`.
+ */
+export async function saveEngine(client: Client, scope: EngineScope, change: EngineChange, when: EngineWhen, env: EngineSaveEnv): Promise<EngineSaveResult> {
+  return writeEngine(client, scope, env, when, (latest, instant) => {
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, change);
+    return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
+  });
+}
+
+/**
+ * «رجّع»: with no `version` and a change waiting — cancel the waiting change (the version in force stays, from now on; never refused). Otherwise restore `previous[version]`
+ * (0 = the newest) as a NEW version from `when`; the restored document must be clean altogether, or it is refused.
+ */
+export async function revertEngine(client: Client, scope: EngineScope, request: { version?: number; when: EngineWhen }, env: EngineSaveEnv): Promise<EngineSaveResult> {
+  const nowMs = env.now.getTime();
+  if (request.version === undefined) {
+    const cancelled: { doc: EngineStoreDocument | null } = { doc: null };
+    await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => (cancelled.doc = versionedAfterCancel(stored, nowMs, EMPTY_ENGINE_DOCUMENT)));
+    if (cancelled.doc) return { ok: true, doc: cancelled.doc, effectiveAt: cancelled.doc.effectiveAt, warnings: [] };
+  }
+  return writeEngine(client, scope, env, request.when, (latest, instant, stored) => {
+    const target = stored?.previous[request.version ?? 0];
+    if (!target) return { ok: false, missing: true };
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled } });
+    return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
+  });
+}
+
+type Judged = { ok: true; document: EngineDocument; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] } | { ok: false; missing: true };
+
+async function writeEngine(
+  client: Client,
+  scope: EngineScope,
+  env: EngineSaveEnv,
+  when: EngineWhen,
+  judge: (latest: EngineDocument, instant: Date, stored: EngineStoreDocument | null) => Judged
+): Promise<EngineSaveResult> {
+  const effective = effectiveOf(when, env);
+  const box: { outcome: EngineSaveResult | null } = { outcome: null };
+  await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => {
+    const latest = stored?.current ?? EMPTY_ENGINE_DOCUMENT;
+    const judged = judge(latest, effective, stored);
+    if (!judged.ok) {
+      box.outcome = 'missing' in judged ? { ok: false, reason: 'NO_SUCH_VERSION' } : { ok: false, reason: 'CONFLICT', conflicts: judged.conflicts };
+      return null;
+    }
+    const doc = versionedAfterSave(stored, { rule: { ...judged.document, enabled: latest.enabled }, effectiveAt: effective, byUserId: env.byUserId }, env.now.getTime(), EMPTY_ENGINE_DOCUMENT);
+    box.outcome = { ok: true, doc, effectiveAt: doc.effectiveAt, warnings: judged.warnings };
+    return doc;
+  });
+  return box.outcome ?? { ok: false, reason: 'NO_SUCH_VERSION' };
+}
+
+// ───────────────────────── audit lines ─────────────────────────
+
+const countAr = (n: number, one: string, two: string, many: string): string => (n === 1 ? one : n === 2 ? two : `${n} ${many}`);
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * WHAT CHANGED, in Arabic sentences, for the audit line the rules door writes. Pure. It names rules by their own names and people by COUNT only: a rule holds no
+ * person, and nothing of a customer exists in the document to name.
+ */
+export function describeChange(before: EngineDocument | null, after: EngineDocument): string[] {
+  const was = before ?? EMPTY_ENGINE_DOCUMENT;
+  const out: string[] = [];
+  if (was.enabled !== after.enabled) out.push(after.enabled ? 'اشتغل المحرك الجديد' : 'انطفى المحرك الجديد');
+  const old = new Map(was.rules.map((r) => [r.id, r]));
+  const now = new Map(after.rules.map((r) => [r.id, r]));
+  for (const r of after.rules) {
+    const prior = old.get(r.id);
+    if (!prior) out.push(`انضافت القاعدة «${r.nameAr}»${r.oneOff ? ' (عابرة)' : ''}`);
+    else if (!same(prior, r)) {
+      if (prior.nameAr !== r.nameAr) out.push(`انغيّر اسم القاعدة «${prior.nameAr}» لـ«${r.nameAr}»`);
+      if (prior.enabled !== r.enabled) out.push(`${r.enabled ? 'اشتغلت' : 'انطفت'} القاعدة «${r.nameAr}»`);
+      if (prior.locked !== r.locked) out.push(`${r.locked ? 'انقفلت' : 'انفتحت'} القاعدة «${r.nameAr}»`);
+      if (!same({ ...prior, nameAr: '', enabled: true, locked: false }, { ...r, nameAr: '', enabled: true, locked: false })) out.push(`انعدّلت القاعدة «${r.nameAr}»`);
+    }
+  }
+  for (const r of was.rules) if (!now.has(r.id)) out.push(`انحذفت القاعدة «${r.nameAr}»`);
+  const people = (d: EngineDocument, ruleId: string): string => {
+    const a = d.assignments.find((x) => x.ruleId === ruleId);
+    return JSON.stringify([a?.userIds ?? [], a?.roleIds ?? []]);
+  };
+  for (const r of after.rules) {
+    if (!old.has(r.id) || people(was, r.id) === people(after, r.id)) continue;
+    const a = after.assignments.find((x) => x.ruleId === r.id);
+    const users = a?.userIds.length ?? 0;
+    const roles = a?.roleIds.length ?? 0;
+    out.push(`تغيّر تعيين القاعدة «${r.nameAr}»: ${countAr(users, 'موظفة وحدة', 'موظفتين', 'موظفات')} و${countAr(roles, 'دور واحد', 'دورين', 'أدوار')}`);
+  }
+  const oldPlans = new Map(was.plans.map((p) => [p.id, p]));
+  for (const p of after.plans) {
+    const prior = oldPlans.get(p.id);
+    if (!prior) out.push(`انضافت الخطة «${p.nameAr}»`);
+    else if (prior.enabled !== p.enabled) out.push(`${p.enabled ? 'اشتغلت' : 'انطفت'} الخطة «${p.nameAr}»`);
+    else if (!same(prior.ruleIds, p.ruleIds)) out.push(`انغيّر ترتيب أو محتوى الخطة «${p.nameAr}»`);
+  }
+  const kept = new Set(after.plans.map((p) => p.id));
+  for (const p of was.plans) if (!kept.has(p.id)) out.push(`انحذفت الخطة «${p.nameAr}»`);
+  return out;
+}
