@@ -1,4 +1,3 @@
-import type { ConfirmationRuleNumbers } from '../../confirmation-rule-settings';
 import { forcedSlots, type CenterAgent, type RotationKey } from '../conflicts';
 import { PULL_BUCKETS, type CenterSettings, type PullBucket } from '../settings-model';
 import type { Quota } from './model';
@@ -56,7 +55,7 @@ export function todayOrder(settings: Pick<CenterSettings, 'pullOrder' | 'forced'
 }
 
 /** Today's settings as the base state for one girl at one minute: the order of the buckets, and the hand limit of her numbers. No filters and no ordering pieces. */
-export function baseStateOf(settings: CenterSettings, seats: readonly CenterAgent[], numbers: Pick<ConfirmationRuleNumbers, 'hand'> | null, at: PullPlace): BaseState {
+export function baseStateOf(settings: CenterSettings, seats: readonly CenterAgent[], numbers: { hand: number } | null, at: PullPlace): BaseState {
   const buckets = engineBucketsOf(todayOrder(settings, seats, at));
   const caps: Partial<Record<BucketKey, BucketCaps>> = {};
   if (numbers) for (const b of buckets) caps[b] = { IN_HAND: numbers.hand as Quota };
