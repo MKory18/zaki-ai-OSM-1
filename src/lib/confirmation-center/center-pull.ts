@@ -4,10 +4,13 @@ import { db } from '../db';
 import type { CenterAgent } from './conflicts';
 import { readDeskAgents, type DeskCountry } from './desk-context';
 import { agentFlowOn } from './agent-flow';
+import { rulesEngineOn } from './rules-engine/engine-switch';
+import { enginePickFor } from './rules-engine/pull';
+import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
 import { firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
 import { decidePull, type PullDecision } from './pull-decision';
 import { PULL_BUCKETS, type NoAnswerPlan, type PullBucket } from './settings-model';
-import { centerAt, readStoreCenter, type CenterDocument } from './store-settings';
+import { CONFIRMATION_CENTER_SETTINGS_KEY, centerAt, storeCenterOf, type CenterDocument } from './store-settings';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -25,16 +28,31 @@ import { centerAt, readStoreCenter, type CenterDocument } from './store-settings
 
 /** How long a store's saved settings are re-used, like the desk's other switches: a save reaches every pull within this. */
 const CACHE_MS = 30_000;
-const cache = new Map<string, { at: number; doc: CenterDocument | null }>();
+const cache = new Map<string, { at: number; doc: CenterDocument | null; engineHint: boolean }>();
 
-async function storedDocument(companyId: string, storeId: string, nowMs: number): Promise<CenterDocument | null> {
+/**
+ * The store's saved centre document, and — from the SAME read of the company's settings — whether the rules engine looks switched on for it. The hint is only a hint,
+ * cached like the document: it decides whether a store that saved nothing of the centre may still be reached by the engine; the authority is `rulesEngineOn`, uncached.
+ */
+async function storedDocument(companyId: string, storeId: string, nowMs: number): Promise<{ doc: CenterDocument | null; engineHint: boolean }> {
   const key = `${companyId}:${storeId}`;
   const held = cache.get(key);
-  if (held && nowMs - held.at < CACHE_MS && nowMs >= held.at) return held.doc;
+  if (held && nowMs - held.at < CACHE_MS && nowMs >= held.at) return held;
+  const company = await db.company.findUnique({ where: { id: companyId }, select: { settings: true } });
+  let all: Record<string, unknown> = {};
+  let unreadable = false;
+  try {
+    all = company?.settings ? JSON.parse(company.settings) : {};
+  } catch {
+    unreadable = true;
+  }
   // An unreadable value has no document: today's pull.
-  const { doc } = await readStoreCenter(db, companyId, storeId);
-  cache.set(key, { at: nowMs, doc });
-  return doc;
+  const doc = unreadable ? null : storeCenterOf(all[CONFIRMATION_CENTER_SETTINGS_KEY], storeId).doc;
+  const engine = unreadable ? { doc: null, unreadable: true } : engineStoreOf(all[RULES_ENGINE_SETTINGS_KEY], storeId);
+  const engineHint = !engine.unreadable && engineAt(engine.doc, nowMs).inForce.enabled === true;
+  const entry = { at: nowMs, doc, engineHint };
+  cache.set(key, entry);
+  return entry;
 }
 
 /** Those of the desk who pressed «بداية الدوام» today, in the store's day, and have not ended it since. In the desk's turn order. */
@@ -67,23 +85,35 @@ export interface CenterAsk {
 /** How this store deals to this puller now — or null: today's pull. */
 export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> {
   try {
-    const settings = centerAt(await storedDocument(ask.companyId, ask.storeId, ask.now.getTime()), ask.now.getTime()).rule;
+    const stored = await storedDocument(ask.companyId, ask.storeId, ask.now.getTime());
+    const settings = centerAt(stored.doc, ask.now.getTime()).rule;
     // Only the manual mode deals by its own doors (the distribution screen's); the rules and the AI mode both pull by the saved rules.
     if (settings.mode === 'MANUAL') return null;
     const plan = settings.noAnswerPlan;
-    if (settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null && plan === null) return null;
+    // THE RULES ENGINE (RE2a2): a store that saved nothing of the centre is today's pull unless the engine looks on for it (the cached hint above); OFF is exactly the lines below as they were.
+    if (!stored.engineHint && settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null && plan === null) return null;
     // FLOW OFF = TODAY: while the agents' new flow is off in this store, no saved setting (order, forced hour, plan, mode) has any effect on a pull.
     if (!(await agentFlowOn(ask.companyId, ask.storeId))) return null;
     const desk = await readDeskAgents(ask.companyId, ask.storeId, ask.country);
     const onDuty = await checkedInToday(desk, ask.companyId, ask.country.timezone, ask.now);
     // Somebody who may pull and is not of the desk (full access) has no seat: no turn, no winback.
     const puller = desk.find((a) => a.id === ask.userId) ?? { id: ask.userId, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
+    // The authority is uncached and fail-closed, like the flow: turning the engine OFF reaches the next pull.
+    const engineOn = stored.engineHint && (await rulesEngineOn(ask.companyId, ask.storeId));
     const local = zonedParts(ask.now, ask.country.timezone);
+    const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
+    // ON: the engine deals when a rule of it reaches her; null (no layer, no rule for her, another mode) is today's pull below, unchanged.
+    if (engineOn) {
+      const dealt = await enginePickFor({
+        companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, country: ask.country, now: ask.now, settings, onDuty, puller,
+        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined,
+      });
+      if (dealt) return dealt;
+    }
     const decision =
       decidePull(settings, { onDuty, puller, minute: local.hour * 60 + local.minute }) ??
       (plan ? { choices: PULL_BUCKETS.map((bucket) => ({ bucket, reason: 'PULL_ORDER' as const })), forced: [], newAhead: null } : null);
     if (!decision) return null;
-    const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
     return pickByDecision(decision, byPlan);
   } catch (error) {
     // The class of the failure only: nothing of a person or an order reaches the log.

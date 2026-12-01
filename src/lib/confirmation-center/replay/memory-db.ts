@@ -35,7 +35,7 @@ const cols = (names: string, defaults: Row = {}): Row => ({ ...Object.fromEntrie
 const MODELS: Record<string, Model> = {
   order: {
     columns: cols(
-      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince',
+      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId',
       { signatureStatus: 'UNSIGNED', version: 1, status: 'NEW', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY' }
     ),
     relations: {
@@ -72,10 +72,12 @@ const MODELS: Record<string, Model> = {
     ),
   },
   confirmationJobRole: {
-    columns: cols('id companyId name isActive'),
+    columns: cols('id companyId storeId name isActive'),
     relations: { members: many('confirmationJobRoleMember', 'roleId'), shifts: many('confirmationJobRoleShift', 'roleId') },
   },
-  confirmationJobRoleMember: { columns: cols('id companyId roleId userId') },
+  // `roleId` is what the routing reads carry; `jobRoleId` and the relation are the real column and relation the rules engine's desk read (`rules-engine/desk.ts`) asks.
+  confirmationJobRoleMember: { columns: cols('id companyId roleId jobRoleId userId'), relations: { jobRole: one('confirmationJobRole', 'jobRoleId') } },
+  confirmationShift: { columns: cols('id companyId jobRoleId userId weekday hoursFrom hoursTo'), relations: { jobRole: one('confirmationJobRole', 'jobRoleId') } },
   confirmationJobRoleShift: { columns: cols('id companyId roleId userId weekday hoursFrom hoursTo') },
 };
 
@@ -229,6 +231,7 @@ export function memoryDb(options: MemoryOptions = {}) {
           const inner = compileValue(table, key, arg);
           return (v) => negate(inner(v));
         }
+        if (op === 'contains') return (v) => (v === null ? null : String(v).includes(String(arg)));
         if (op === 'in' || op === 'notIn') {
           const list = new Set((arg as unknown[]).map(comparable));
           if (list.size === 0) return () => op === 'notIn';

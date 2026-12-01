@@ -171,14 +171,20 @@ describe('wired or planned: the editor lists only what really works', () => {
       }
     }
   });
-  it('in RE1a everything is PLANNED, so the editor lists nothing yet', () => {
-    expect(entries.every((e) => e.status === 'PLANNED')).toBe(true);
+  it('the editor lists exactly the entries that have a proof; what no proof covers stays PLANNED', () => {
     const out = wiredOnly(all);
-    for (const list of Object.values(out)) expect(list).toEqual([]);
+    expect(Object.values(out).flat().length).toBe(entries.filter((e) => e.status === 'WIRED').length);
+    for (const list of Object.values(out)) for (const e of list) expect(e.status).toBe('WIRED');
+    // Not proven by RE2a2: win-back, returns and issues, the effects somebody else carries out, and the facts nobody feeds yet.
+    const planned = new Set(entries.filter((e) => e.status === 'PLANNED').map((e) => e.key));
+    for (const key of ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS', 'ISSUES', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'agent.quotaLeft.NEW']) {
+      expect(planned.has(key), key).toBe(true);
+    }
   });
   it('wiredOnly keeps a wired entry and drops the planned ones', () => {
     const one = { ...FIELDS[0], status: 'WIRED' as const, proof: 'x.test.ts' };
-    const out = wiredOnly({ ...all, fields: [one, FIELDS[1]] });
+    const planned = { ...FIELDS[1], status: 'PLANNED' as const, proof: undefined };
+    const out = wiredOnly({ ...all, fields: [one, planned], buckets: [], operators: [], sortPieces: [], actions: [], events: [] });
     expect(out.fields).toEqual([one]);
     expect(out.actions).toEqual([]);
   });

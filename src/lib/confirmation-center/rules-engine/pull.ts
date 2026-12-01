@@ -1,0 +1,371 @@
+import type { Prisma } from '@prisma/client';
+import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
+import { duePostponedWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
+import { db } from '../../db';
+import type { CenterAgent } from '../conflicts';
+import type { DeskCountry } from '../desk-context';
+import { decidePull } from '../pull-decision';
+import type { CenterSettings, PullBucket } from '../settings-model';
+import { readEngineDesk, type EngineDeskAgent } from './desk';
+import type { EngineDocument, OrderingStack, Selection } from './model';
+import { relaxedWhere } from './pull-filter';
+import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
+import { matches, momentOf, resolve, type AgentContext, type Counters, type Moment, type RuleRun } from './resolve';
+import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
+import { readEngineNow } from './storage';
+import { isWorking } from './segments';
+import { baseStateOf } from './today';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * THE RULES ENGINE'S SIDE OF THE PULL (RE2a2, Phase 2 item 2): `enginePickFor(ask)` hands the pull a `CenterPick` that deals by THE resolver — the same `resolve()`
+ * the checker, today's table and «check an agent» read — for the shared buckets «الجديد» · «المؤجّل المستحق» · «لا رد المستحق».
+ *
+ * WHEN IT ANSWERS: the store's new flow is on, the engine is on (both asked by the caller, uncached and fail-closed), the mode is the rules (never the manual
+ * mode; the AI mode keeps today's pull by rules), and a rule of the engine is assigned to her. Every other case answers null — and the caller then runs today's code,
+ * statement for statement. With no layer the resolver's answer is exactly the base, which is today's order (the golden of `today.ts`), so null is the same answer.
+ *
+ * WHAT IT DOES NOT TOUCH: the hand limit, the twenty-minute return, the pace and the caps stay INSIDE `pullNextOrder` and stay the authority — the quotas of the
+ * rules are asked first and never replace them. What is held for her is still first; the routing filter (`ask.only`) and the queue priority's boost (`ask.boost`)
+ * are ANDed exactly as `center-pull.ts` does. The contract of `CenterPick` is unchanged: one optional `meta`, which only this file fills.
+ *
+ * A BUCKET WITH NOTHING TO SAY (no filter, no ordering piece on) is dealt by today's own function for it — the promise, the retry that is due, the plan — so a rule
+ * that only restricts or adds buckets changes WHICH buckets, never HOW one is dealt. A bucket with a filter or an ordering piece is dealt from a bounded WINDOW of its own
+ * pool (the same predicate the waiting number counts), read cheaply in SQL, narrowed by the registry's own operators and ordered by `compareOrders`. With the saved
+ * no-answer PLAN running, «لا رد المستحق» stays the plan's: a plan says when the next attempt is DUE, and no rule widens that.
+ *
+ * NO CUSTOMER. The window reads ids, times, counts, the source, the product, the offer, the region and the order's own value — no name, phone or address; a test reads
+ * this file to keep it so. The engine's quotas count from the history lines the pulls already write (`why` → bucket); a pick the engine made adds `engine` to its line.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+
+type Tx = Parameters<CenterPick>[0];
+type PickAsk = Parameters<CenterPick>[1];
+type Dealt = { id: string; step: PullStep } | null;
+/** One bucket dealt the way today's pull deals it. */
+export type TodayDealer = (tx: Tx, ask: PickAsk) => Promise<Dealt>;
+
+export interface EnginePullAsk {
+  companyId: string;
+  storeId: string;
+  userId: string;
+  country: DeskCountry;
+  now: Date;
+  settings: CenterSettings;
+  /** Those on duty now, in turn order (the rotations are counted among them), and the one pulling. */
+  onDuty: readonly CenterAgent[];
+  puller: CenterAgent;
+  /** How today's pull deals a bucket (`center-pull.ts`) — the saved plan included. */
+  today: (bucket: PullBucket) => TodayDealer;
+  /** The no-answer plan runs: «لا رد المستحق» is its own. */
+  planned: boolean;
+}
+
+/** The shared buckets this file deals; the others (win-back, returns, issues) are not wired. */
+const DEALT: readonly BucketKey[] = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'];
+const TODAY_BUCKET: Partial<Record<BucketKey, PullBucket>> = { NEW: 'NEW', DEFERRED_DUE: 'DEFERRED_DUE', NO_ANSWER_DUE: 'NO_ANSWER_DUE' };
+const STEP: Partial<Record<BucketKey, PullStep>> = { NEW: 'NEW', DEFERRED_DUE: 'POSTPONED_DUE', NO_ANSWER_DUE: 'OLDEST' };
+/** The bucket a history line's `why` belongs to; a held, priority or unknown line belongs to none. */
+const BUCKET_OF_STEP: Partial<Record<string, BucketKey>> = { NEW: 'NEW', PROMISE: 'DEFERRED_DUE', POSTPONED_DUE: 'DEFERRED_DUE', RETRY_DUE: 'NO_ANSWER_DUE', OLDEST: 'NO_ANSWER_DUE' };
+
+/** How many orders of a bucket are looked at to find the one the rules want first. */
+export const PULL_WINDOW = 200;
+const HOUR_MS = 3_600_000;
+/** How far back a rule's uses are counted (only for a rule that ends by a count or a duration). */
+const USES_LOOKBACK_MS = 30 * 24 * HOUR_MS;
+
+// ───────────────────────── the engine document, cached like the centre's settings ─────────────────────────
+
+const CACHE_MS = 30_000;
+const cache = new Map<string, { at: number; doc: EngineDocument | null }>();
+
+async function engineDocument(companyId: string, storeId: string, nowMs: number): Promise<EngineDocument | null> {
+  const key = `${companyId}:${storeId}`;
+  const held = cache.get(key);
+  if (held && nowMs - held.at < CACHE_MS && nowMs >= held.at) return held.doc;
+  const read = await readEngineNow(db, companyId, storeId, nowMs);
+  const doc = read.unreadable ? null : read.inForce;
+  cache.set(key, { at: nowMs, doc });
+  return doc;
+}
+
+// ───────────────────────── facts ─────────────────────────
+
+const zeros = (): Record<BucketKey, number> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, 0])) as Record<BucketKey, number>;
+const nulls = (): Record<BucketKey, null> => Object.fromEntries(BUCKET_KEYS.map((b) => [b, null])) as Record<BucketKey, null>;
+
+const bucketOfLine = (metadata: string | null): BucketKey | null => {
+  try {
+    const parsed: unknown = metadata ? JSON.parse(metadata) : null;
+    const why = parsed && typeof parsed === 'object' ? (parsed as { why?: unknown }).why : null;
+    return typeof why === 'string' ? (BUCKET_OF_STEP[why] ?? null) : null;
+  } catch {
+    return null;
+  }
+};
+
+const rulesOfLine = (metadata: string | null): string[] => {
+  try {
+    const parsed: unknown = metadata ? JSON.parse(metadata) : null;
+    const engine = parsed && typeof parsed === 'object' ? (parsed as { engine?: { rules?: unknown } }).engine : undefined;
+    return Array.isArray(engine?.rules) ? engine.rules.filter((r): r is string => typeof r === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/** What she has pulled, per bucket, today / this hour / since she checked in, and what is still in her hand — from the lines the pulls already wrote. Two reads, one more only when something is in her hand. */
+async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; userId: string; now: Date; timezone: string; runFromMs: number | null }): Promise<{ counters: Record<BucketKey, Counters>; inHand: number; pulled: number }> {
+  const day = zonedParts(ask.now, ask.timezone);
+  const dayStart = zonedTimeToInstant(ask.timezone, day.year, day.month, day.day, 0, 0);
+  const runFrom = Math.max(dayStart.getTime(), ask.runFromMs ?? 0);
+  const store = { storeId: ask.storeId };
+  const [lines, held] = await Promise.all([
+    tx.orderClaimHistory.findMany({
+      where: { companyId: ask.companyId, userId: ask.userId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: dayStart }, order: store },
+      select: { createdAt: true, metadata: true },
+    }),
+    tx.order.findMany({ where: { companyId: ask.companyId, ...store, claimedById: ask.userId, confirmationStatus: 'IN_PROGRESS' }, select: { id: true } }),
+  ]);
+  const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
+  let pulled = 0;
+  for (const line of lines) {
+    const bucket = bucketOfLine(line.metadata);
+    if (!bucket) continue;
+    pulled++;
+    const at = line.createdAt.getTime();
+    counters[bucket].doneToday++;
+    if (at > ask.now.getTime() - HOUR_MS) counters[bucket].doneThisHour++;
+    if (at >= runFrom) counters[bucket].doneThisRun++;
+  }
+  if (held.length > 0) {
+    const mine = await tx.orderClaimHistory.findMany({
+      where: { companyId: ask.companyId, userId: ask.userId, action: 'CLAIMED', reason: 'PULL_NEXT', orderId: { in: held.map((o) => o.id) } },
+      orderBy: { createdAt: 'asc' },
+      select: { orderId: true, metadata: true },
+    });
+    const latest = new Map(mine.map((l) => [l.orderId, bucketOfLine(l.metadata)]));
+    for (const bucket of latest.values()) if (bucket) counters[bucket].inHand++;
+  }
+  return { counters, inHand: held.length, pulled };
+}
+
+/** The pool of a bucket — the same predicates the waiting number counts and today's pull picks from. */
+function poolOf(bucket: BucketKey, pick: PickAsk): Prisma.OrderWhereInput {
+  const ready = () => readyToPullWhere(pick.scope, pick.forUserId, pick.now, pick.returns);
+  switch (bucket) {
+    case 'NEW':
+      return { ...ready(), contactAttempts: { none: {} } };
+    case 'DEFERRED_DUE':
+      return duePostponedWhere(pick.scope, pick.now, pick.returns);
+    default:
+      return { ...ready(), contactAttempts: { some: {} } };
+  }
+}
+
+const minutesOf = (ms: number): number => Math.floor(ms / 60_000);
+const asked = (where: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => (where.length === 1 ? where[0] : { AND: where });
+
+/** The queue, only as far as a rule reads it: how many are waiting in each shared bucket and how old the oldest is. */
+async function queueOf(tx: Tx, pick: PickAsk, read: { counts: boolean; oldest: boolean }): Promise<QueueFacts> {
+  const count = zeros();
+  const oldestAgeMinutes = zeros();
+  if (!read.counts && !read.oldest) return { count, oldestAgeMinutes };
+  for (const bucket of DEALT) {
+    const where = asked([poolOf(bucket, pick), ...(pick.only ? [pick.only] : [])]);
+    if (read.counts) count[bucket] = await tx.order.count({ where });
+    if (read.oldest) {
+      const first = await tx.order.findFirst({ where, orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+      oldestAgeMinutes[bucket] = first ? Math.max(0, minutesOf(pick.now.getTime() - first.createdAt.getTime())) : 0;
+    }
+  }
+  return { count, oldestAgeMinutes };
+}
+
+/** How far the rules that end by a count or a duration have got: the engine's own history lines. One read, only when such a rule exists. */
+async function runsOf(tx: Tx, doc: EngineDocument, ask: { companyId: string; storeId: string; now: Date }): Promise<Record<string, RuleRun>> {
+  const counted = new Set(doc.rules.filter((r) => r.limits.count !== undefined || r.end?.count !== undefined || r.end?.durationMinutes !== undefined).map((r) => r.id));
+  if (counted.size === 0) return {};
+  const lines = await tx.orderClaimHistory.findMany({
+    where: {
+      companyId: ask.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: new Date(ask.now.getTime() - USES_LOOKBACK_MS) },
+      metadata: { contains: '"engine"' }, order: { storeId: ask.storeId },
+    },
+    select: { createdAt: true, metadata: true },
+  });
+  const runs: Record<string, RuleRun> = {};
+  for (const line of lines) {
+    for (const id of rulesOfLine(line.metadata)) {
+      if (!counted.has(id)) continue;
+      const at = line.createdAt.getTime();
+      const run = runs[id] ?? (runs[id] = { uses: 0, startedAtMs: at });
+      run.uses = (run.uses ?? 0) + 1;
+      run.startedAtMs = Math.min(run.startedAtMs ?? at, at);
+    }
+  }
+  return runs;
+}
+
+// ───────────────────────── the window of one bucket ─────────────────────────
+
+interface Candidate {
+  id: string;
+  bucket: BucketKey;
+  order: OrderFacts;
+  sort: SortFacts;
+}
+
+const WINDOW_SELECT = {
+  id: true, createdAt: true, source: true, productId: true, offerId: true, regionId: true, rejectionReason: true, totalAmount: true, currency: true,
+  confirmationStatus: true, postponedUntil: true, nextFollowUpAt: true,
+  channel: { select: { kind: true } },
+  _count: { select: { contactAttempts: true } },
+} satisfies Prisma.OrderSelect;
+
+type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
+
+function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: string): Candidate {
+  const when = row.postponedUntil ?? row.nextFollowUpAt;
+  const age = minutesOf(now.getTime() - row.createdAt.getTime());
+  const local = zonedParts(row.createdAt, timezone);
+  const promised = when ? minutesOf(when.getTime() - now.getTime()) : null;
+  const value = Number(row.totalAmount);
+  return {
+    id: row.id,
+    bucket,
+    order: {
+      bucket, confirmationStatus: row.confirmationStatus, ageMinutes: age, source: row.source, channelKind: row.channel?.kind ?? null, productId: row.productId, offerId: row.offerId,
+      cancelReason: row.rejectionReason, regionId: row.regionId, attempts: row._count.contactAttempts, lastOutcome: null, promisedInMinutes: promised, value, currency: row.currency,
+    },
+    sort: { id: row.id, createdAtMs: row.createdAt.getTime(), createdMinute: local.hour * 60 + local.minute, ageMinutes: age, source: row.source, attempts: row._count.contactAttempts, promisedInMinutes: promised, value },
+  };
+}
+
+/** The window is cut from the end the first ordering piece wants: the newest ones for «الأحدث» and «الطازج», else the oldest. */
+const newestFirst = (stack: OrderingStack | undefined): boolean => {
+  const top = activePieces(stack)[0]?.piece;
+  return top === 'NEWEST' || top === 'FRESH_UNDER';
+};
+
+interface Shape {
+  filter?: Selection;
+  stack?: OrderingStack;
+}
+
+async function windowOf(tx: Tx, pick: PickAsk, bucket: BucketKey, shape: Shape, leadStack: OrderingStack | undefined, timezone: string): Promise<Candidate[]> {
+  const narrow = shape.filter ? relaxedWhere(shape.filter, pick.now) : null;
+  const base = [poolOf(bucket, pick), ...(narrow ? [narrow] : []), ...(pick.only ? [pick.only] : [])];
+  const boost = bucket === 'NEW' ? pick.boost?.NEW : bucket === 'DEFERRED_DUE' ? pick.boost?.ANY : undefined;
+  const sql: Prisma.OrderOrderByWithRelationInput[] =
+    bucket === 'DEFERRED_DUE' ? [{ postponedUntil: 'asc' }, { nextFollowUpAt: 'asc' }] : [{ createdAt: newestFirst(leadStack) ? 'desc' : 'asc' }];
+  const read = async (extra: Prisma.OrderWhereInput[]): Promise<Candidate[]> => {
+    const rows = await tx.order.findMany({ where: asked([...base, ...extra]), orderBy: sql, take: PULL_WINDOW, select: WINDOW_SELECT });
+    const all = rows.map((r) => candidateOf(r, bucket, pick.now, timezone));
+    return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
+  };
+  // «هالطلبات أول» of the owner's rules ahead inside the bucket, as `firstOf` does it: the boosted ones first, then the whole pool.
+  const boosted = boost ? await read([boost]) : [];
+  return boosted.length > 0 ? boosted : read([]);
+}
+
+// ───────────────────────── dealing ─────────────────────────
+
+const shareOf = (stack: OrderingStack | undefined, pulled: number) => {
+  const share = activePieces(stack).find((p) => p.piece === 'LATE_RETRY_SHARE');
+  return { share: share !== undefined, turn: share ? lateRetryTurn(Number(share.params.percent), pulled) : false };
+};
+
+interface Walk {
+  tx: Tx;
+  pick: PickAsk;
+  ask: EnginePullAsk;
+  buckets: readonly BucketKey[];
+  filters: Partial<Record<BucketKey, Selection>>;
+  stacks: Partial<Record<BucketKey, OrderingStack>>;
+  pulled: number;
+}
+
+/** «حصة الإعادات المتأخرة» mixes the new orders and the retries in one window, ordered by the stack that holds the piece. */
+async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null> {
+  const stack = w.stacks[bucket];
+  const share = shareOf(stack, w.pulled);
+  const mixed = share.share && (bucket === 'NEW' || bucket === 'NO_ANSWER_DUE') ? (['NEW', 'NO_ANSWER_DUE'] as const).filter((b) => w.buckets.includes(b)) : [bucket];
+  const timezone = w.ask.country.timezone;
+  const found = (await Promise.all(mixed.map((b) => windowOf(w.tx, w.pick, b, { filter: w.filters[b], stack: w.stacks[b] }, stack, timezone)))).flat();
+  found.sort((a, b) => compareOrders(stack, a.sort, b.sort, { lateRetryTurn: share.turn }));
+  return found[0] ?? null;
+}
+
+async function dealBucket(w: Walk, bucket: BucketKey): Promise<{ id: string; step: PullStep; bucket: BucketKey } | null> {
+  const stack = w.stacks[bucket];
+  const plain = !w.filters[bucket] && activePieces(stack).length === 0;
+  if (plain || (bucket === 'NO_ANSWER_DUE' && w.ask.planned)) {
+    const today = TODAY_BUCKET[bucket];
+    const got = today ? await w.ask.today(today)(w.tx, w.pick) : null;
+    return got && { ...got, bucket };
+  }
+  const got = await dealWindow(w, bucket);
+  return got && { id: got.id, step: STEP[got.bucket] as PullStep, bucket: got.bucket };
+}
+
+// ───────────────────────── the adapter ─────────────────────────
+
+const assignedTo = (doc: EngineDocument, agent: EngineDeskAgent): boolean =>
+  doc.assignments.some((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.jobRoleIds.includes(r)));
+
+/** The text of the rules is read once to know which facts the resolver may ask for — a store with no rule on the queue never pays for counting it. */
+function readsOf(doc: EngineDocument): { counts: boolean; oldest: boolean } {
+  const text = JSON.stringify(doc.rules);
+  return { counts: text.includes('queue.count') || text.includes('NEW_EMPTY') || text.includes('QUEUE_OVER'), oldest: text.includes('queue.oldest') };
+}
+
+function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Record<BucketKey, Counters>; inHand: number }): AgentContext {
+  const doneToday = zeros();
+  for (const b of BUCKET_KEYS) doneToday[b] = counted.counters[b].doneToday;
+  return {
+    id: agent.id,
+    roleIds: agent.jobRoleIds,
+    workFrom: agent.workFrom,
+    workTo: agent.workTo,
+    facts: { role: agent.jobRoleIds[0] ?? '', inShift: isWorking(agent, m.weekday, m.minute), inHand: counted.inHand, doneToday, quotaLeft: nulls() },
+    counters: counted.counters,
+  };
+}
+
+/**
+ * How the engine deals to this puller now — or null: today's pull (the flow, the engine or the mode is not the one that deals by rules, nobody's rule reaches her,
+ * or anything could not be read). The reads that need a transaction run INSIDE the pick, so the answer is one consistent look at the queue.
+ */
+export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | null> {
+  if (ask.settings.mode !== 'RULES') return null;
+  const doc = await engineDocument(ask.companyId, ask.storeId, ask.now.getTime());
+  if (!doc || !doc.enabled || doc.rules.length === 0) return null;
+  const timezone = ask.country.timezone;
+  const [agent] = await readEngineDesk(db, {
+    companyId: ask.companyId, storeId: ask.storeId, userIds: [ask.userId], now: ask.now,
+    country: { timezone, workHoursStart: ask.country.workHoursStart ?? '00:00', workHoursEnd: ask.country.workHoursEnd ?? '23:59', weekendDays: ask.country.weekendDays },
+  });
+  if (!agent || !assignedTo(doc, agent)) return null;
+  const moment = momentOf(ask.now, timezone);
+  const base = baseStateOf(ask.settings, ask.onDuty, null, { puller: ask.puller, minute: moment.minute });
+  const forcedHours = new Set(decidePull(ask.settings, { onDuty: ask.onDuty, puller: ask.puller, minute: moment.minute })?.choices.filter((c) => c.reason === 'FORCED_HOUR').map((c) => c.bucket));
+  const reads = readsOf(doc);
+
+  return async (tx, pick) => {
+    const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone, runFromMs: agent.attendance.firstInAtMs });
+    const queue = await queueOf(tx, pick, reads);
+    const runs = await runsOf(tx, doc, ask);
+    const resolved = resolve({ document: doc, base, queue, runs }, contextOf(agent, moment, counted), moment);
+    const applied = resolved.why.filter((w) => w.code === 'APPLIED').map((w) => w.ruleId);
+    // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
+    const buckets = resolved.buckets.filter((b) => DEALT.includes(b) && resolved.quotaLeft[b] !== 0);
+    const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
+    for (const bucket of buckets) {
+      const got = await dealBucket(walk, bucket);
+      if (!got) continue;
+      const today = TODAY_BUCKET[got.bucket];
+      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied } };
+    }
+    return null;
+  };
+}
