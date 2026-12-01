@@ -9,7 +9,7 @@ import { notAWinbackListOrder } from '../winback-private-list';
 import type { SessionUser } from '@/types/auth';
 import { AI_REFUSAL_AR, checkProposal, type AiDiscount, type AiRefusalCode } from './ai-limits';
 import { settleAiDecision } from './ai-log';
-import { limitStateOf, minuteOf, readAiDesk, readAiMode, readAiOrderStates, readAiQueue, sameStoreDay, type AiAsk, type AiQueueRow } from './ai-state';
+import { limitStateOf, minuteOf, readAiDesk, readAiEngine, readAiMode, readAiOrderStates, readAiQueue, sameStoreDay, type AiAsk, type AiQueueRow } from './ai-state';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -91,7 +91,7 @@ async function applyOne(input: AiApplyInput, id: string): Promise<AiApplyResult>
   if (queue.length === 0) return retire('NOT_IN_QUEUE');
   const orders = await readAiOrderStates(ask, queue, desk.agents);
   const discount = (decision.discount as unknown as AiDiscount | null) ?? null;
-  const verdict = checkProposal(limitStateOf(ask, desk, orders), { orderId, agentId, atMinute: null, discount });
+  const verdict = checkProposal(limitStateOf(ask, desk, orders, await readAiEngine(ask, desk, queue)), { orderId, agentId, atMinute: null, discount });
   if (!verdict.ok) return retire(verdict.code satisfies AiRefusalCode);
 
   const row = queue[0];

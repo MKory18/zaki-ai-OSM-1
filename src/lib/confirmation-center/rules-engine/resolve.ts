@@ -416,6 +416,11 @@ function usage(period: QuotaPeriod, bucket: BucketKey, agent: AgentContext): num
   }
 }
 
+/** The periods of a bucket's quota that are used up for her now — what closes the bucket (RE2a3: the pull names them to her). */
+export function spentPeriods(caps: BucketCaps | undefined, bucket: BucketKey, agent: AgentContext): QuotaPeriod[] {
+  return (Object.entries(caps ?? {}) as [QuotaPeriod, Quota][]).filter(([period, cap]) => cap !== 'UNLIMITED' && usage(period, bucket, agent) >= cap).map(([period]) => period);
+}
+
 function quotaLeftOf(state: ShapeState, agent: AgentContext): Partial<Record<BucketKey, number | null>> {
   const out: Partial<Record<BucketKey, number | null>> = {};
   for (const b of state.buckets) {

@@ -11,8 +11,9 @@ import { readEngineDesk, type EngineDeskAgent } from './desk';
 import type { EngineDocument, OrderingStack, Selection } from './model';
 import { relaxedWhere } from './pull-filter';
 import { BUCKET_KEYS, type BucketKey, type OrderFacts, type QueueFacts } from './registry';
-import { matches, momentOf, resolve, type AgentContext, type Counters, type Moment, type RuleRun } from './resolve';
+import { matches, momentOf, resolve, spentPeriods, type AgentContext, type Counters, type Moment, type Resolved, type RuleRun } from './resolve';
 import { activePieces, compareOrders, lateRetryTurn, type SortFacts } from './sort';
+import { exhaustedSentence } from './quota-words';
 import { readEngineNow } from './storage';
 import { isWorking } from './segments';
 import { baseStateOf } from './today';
@@ -33,7 +34,7 @@ import { baseStateOf } from './today';
  * A BUCKET WITH NOTHING TO SAY (no filter, no ordering piece on) is dealt by today's own function for it — the promise, the retry that is due, the plan — so a rule
  * that only restricts or adds buckets changes WHICH buckets, never HOW one is dealt. A bucket with a filter or an ordering piece is dealt from a bounded WINDOW of its own
  * pool (the same predicate the waiting number counts), read cheaply in SQL, narrowed by the registry's own operators and ordered by `compareOrders`. With the saved
- * no-answer PLAN running, «لا رد المستحق» stays the plan's: a plan says when the next attempt is DUE, and no rule widens that.
+ * no-answer PLAN running, «لا رد المستحق» stays the plan's on WHAT IS DUE and WHOSE TURN (RE2a3): the rules' filter and ordering apply on top of the plan-due orders, and no rule widens the plan.
  *
  * NO CUSTOMER. The window reads ids, times, counts, the source, the product, the offer, the region and the order's own value — no name, phone or address; a test reads
  * this file to keep it so. The engine's quotas count from the history lines the pulls already write (`why` → bucket); a pick the engine made adds `engine` to its line.
@@ -58,10 +59,20 @@ export interface EnginePullAsk {
   puller: CenterAgent;
   /** How today's pull deals a bucket (`center-pull.ts`) — the saved plan included. */
   today: (bucket: PullBucket) => TodayDealer;
-  /** The no-answer plan runs: «لا رد المستحق» is its own. */
+  /** The no-answer plan runs: «لا رد المستحق» is its own — what is due and whose turn. */
   planned: boolean;
+  /** With the plan running: the ids of the orders it calls due for her now, the rules' filter (when asked) narrowing the window in SQL (RE2a3). */
+  planDue?: (extra?: Prisma.OrderWhereInput) => (tx: Tx, ask: PickAsk) => Promise<string[]>;
   /** The store's win-back pull is ON (its own switch, asked by the caller) and what it reads; null = the win-back buckets are not dealt, whatever a rule says. */
   winback: WinbackReading | null;
+  /** The pull's own note-pad (RE2a3): the engine writes here when her quotas are what stopped her, for the door to say so. Only written to. */
+  told?: PullTold;
+}
+
+/** What the engine tells the door about an empty answer. */
+export interface PullTold {
+  /** Her quotas were all that stood between her and an order that exists: the sentence the door says instead of «no orders». */
+  exhaustedAr?: string;
 }
 
 /** The shared buckets: the ones the waiting number counts and the queue facts read. */
@@ -224,7 +235,7 @@ interface Candidate {
   sort: SortFacts;
 }
 
-const WINDOW_SELECT = {
+export const WINDOW_SELECT = {
   id: true, createdAt: true, source: true, productId: true, offerId: true, regionId: true, rejectionReason: true, totalAmount: true, currency: true,
   confirmationStatus: true, postponedUntil: true, nextFollowUpAt: true,
   channel: { select: { kind: true } },
@@ -233,7 +244,7 @@ const WINDOW_SELECT = {
 
 type Row = Prisma.OrderGetPayload<{ select: typeof WINDOW_SELECT }>;
 
-function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: string): Candidate {
+export function candidateOf(row: Row, bucket: BucketKey, now: Date, timezone: string): Candidate {
   const when = row.postponedUntil ?? row.nextFollowUpAt;
   const age = minutesOf(now.getTime() - row.createdAt.getTime());
   const local = zonedParts(row.createdAt, timezone);
@@ -320,13 +331,31 @@ interface Walk {
   pulled: number;
 }
 
+/**
+ * The window of «لا رد المستحق» UNDER THE SAVED PLAN (RE2a3): the plan's due orders for her (the plan decides WHAT IS DUE and WHOSE TURN — an order it does not call due is
+ * never here), read with the rules' filter narrowing the window, then narrowed exactly by the registry's operators like any other window.
+ */
+async function plannedWindow(w: Walk, shape: Shape, timezone: string): Promise<Candidate[]> {
+  if (!w.ask.planDue) return [];
+  const narrow = (shape.filter && relaxedWhere(shape.filter, w.pick.now)) || undefined;
+  const ids = await w.ask.planDue(narrow)(w.tx, w.pick);
+  if (ids.length === 0) return [];
+  const rows = await w.tx.order.findMany({ where: { id: { in: ids } }, select: WINDOW_SELECT });
+  const all = rows.map((r) => candidateOf(r, 'NO_ANSWER_DUE', w.pick.now, timezone));
+  return shape.filter ? all.filter((c) => matches(shape.filter as Selection, { order: c.order })) : all;
+}
+
 /** «حصة الإعادات المتأخرة» mixes the new orders and the retries in one window, ordered by the stack that holds the piece. */
 async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null> {
   const stack = w.stacks[bucket];
   const share = shareOf(stack, w.pulled);
   const mixed = share.share && (bucket === 'NEW' || bucket === 'NO_ANSWER_DUE') ? (['NEW', 'NO_ANSWER_DUE'] as const).filter((b) => w.buckets.includes(b)) : [bucket];
   const timezone = w.ask.country.timezone;
-  const found = (await Promise.all(mixed.map((b) => windowOf(w.tx, w.pick, b, { filter: w.filters[b], stack: w.stacks[b] }, stack, timezone)))).flat();
+  const windowFor = (b: BucketKey) => {
+    const shape = { filter: w.filters[b], stack: w.stacks[b] };
+    return b === 'NO_ANSWER_DUE' && w.ask.planned ? plannedWindow(w, shape, timezone) : windowOf(w.tx, w.pick, b, shape, stack, timezone);
+  };
+  const found = (await Promise.all(mixed.map(windowFor))).flat();
   found.sort((a, b) => compareOrders(stack, a.sort, b.sort, { lateRetryTurn: share.turn }));
   return found[0] ?? null;
 }
@@ -341,7 +370,8 @@ async function dealBucket(w: Walk, bucket: BucketKey): Promise<{ id: string; ste
     return first ? { id: first.id, step: STEP[bucket] as PullStep, bucket } : null;
   }
   const plain = !w.filters[bucket] && activePieces(stack).length === 0;
-  if (plain || (bucket === 'NO_ANSWER_DUE' && w.ask.planned)) {
+  // A bucket the rules say nothing about is dealt by today's own function — the plan's, for «لا رد المستحق» when it runs. With a filter or an ordering piece the rules narrow and order ON TOP of the plan (above).
+  if (plain) {
     const today = TODAY_BUCKET[bucket];
     const got = today ? await w.ask.today(today)(w.tx, w.pick) : null;
     return got && { ...got, bucket };
@@ -374,12 +404,19 @@ function contextOf(agent: EngineDeskAgent, m: Moment, counted: { counters: Recor
   };
 }
 
-/**
- * How the engine deals to this puller now — or null: today's pull (the flow, the engine or the mode is not the one that deals by rules, nobody's rule reaches her,
- * or anything could not be read). The reads that need a transaction run INSIDE the pick, so the answer is one consistent look at the queue.
- */
-export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | null> {
-  if (ask.settings.mode !== 'RULES') return null;
+/** What is read once for a puller before any transaction: the engine's document, her seat, the base state and what the rules read. Null = the engine does not deal to her (today's code). */
+export interface Prepared {
+  doc: EngineDocument;
+  agent: EngineDeskAgent;
+  moment: Moment;
+  base: ReturnType<typeof baseStateOf>;
+  forcedHours: ReadonlySet<PullBucket>;
+  reads: { counts: boolean; oldest: boolean };
+}
+
+/** The rules mode and the AI mode both pull by the rules (the manual mode never reaches the engine); a rule of the engine must be assigned to her. */
+export async function prepareEngine(ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now' | 'settings' | 'onDuty' | 'puller'>): Promise<Prepared | null> {
+  if (ask.settings.mode === 'MANUAL') return null;
   const doc = await engineDocument(ask.companyId, ask.storeId, ask.now.getTime());
   if (!doc || !doc.enabled || doc.rules.length === 0) return null;
   const timezone = ask.country.timezone;
@@ -391,23 +428,48 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
   const moment = momentOf(ask.now, timezone);
   const base = baseStateOf(ask.settings, ask.onDuty, null, { puller: ask.puller, minute: moment.minute });
   const forcedHours = new Set(decidePull(ask.settings, { onDuty: ask.onDuty, puller: ask.puller, minute: moment.minute })?.choices.filter((c) => c.reason === 'FORCED_HOUR').map((c) => c.bucket));
-  const reads = readsOf(doc);
+  return { doc, agent, moment, base, forcedHours, reads: readsOf(doc) };
+}
+
+/** THE ONE RESOLVER, asked for one puller on one queue: the pull and the AI mode's judge both read this — never a copy of it. */
+export async function resolveFor(tx: Tx, pick: PickAsk, ask: Pick<EnginePullAsk, 'companyId' | 'storeId' | 'userId' | 'country' | 'now'>, p: Prepared): Promise<{ resolved: Resolved; counted: Awaited<ReturnType<typeof countersOf>>; context: AgentContext }> {
+  const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone: ask.country.timezone, runFromMs: p.agent.attendance.firstInAtMs });
+  const queue = await queueOf(tx, pick, p.reads);
+  const runs = await runsOf(tx, p.doc, ask);
+  const context = contextOf(p.agent, p.moment, counted);
+  return { resolved: resolve({ document: p.doc, base: p.base, queue, runs }, context, p.moment), counted, context };
+}
+
+/**
+ * How the engine deals to this puller now — or null: today's pull (the flow, the engine or the mode is not the one that deals by rules, nobody's rule reaches her,
+ * or anything could not be read). The reads that need a transaction run INSIDE the pick, so the answer is one consistent look at the queue.
+ */
+export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | null> {
+  const prepared = await prepareEngine(ask);
+  if (!prepared) return null;
+  const { forcedHours } = prepared;
 
   return async (tx, pick) => {
-    const counted = await countersOf(tx, { companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, now: ask.now, timezone, runFromMs: agent.attendance.firstInAtMs });
-    const queue = await queueOf(tx, pick, reads);
-    const runs = await runsOf(tx, doc, ask);
-    const resolved = resolve({ document: doc, base, queue, runs }, contextOf(agent, moment, counted), moment);
+    if (ask.told) ask.told.exhaustedAr = undefined;
+    const { resolved, counted, context } = await resolveFor(tx, pick, ask, prepared);
     const applied = resolved.why.filter((w) => w.code === 'APPLIED').map((w) => w.ruleId);
     // A bucket whose quota is spent for her is passed over; every spent: nothing for her now.
     const winbackOpen = ask.winback !== null && ask.puller.takesWinback;
-    const buckets = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !WINBACK_KINDS[b]) && resolved.quotaLeft[b] !== 0);
+    const reachable = resolved.buckets.filter((b) => DEALT.includes(b) && (winbackOpen || !WINBACK_KINDS[b]));
+    const buckets = reachable.filter((b) => resolved.quotaLeft[b] !== 0);
     const walk: Walk = { tx, pick, ask, buckets: resolved.buckets, filters: resolved.filters, stacks: resolved.stack, pulled: counted.pulled };
     for (const bucket of buckets) {
       const got = await dealBucket(walk, bucket);
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
       return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied } };
+    }
+    // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
+    if (ask.told) {
+      const spent = reachable.filter((b) => resolved.quotaLeft[b] === 0);
+      let waiting = false;
+      for (const bucket of spent) if (!waiting && (await dealBucket(walk, bucket))) waiting = true;
+      if (waiting) ask.told.exhaustedAr = exhaustedSentence(spent.map((b) => spentPeriods(resolved.caps[b], b, context)));
     }
     return null;
   };
