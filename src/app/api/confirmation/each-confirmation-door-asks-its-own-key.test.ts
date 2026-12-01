@@ -9,6 +9,7 @@ import type { SessionUser } from '@/types/auth';
  *   postponed POST        a COLLEAGUE'S order: supervise → confirmation.reassign   (her own needs nothing more; `mayHandBack`)
  *   issues POST           confirmation.issues → confirmation.raise_issue     (the list keeps issues)
  *   issues/[id] PATCH     "correct": confirmation.issues → confirmation.issues_correct   (the void keeps orders.cancel)
+ *   rules-engine (RE2a1)  reads: rules_view · every write: rules_view + rules_edit · its switch: rules_view + mode_switch (the girls' flow switch's key; none new)
  *
  * Through the REAL engine. The same questions at each door: the new key → past the gate; the OLD key alone → 403 and nothing
  * touched; the new key alone → past the gate (it asks only itself — the catalog says what it sits behind, not the door);
@@ -36,6 +37,10 @@ vi.mock('@/lib/notification', () => ({ createNotification: vi.fn() }));
 vi.mock('@/lib/order-ref', () => ({ orderRefFields: vi.fn() }));
 vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: vi.fn() }));
 vi.mock('@/lib/rbac', () => ({ assertOrderAccess: vi.fn(async () => ({ allowed: false })) }));
+vi.mock('@/lib/confirmation-center/rules-engine/door-context', async (orig) => ({
+  ...(await orig<typeof import('@/lib/confirmation-center/rules-engine/door-context')>()),
+  readDoorContext: async () => ({ desk: { timezone: 'UTC', agents: [] }, base: { buckets: ['NEW'], filters: {}, caps: {}, stack: {} } }),
+}));
 vi.mock('@/lib/winback-rule', async (orig) => ({
   ...(await orig<typeof import('@/lib/winback-rule')>()),
   winbackRule: vi.fn(async () => (await import('@/lib/winback')).DEFAULT_WINBACK_RULE),
@@ -73,6 +78,8 @@ import { GET as winbackGET, POST as winbackPOST } from './winback/route';
 import { GET as postponedGET, POST as postponedPOST } from './postponed/route';
 import { GET as issuesGET, POST as issuesPOST } from './issues/route';
 import { PATCH as issuePATCH } from './issues/[id]/route';
+import { GET as engineGET, POST as enginePOST, PUT as enginePUT } from '../settings/confirmation-center/rules-engine/route';
+import { GET as engineSwitchGET, PUT as engineSwitchPUT } from '../settings/confirmation-center/rules-engine/switch/route';
 
 async function person(roleKeys: string[], deny: string[] = []): Promise<SessionUser> {
   const base = { id: 'u1', email: 'u@x', name: 'سارة', role: 'CUSTOM', roleId: 'r1', status: 'ACTIVE', companyId: 'c1' } as unknown as SessionUser;
@@ -254,5 +261,53 @@ describe('correcting an entry issue', () => {
     const res = await voidIt();
     expect(forbidden(res)).toBe(true);
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('the rules engine door (RE2a1)', () => {
+  // The calls that reach the body check: 400 means «past the gate», 403 «stopped at it». The reads need a country with a clock.
+  const country = { timezone: 'UTC', workHoursStart: '09:00', workHoursEnd: '17:00', weekendDays: [5] };
+  const asWith = async (keys: string[], deny: string[] = []) => {
+    await as(keys, deny);
+    requireContext.mockResolvedValue({ user: current.user, companyId: 'c1', storeId: 's1', country });
+  };
+  const view = 'confirmation.rules_view';
+  const calls: [string, () => Promise<Response>, number][] = [
+    ['PUT', () => enginePUT(body({}, 'PUT')), 400],
+    ['POST', () => enginePOST(body({})), 400],
+    ['switch PUT', () => engineSwitchPUT(body({}, 'PUT')), 400],
+  ];
+
+  it('the reads ask rules_view and nothing else', async () => {
+    await asWith([view]);
+    expect((await engineGET()).status).toBe(200);
+    expect((await engineSwitchGET()).status).toBe(200);
+    await asWith(['confirmation.rules_edit', 'confirmation.mode_switch']);
+    expect(forbidden(await engineGET())).toBe(true);
+    expect(forbidden(await engineSwitchGET())).toBe(true);
+  });
+
+  it.each(calls)('%s: view + its write key is past the gate; view alone, the write key alone and an agent are stopped', async (name, call, past) => {
+    const write = name === 'switch PUT' ? 'confirmation.mode_switch' : 'confirmation.rules_edit';
+    await asWith([view, write]);
+    expect((await call()).status).toBe(past);
+    await asWith([view]);
+    expect(forbidden(await call())).toBe(true);
+    await asWith([write]);
+    expect(forbidden(await call())).toBe(true);
+    await asWith(['confirmation.pull', 'confirmation.work']);
+    expect(forbidden(await call())).toBe(true);
+  });
+
+  it('the switch does not ask the edit key, and the edit does not ask the switch key', async () => {
+    await asWith([view, 'confirmation.mode_switch']);
+    expect(forbidden(await enginePUT(body({}, 'PUT')))).toBe(true);
+    await asWith([view, 'confirmation.rules_edit']);
+    expect(forbidden(await engineSwitchPUT(body({}, 'PUT')))).toBe(true);
+  });
+
+  it('NEGATIVE: a «منع» on the switch key beats a role that carries it', async () => {
+    await asWith([view, 'confirmation.mode_switch'], ['confirmation.mode_switch']);
+    expect(forbidden(await engineSwitchPUT(body({ enabled: true }, 'PUT')))).toBe(true);
   });
 });
