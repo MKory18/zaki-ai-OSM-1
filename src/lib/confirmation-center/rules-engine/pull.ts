@@ -125,7 +125,7 @@ async function countersOf(tx: Tx, ask: { companyId: string; storeId: string; use
       where: { companyId: ask.companyId, userId: ask.userId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: dayStart }, order: store },
       select: { createdAt: true, metadata: true },
     }),
-    tx.order.findMany({ where: { companyId: ask.companyId, ...store, claimedById: ask.userId, confirmationStatus: 'IN_PROGRESS' }, select: { id: true } }),
+    tx.order.findMany({ where: { companyId: ask.companyId, storeId: ask.storeId, claimedById: ask.userId, confirmationStatus: 'IN_PROGRESS' }, select: { id: true } }),
   ]);
   const counters = Object.fromEntries(BUCKET_KEYS.map((b) => [b, { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 }])) as Record<BucketKey, Counters>;
   let pulled = 0;
@@ -189,7 +189,7 @@ async function runsOf(tx: Tx, doc: EngineDocument, ask: { companyId: string; sto
   const lines = await tx.orderClaimHistory.findMany({
     where: {
       companyId: ask.companyId, action: 'CLAIMED', reason: 'PULL_NEXT', createdAt: { gte: new Date(ask.now.getTime() - USES_LOOKBACK_MS) },
-      metadata: { contains: '"engine"' }, order: { storeId: ask.storeId },
+      metadata: { contains: '"engine"', mode: 'insensitive' }, order: { storeId: ask.storeId },
     },
     select: { createdAt: true, metadata: true },
   });

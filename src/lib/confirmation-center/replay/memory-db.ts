@@ -231,7 +231,11 @@ export function memoryDb(options: MemoryOptions = {}) {
           const inner = compileValue(table, key, arg);
           return (v) => negate(inner(v));
         }
-        if (op === 'contains') return (v) => (v === null ? null : String(v).includes(String(arg)));
+        if (op === 'mode') return () => true; // read with `contains` below
+        if (op === 'contains') {
+          const fold = (x: unknown) => ((cond as Row).mode === 'insensitive' ? String(x).toLowerCase() : String(x));
+          return (v) => (v === null ? null : fold(v).includes(fold(arg)));
+        }
         if (op === 'in' || op === 'notIn') {
           const list = new Set((arg as unknown[]).map(comparable));
           if (list.size === 0) return () => op === 'notIn';
