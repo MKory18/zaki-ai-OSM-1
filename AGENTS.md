@@ -96,3 +96,45 @@ agent's work, not to be touched outside it:
 `src/components/landing-editor/**` · `src/components/store/**` ·
 the `/store/*` screens · the store and landing libraries.
 
+
+## The rules engine — how layers blend (RE1b)
+
+`src/lib/confirmation-center/rules-engine/` (`resolve.ts` · `sort.ts` · `desk.ts`). Today it is lib only: nothing pulls through it until Phase 2, and no registry
+entry is `WIRED`. The plan: `docs/agents/rules-editor/PLAN.md` §5.
+
+**One resolver.** `resolve(state, agent, moment) → { buckets, filters, caps, stack, quotaLeft, pullFrom, exhausted, effects, why }`. Pure: no clock, no database, no
+randomness — the instant is a parameter, and the same inputs give the same answer however the rule arrays are ordered. Everything that needs «what would she pull»
+(the pull, today's table, the summary, «check an agent», the dry run, the canvas) reads this function and keeps no second copy of the logic.
+
+**Which layers apply.** A rule is a layer for an agent at a moment when: it is on and not locked · an assignment names her or one of her roles · it is in no plan
+or in an enabled one · its schedule/days/validity fit, or its event fires (read from the queue facts passed in) · it has not ended · its conditions about the agent,
+the queue and the time hold (conditions about the order are kept as the bucket's filter). Anything else is the identity — it changes nothing.
+
+**Layer order (bottom → top; the top one has the last word).** The `better` chain of the special rules, read upwards: a one-off («عابرة») sits above everything in
+its scope · level (named person/role 3 › product/source 2 › store 1 › all 0 — every engine layer is named, so 3; the base rules sit below) · plan order (the rule
+the plan lists first is stronger; a rule in no plan comes after) · more conditions · later start · smaller id. A rule has no creation time, so the id ends a tie.
+
+**Blend modes.** `S` = the state so far (it starts as today's base rules, passed in as data), `L` = what the layer says:
+
+| Blend | buckets | filters (per bucket) | caps (per bucket) | stack (ordering) |
+|---|---|---|---|---|
+| **يستبدل** REPLACE | `:= L.buckets` | `:= L.filters` for the named buckets | `:= L.caps` for the named buckets | `:= L.stack` for the named buckets |
+| **يضيف** ADD | `S ∪ L` (new ones after the existing, in L's order) | an added bucket brings its filters; an existing one does not change | added: `L.cap`; existing: `S.cap + L.cap`; «بلا حد» wins | added: `L.stack`; existing: unchanged |
+| **يقيّد** RESTRICT | `S ∩ L` (empty = refused as a coverage gap, state kept) | `S.filter AND L.filter` | `min(S.cap, L.cap)` | unchanged |
+| **يرتّب** ORDER | unchanged | unchanged | unchanged | `:= L.stack` for the named buckets; the pieces L does not name stay after it, in their order |
+
+Details that are decisions, not table cells: a layer with no PULL (a quota alone) leaves the buckets alone and works per period (`RUN · HOUR · DAY · AGENT ·
+IN_HAND`) — REPLACE sets the periods it names; a REPLACE that names buckets rewrites each of them whole. A cap that is absent is «بلا حد». `AGENT` counts what she did
+in every bucket today. SWITCH_RULE is read once from the layers that fit, the strongest having the last word (so it cannot chain); list, move, postpone, notify and
+switch-plan are handed back as `effects` for whoever carries them out.
+
+**Seven guaranteed properties** (tested): (1) a layer that is off, locked, ended or outside its mask is the identity · (2) an ordering piece that is off is skipped
+and keeps its settings, and with every piece off the order is today's · (3) «بلا» is a piece with no effect · (4) one answer, never a set, never random · (5) RESTRICT
+cannot widen and ORDER cannot change who is in · (6) no coverage gap: a restriction that would leave no bucket is refused · (7) with no engine layer the answer is
+exactly the base.
+
+**Ordering stack** (`sort.ts`). The top piece that is ON decides, the next breaks its ties; OFF is skipped, «بلا» does nothing; a source nobody ranked goes last. The
+final tie-break is `createdAt` then `id` — so with every piece off the order is today's `createdAt` ascending.
+
+**Facts hold no customer.** `OrderFacts`/`SortFacts` carry ids, counts, times and the order's own value in its own currency (never converted). No name, phone or
+address exists in them, and tests read the source to keep it so.
