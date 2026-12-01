@@ -97,8 +97,32 @@ export interface Staged {
   proof?: string;
 }
 
-/** `<kind>:<key>` → the e2e test that proves it. Empty in RE1a. */
-export const WIRED_PROOFS: Readonly<Record<string, string>> = {};
+/**
+ * `<kind>:<key>` → the e2e test that proves it (RE2a2). Each proof drives the REAL `POST /api/confirmation/pull` over the replay's strict database in memory (see
+ * `pull-proof-world.ts`), with the clock injected, and shows that switching the rule — or the engine — off gives today's pull again. Whatever is not here is PLANNED:
+ * win-back, returns and issues buckets, the list / move / postpone / notify / switch-plan effects, the cancel reason, the last outcome, the quota-left facts, the
+ * «agent done her quota» event, and the counters and queue facts of the buckets that are not wired.
+ */
+const DIR = 'src/lib/confirmation-center/rules-engine/';
+const BUCKETS_PROOF = `${DIR}the-pull-follows-the-buckets-of-the-rules.proof.test.ts`;
+const STACK_PROOF = `${DIR}the-pull-follows-the-ordering-stack.proof.test.ts`;
+const QUOTAS_PROOF = `${DIR}the-pull-follows-the-quotas.proof.test.ts`;
+const FILTERS_PROOF = `${DIR}the-pull-follows-the-filters.proof.test.ts`;
+
+const proofs = (kind: string, keys: readonly string[], file: string): [string, string][] => keys.map((key) => [`${kind}:${key}`, file]);
+const SHARED = ['NEW', 'DEFERRED_DUE', 'NO_ANSWER_DUE'] as const;
+
+export const WIRED_PROOFS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...proofs('bucket', SHARED, BUCKETS_PROOF),
+  ...proofs('action', ['PULL', 'SWITCH_RULE'], BUCKETS_PROOF),
+  ...proofs('event', ['NEW_EMPTY', 'QUEUE_OVER', 'SHIFT_START', 'SHIFT_END'], BUCKETS_PROOF),
+  ...proofs('piece', ['SOURCE_RANK', 'OLDEST', 'NEWEST', 'TIME_WINDOW', 'FRESH_UNDER', 'LATE_RETRY_SHARE', 'PROMISED_TIME', 'VALUE_RANGE_FIRST'], STACK_PROOF),
+  ...proofs('action', ['QUOTA'], QUOTAS_PROOF),
+  ...proofs('operator', ['is', 'isNot', 'in', 'notIn', 'gt', 'gte', 'lt', 'lte', 'between', 'olderThan', 'newerThan'], FILTERS_PROOF),
+  ...proofs('field', ['order.bucket', 'order.status', 'order.age', 'order.source', 'order.channelKind', 'order.product', 'order.offer', 'order.region', 'order.value', 'order.attempts', 'order.promisedIn'], FILTERS_PROOF),
+  ...proofs('field', ['agent.role', 'agent.inShift', 'agent.inHand', 'time.hour', 'time.weekday', 'time.date'], FILTERS_PROOF),
+  ...proofs('field', SHARED.flatMap((b) => [`agent.doneToday.${b}`, `queue.count.${b}`, `queue.oldest.${b}`]), FILTERS_PROOF),
+]);
 
 type Raw<T> = Omit<T, keyof Staged>;
 const staged = <T extends { key: string }>(kind: string, list: readonly Raw<T>[]): readonly T[] =>

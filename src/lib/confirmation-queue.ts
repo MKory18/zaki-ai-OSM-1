@@ -1977,7 +1977,8 @@ export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPO
 export type CenterPick = (
   tx: Tx,
   ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost }
-) => Promise<{ id: string; step: PullStep; forced: boolean } | null>;
+  // `meta` is OPTIONAL and only the rules engine fills it (RE2a2): it is written to the history line under `engine`, so the line of any other pick is what it always was.
+) => Promise<{ id: string; step: PullStep; forced: boolean; meta?: Record<string, unknown> } | null>;
 
 /**
  * The next order to work on, in this order (the owner, 7/11: «الأولوية دائما للطلبات الجديدة لما يسحبو الطلبات»):
@@ -2014,7 +2015,7 @@ export async function pickNextCandidate(
      */
     routing?: Prisma.OrderWhereInput | null;
     /** Filled with the step that dealt the order. It is only written to: no query asks it anything. */
-    told?: { step?: PullStep; forced?: boolean };
+    told?: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown> };
     /** The store's own order (`CenterPick`). Absent or null = the order below, statement for statement. */
     center?: CenterPick | null;
   } = {}
@@ -2036,6 +2037,7 @@ export async function pickNextCandidate(
     const dealt = await opts.center(tx, { scope, now, forUserId, returns, only, boost: opts.priority?.boost });
     if (!dealt) return null;
     if (dealt.forced && opts.told) opts.told.forced = true;
+    if (dealt.meta && opts.told) opts.told.meta = dealt.meta;
     return says(dealt.step, dealt.id);
   }
 
@@ -2177,7 +2179,7 @@ export async function pullNextOrder(
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const hers = await pickHeldForHer(tx, scope, user.id, now);
-      const told: { step?: PullStep; forced?: boolean } = {};
+      const told: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown> } = {};
       const candidate = hers ?? (atCap ? null : await pickNextCandidate(tx, scope, now, user.id, { heldForHerAsked: true, returns, priority, told, center: opts.center, ...(routing ? { routing } : {}) }));
       if (!candidate) {
         // At the cap and nothing held for her is left to take (a hold let go between the count and here): the cap's sentence.
@@ -2230,7 +2232,7 @@ export async function pullNextOrder(
           // Under v2 the line also says which lane the pull was dealt from (`queue-priority.ts`), so the next pull of hers keeps the ratio; off, the line is what it always was.
           // `why`: the step of the pick that dealt it (`PullStep`).
           // `forced`: her forced hour of the store's own order dealt it.
-          metadata: JSON.stringify({ role: user.role, ...(priority ? { lane: await laneOfOrder(tx, candidate) } : {}), why: hers ? 'HELD_FOR_HER' : told.step, ...(told.forced ? { forced: true } : {}) }),
+          metadata: JSON.stringify({ role: user.role, ...(priority ? { lane: await laneOfOrder(tx, candidate) } : {}), why: hers ? 'HELD_FOR_HER' : told.step, ...(told.forced ? { forced: true } : {}), ...(!hers && told.meta ? { engine: told.meta } : {}) }),
         },
       });
       await tx.orderStatusLog.create({

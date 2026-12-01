@@ -151,9 +151,13 @@ describe('who may do what', () => {
 });
 
 describe('GET', () => {
-  it('a store nobody saved anything for: the empty document, off, no pending, nothing wired, and the next work start', async () => {
+  it('a store nobody saved anything for: the empty document, off, no pending, what is wired, and the next work start', async () => {
     const out = await json(await GET());
-    expect(out.rulesEngine).toMatchObject({ storeId: 's1', enabled: false, document: { rules: [], plans: [], assignments: [] }, conflicts: [], pending: null, previous: [], unreadable: false, wired: [], nextWorkStart: NEXT_START });
+    expect(out.rulesEngine).toMatchObject({ storeId: 's1', enabled: false, document: { rules: [], plans: [], assignments: [] }, conflicts: [], pending: null, previous: [], unreadable: false, nextWorkStart: NEXT_START });
+    // RE2a2: the pull deals the shared buckets by the engine — what has a proof is listed, and what has none is not.
+    expect(out.rulesEngine.wired).toEqual(expect.arrayContaining(['bucket:NEW', 'bucket:DEFERRED_DUE', 'bucket:NO_ANSWER_DUE', 'action:PULL', 'action:QUOTA', 'piece:NEWEST']));
+    expect(out.rulesEngine.wired).not.toContain('bucket:WINBACK_NEW');
+    expect(out.rulesEngine.wired).not.toContain('action:NOTIFY');
     expect(out.canEdit).toBe(true);
   });
 

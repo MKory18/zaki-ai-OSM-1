@@ -1,0 +1,216 @@
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * THE WORLD THE PULL PROOFS RUN IN (RE2a2; test support only — nothing in the app imports it).
+ *
+ * The REAL `POST /api/confirmation/pull` — the real `centerPickFor`, the real engine adapter, the real resolver, the real `pullNextOrder` — over the strict database
+ * in memory of the seven-day replay. Only the signed-in person and her store, the roster of who may pull, and the audit / refusal / PII sinks are stand-ins, as in the
+ * replay. The clock is injected (`Date` is faked) and the store's rules are written in the format the engine's door keeps them in.
+ *
+ * A proof file imports this module BEFORE anything of the app and then `await import`s the route, so the mocks below are in place when it loads.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+import { vi } from 'vitest';
+import type { SessionUser } from '@/types/auth';
+import { CENTER_SETTINGS_TODAY, type CenterSettings } from '../settings-model';
+import { memoryDb, type MemoryDb, type Row } from '../replay/memory-db';
+import { validateRule, type EngineDocument, type Rule } from './model';
+
+const stage = vi.hoisted(() => ({ db: null as unknown as Record<string, unknown>, actor: '', ids: { companyId: '', storeId: '' }, agents: [] as string[] }));
+
+export const COUNTRY = { timezone: 'UTC', workHoursStart: '00:00', workHoursEnd: '23:59', weekendDays: [] as number[], code: 'JO', allowNegativeStock: false };
+
+function person(id: string): SessionUser {
+  const keys = ['orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'confirmation.pull', 'confirmation.work', 'orders.confirm'];
+  return {
+    id, name: id, role: 'CONFIRMATION_AGENT', status: 'ACTIVE', companyId: stage.ids.companyId, permissions: keys,
+    effectiveGrants: { fullAccess: false, grants: Object.fromEntries(keys.map((k) => [k, { scope: 'ALL_COMPANY' }])) },
+  } as unknown as SessionUser;
+}
+
+vi.mock('@/lib/db', () => ({ db: new Proxy({}, { get: (_t, name: string) => stage.db[name] }) }));
+vi.mock('@/lib/geo-context', async (original) => ({ ...(await original<object>()), requireContext: async () => ({ user: person(stage.actor), ...stage.ids, country: COUNTRY }) }));
+vi.mock('@/lib/authorization', async (original) => ({
+  ...(await original<object>()),
+  requirePermission: async (permission: string) => {
+    const user = person(stage.actor);
+    if (!user.permissions.includes(permission as never)) throw new Error('FORBIDDEN');
+    return user;
+  },
+}));
+vi.mock('@/lib/notification-audience', () => ({ resolveAudience: async () => stage.agents.map(person) }));
+vi.mock('@/lib/pii-alert', () => ({ noteCustomersHandedOut: async () => {} }));
+vi.mock('@/lib/desk-refusals', async (original) => ({ ...(await original<object>()), logDeskRefusal: async () => true }));
+
+/** Tuesday 1 December 2026, UTC. */
+export const at = (hour: number, minute = 0, day = 1): Date => new Date(Date.UTC(2026, 11, day, hour, minute));
+export const minutesBefore = (now: Date, minutes: number): Date => new Date(now.getTime() - minutes * 60_000);
+
+let worlds = 0;
+const SAVED = '2026-11-20T00:00:00.000Z';
+const versioned = <T>(current: T) => ({ v: 1, current, effectiveAt: SAVED, savedAt: SAVED, byUserId: null, previous: [] as never[] });
+
+/** A rule as the engine's door would have validated it — an invalid one fails the test that wrote it. */
+export function rule(id: string, over: Partial<Rule> & Pick<Rule, 'then'>): Rule {
+  const r: Rule = {
+    id, nameAr: `قاعدة ${id}`, enabled: true, locked: false, blend: 'REPLACE', when: { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [] } }, filters: null, limits: {}, end: null, oneOff: false, ...over,
+  };
+  const checked = validateRule(r);
+  if (!checked.ok) throw new Error(`${id}: ${checked.errorAr}`);
+  return r;
+}
+
+export interface OrderSpec {
+  id: string;
+  createdAt: Date;
+  source?: string;
+  productId?: string;
+  offerId?: string | null;
+  regionId?: string | null;
+  totalAmount?: number;
+  confirmationStatus?: string;
+  postponedUntil?: Date | null;
+  channelKind?: string;
+  /** How many calls were logged on it (a number ≥ 1 puts it in «لا رد»). */
+  attempts?: number;
+  claimedById?: string;
+}
+
+export class World {
+  readonly mem: MemoryDb;
+  readonly ids: { companyId: string; storeId: string };
+  /** The injected clock. */
+  now: Date;
+  private engine: { rules: Rule[]; assignments: { ruleId: string; userIds: string[]; roleIds: string[] }[]; enabled: boolean } | null = null;
+  private center: CenterSettings = { ...CENTER_SETTINGS_TODAY, agentFlow: 'NEW' };
+  private pulls = 0;
+  /** «نظام الجولات» (call proof and cadence) — the mode in which the hand limit and the return of an order bind. Off unless a proof turns it on. */
+  private cadence = false;
+  private channels = new Map<string, string>();
+
+  constructor(readonly agents: readonly string[], start: Date = at(10)) {
+    const n = ++worlds;
+    this.ids = { companyId: `proof-company-${n}`, storeId: `proof-store-${n}` };
+    this.mem = memoryDb();
+    this.now = start;
+    stage.db = this.mem.client;
+    stage.ids = this.ids;
+    stage.agents = [...agents];
+    vi.setSystemTime(start);
+    this.mem.insert('company', { id: this.ids.companyId, settings: '{}' });
+    for (const id of agents) this.mem.insert('user', { id, companyId: this.ids.companyId, name: id, role: 'CONFIRMATION_AGENT', status: 'ACTIVE' });
+    this.save();
+  }
+
+  /** The caches of the centre and the engine live thirty seconds: a change of the store's rules is made when they have lapsed. */
+  private save(): void {
+    this.now = new Date(this.now.getTime() + 31_000);
+    vi.setSystemTime(this.now);
+    const { storeId, companyId } = this.ids;
+    const doc = this.engine && { version: 1, enabled: this.engine.enabled, rules: this.engine.rules, plans: [], assignments: this.engine.assignments.map((a) => ({ id: `as-${a.ruleId}`, ...a })) } satisfies EngineDocument;
+    this.mem.row('company', companyId).settings = JSON.stringify({
+      ...(this.cadence ? { callProofAndCadence: { enabled: true, enabledAt: '2026-11-17T10:12:10.952Z' } } : {}),
+      confirmationCenter: { v: 1, stores: { [storeId]: versioned(this.center) } },
+      ...(doc ? { rulesEngine: { v: 1, stores: { [storeId]: versioned(doc) } } } : {}),
+    });
+  }
+
+  /** The engine's document: these rules, each assigned to these people (or roles), the engine's own switch on or off. */
+  setEngine(rules: Rule[], assigned: string[] | { userIds?: string[]; roleIds?: string[] } = this.agents as string[], enabled = true): void {
+    const who = Array.isArray(assigned) ? { userIds: assigned, roleIds: [] } : { userIds: assigned.userIds ?? [], roleIds: assigned.roleIds ?? [] };
+    this.engine = { rules, assignments: rules.map((r) => ({ ruleId: r.id, ...who })), enabled };
+    this.save();
+  }
+
+  /** The engine's switch alone (the switch door moves only this), every rule kept. */
+  switchEngine(enabled: boolean): void {
+    if (this.engine) this.engine.enabled = enabled;
+    this.save();
+  }
+
+  /** One rule switched on or off inside the saved document. */
+  switchRule(id: string, enabled: boolean): void {
+    if (this.engine) this.engine.rules = this.engine.rules.map((r) => (r.id === id ? { ...r, enabled } : r));
+    this.save();
+  }
+
+  /** The centre's saved settings, on top of «the new flow is on» (which the engine needs). */
+  setCenter(over: Partial<CenterSettings>): void {
+    this.center = { ...CENTER_SETTINGS_TODAY, agentFlow: 'NEW', ...over };
+    this.save();
+  }
+
+  /** The owner's own numbers: a hand limit for everyone (it binds in the rounds mode, which this turns on). */
+  setHand(hand: number): void {
+    this.cadence = true;
+    this.mem.insert('confirmationRule', { id: 'r-hand', companyId: this.ids.companyId, storeId: this.ids.storeId, name: 'حد اليد', kind: 'EMPLOYEE_NUMBERS', effectiveFrom: new Date('2026-11-01T00:00:00Z'), isActive: true, payload: { hand }, createdAt: new Date('2026-11-01T00:00:00Z') });
+    this.save();
+  }
+
+  order(spec: OrderSpec): string {
+    const { companyId, storeId } = this.ids;
+    let channelId: string | null = null;
+    if (spec.channelKind) {
+      channelId = this.channels.get(spec.channelKind) ?? this.mem.insert('orderChannel', { kind: spec.channelKind }).id;
+      this.channels.set(spec.channelKind, channelId as string);
+    }
+    this.mem.insert('order', {
+      id: spec.id, companyId, storeId, orderNumber: `N-${spec.id}`, createdAt: spec.createdAt, productId: spec.productId ?? 'p1', source: spec.source ?? 'Manual', offerId: spec.offerId ?? null, regionId: spec.regionId ?? null,
+      totalAmount: spec.totalAmount ?? 10, currency: 'JOD', confirmationStatus: spec.confirmationStatus ?? 'NEW', postponedUntil: spec.postponedUntil ?? null, channelId,
+      ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
+    });
+    for (let i = 0; i < (spec.attempts ?? 0); i++) this.call(spec.id, 'someone', new Date(spec.createdAt.getTime() + (i + 1) * 60_000));
+    return spec.id;
+  }
+
+  /** A logged call on an order (the same row the call door writes) — «she worked it», so her next pull is not refused as «اسحبي الطلب أول». */
+  call(orderId: string, by: string, when: Date = this.now): void {
+    const n = this.mem.rows('orderContactAttempt').filter((r) => r.orderId === orderId).length;
+    this.mem.insert('orderContactAttempt', { companyId: this.ids.companyId, orderId, employeeId: by, employeeRole: 'CONFIRMATION_AGENT', attemptNumber: n + 1, contactMethod: 'PHONE', result: 'NO_ANSWER', createdAt: when });
+  }
+
+  /** Move the clock. */
+  advance(minutes: number): void {
+    this.now = new Date(this.now.getTime() + minutes * 60_000);
+    vi.setSystemTime(this.now);
+  }
+
+  goto(when: Date): void {
+    this.now = when;
+    vi.setSystemTime(when);
+  }
+
+  /** One press of «اسحب» through the real door; the order it dealt (null when none), and the answer. */
+  async pull(route: () => Promise<Response>, agent: string, opts: { work?: boolean } = {}): Promise<{ id: string | null; status: number; body: Row }> {
+    stage.actor = agent;
+    this.pulls++;
+    const response = await route();
+    const body = (await response.json()) as Row;
+    const id: string | null = response.status === 201 ? (body.order as Row).id : null;
+    // She works what she pulled, unless the proof says otherwise: one call, so the next pull is hers to take.
+    if (id && opts.work !== false) this.call(id, agent);
+    return { id, status: response.status, body };
+  }
+
+  /** The history line of an order's pull — its `why` and, when the engine dealt it, the `engine` it wrote. */
+  line(orderId: string): Row | null {
+    const row = this.mem.rows('orderClaimHistory').filter((r) => r.orderId === orderId && r.action === 'CLAIMED').at(-1);
+    return row ? (JSON.parse(row.metadata) as Row) : null;
+  }
+
+  get faults(): string[] {
+    return this.mem.faults;
+  }
+}
+
+// ───────────────────────── small builders for the proofs ─────────────────────────
+
+import type { OrderingStack, Selection, StackPiece, When } from './model';
+import type { BucketKey, SortPieceKey } from './registry';
+
+export const piece = (name: SortPieceKey, params: Record<string, unknown> = {}, on = true): StackPiece => ({ piece: name, on, params });
+export const stackOf = (...pieces: StackPiece[]): OrderingStack => ({ none: false, pieces });
+export const pullFrom = (buckets: BucketKey[], stack?: OrderingStack) => ({ action: 'PULL', buckets, ...(stack ? { stack } : {}) });
+/** Every window of the day, every day. */
+export const always: When = { kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [] } };
+export const between = (from: string, to: string): When => ({ kind: 'SCHEDULE', schedule: { kind: 'RECURRING', weekdays: [], window: { from, to } } });
+export const where = (field: string, operator: string, value: string | number | boolean | (string | number)[]): Selection => ({ op: 'AND', items: [{ field, operator, value }] });

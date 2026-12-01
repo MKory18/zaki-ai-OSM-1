@@ -100,7 +100,8 @@ the `/store/*` screens · the store and landing libraries.
 ## The rules engine — how layers blend (RE1b)
 
 `src/lib/confirmation-center/rules-engine/` (`resolve.ts` · `sort.ts` · `desk.ts`). Today it is lib only: nothing pulls through it until Phase 2, and no registry
-entry is `WIRED`. The plan: `docs/agents/rules-editor/PLAN.md` §5.
+entry is `WIRED`. The plan: `docs/agents/rules-editor/PLAN.md` §5. **RE2a2 wires the pull for the shared buckets** (NEW · DEFERRED_DUE · NO_ANSWER_DUE) through `rules-engine/pull.ts`, called from `center-pull.ts`
+only when the store's flow is on, the engine is on (uncached, fail-closed) and the mode is RULES; OFF is today's code path.
 
 **One resolver.** `resolve(state, agent, moment) → { buckets, filters, caps, stack, quotaLeft, pullFrom, exhausted, effects, why }`. Pure: no clock, no database, no
 randomness — the instant is a parameter, and the same inputs give the same answer however the rule arrays are ordered. Everything that needs «what would she pull»
