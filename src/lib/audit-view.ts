@@ -85,6 +85,7 @@ const ACTION_AR: Record<string, string> = {
   // The rules engine of a store (`…/confirmation-center/rules-engine`, RE2a1): a save, a «رجّع» or a cancel; and its one switch, with from and to.
   RULES_ENGINE_CHANGED: 'تعديل قواعد المحرك الجديد لمتجر (حفظ أو رجّع أو إلغاء تعديل معلّق)',
   RULES_ENGINE_SWITCHED: 'تشغيل أو إطفاء المحرك الجديد لمتجر',
+  WINBACK_RULES_SWITCHED: 'تشغيل أو إطفاء قواعد الاسترجاع الجديدة لمتجر',
   // The distribution mode of a store (`…/confirmation/distribution/mode`, 30/11): who switched it, from what, to what.
   CONFIRMATION_MODE_SWITCHED: 'تبديل وضع توزيع طلبات التأكيد لمتجر',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.

@@ -16,7 +16,7 @@ describe('the win-back pull switch lives in the engine document, default OFF', (
   it('is validated, in Arabic', () => {
     const ok = validateEngineDocument({ ...EMPTY_ENGINE_DOCUMENT, winback: { pull: true } });
     expect(ok).toEqual({ ok: true, value: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: true } } });
-    for (const bad of [{ pull: 'yes' }, { pull: true, rulesOn: true }, 'on', null]) {
+    for (const bad of [{ pull: 'yes' }, { pull: true, extra: true }, { pull: true, rulesOn: 'yes' }, 'on', null]) {
       const refused = validateEngineDocument({ ...EMPTY_ENGINE_DOCUMENT, winback: bad });
       expect(refused.ok).toBe(false);
       if (!refused.ok) expect(refused.errorAr).toMatch(/[؀-ۿ]/);

@@ -35,3 +35,19 @@ export async function winbackPullOn(companyId: string, storeId: string): Promise
     return false;
   }
 }
+
+/**
+ * «ARE THE STORE'S NEW WIN-BACK RULES SWITCHED ON?» (RE2c) — `winback.rulesOn` in the engine document, the second half of `winbackFlowOn` (the first is the girls' flow).
+ * Independent of the engine's `enabled` and of `winback.pull`. FAILS CLOSED, NOT CACHED — «إطفاء» reaches the very next job tick and the very next door.
+ */
+export async function winbackRulesOn(companyId: string, storeId: string): Promise<boolean> {
+  try {
+    if (!companyId || !storeId) return false;
+    const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
+    if (unreadable) return false;
+    return engineAt(doc, Date.now()).inForce.winback?.rulesOn === true;
+  } catch (error) {
+    console.warn('[confirmation/winback-rules] unreadable — the win-back stays on the old rules:', error instanceof Error ? error.name : 'unknown');
+    return false;
+  }
+}

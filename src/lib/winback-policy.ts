@@ -12,8 +12,8 @@ type Client = Prisma.TransactionClient | typeof Db;
  *
  * Both, or nothing:
  *   1. the store SAVED win-back rules of its own (`CenterSettings.winback`, in force now — a pending save does not act yet), and
- *   2. the girls' new flow is on for it (`winback-flow-gate.ts`: the centre's `agentFlowOn`, which fails closed and is the owner's
- *      one-click OFF — and OFF for every store until that switch is wired in).
+ *   2. the gate is on for it (`winback-flow-gate.ts`: the girls' new flow `agentFlowOn` AND the owner's own win-back switch `winback.rulesOn`; both fail
+ *      closed, neither is cached, and each is the owner's one-press OFF — OFF is the default of both).
  * Null is today, in every door: the company's rule, the typed discount under its ceiling, «أسعار الاسترجاع», the ordinary no-answer plan.
  *
  * The rules are asked FIRST: a store that saved none costs one settings read and the switch is never asked. A settings read that fails

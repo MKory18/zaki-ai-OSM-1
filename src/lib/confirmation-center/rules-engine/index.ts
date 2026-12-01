@@ -60,6 +60,7 @@ export {
   saveEngine,
   setEngineSwitch,
   setWinbackPull,
+  setWinbackRules,
 } from './storage';
 export type { EngineSaveEnv, EngineSaveResult, EngineScope, EngineStoreDocument, EngineWhen, StoredEngine } from './storage';
 export { rulesEngineOn } from './engine-switch';

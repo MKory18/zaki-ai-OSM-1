@@ -93,6 +93,20 @@ export function setWinbackPull(doc: EngineStoreDocument | null, pull: boolean, n
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
 
+/**
+ * THE WIN-BACK RULES SWITCH SET (RE2c) — the same way: at once, in every version, no version added; moves only `winback.rulesOn` (`pull` is kept as it is, and is OFF
+ * for a store that had none). A store with nothing stored gets a document only to be turned on, and none to be turned off.
+ */
+export function setWinbackRules(doc: EngineStoreDocument | null, rulesOn: boolean, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!rulesOn) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, rulesOn: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { pull: d.winback?.pull ?? false, rulesOn } });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
 // ───────────────────────── reading ─────────────────────────
 
 async function readSettingsOf(client: Client, companyId: string): Promise<Record<string, unknown> | null> {

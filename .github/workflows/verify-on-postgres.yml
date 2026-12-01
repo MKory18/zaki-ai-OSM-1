@@ -143,6 +143,11 @@ jobs:
       - name: Daily winback (asserted)
         run: node scripts/verify-on-postgres/winback-daily.mjs --assert
 
+      # The win-back gate (RE2c): the real `winback-lists` job, gate, auto-drop and creator on real tables, in isolated companies (written, not rolled back — the scratch database is
+      # thrown away): OFF = nothing raised; ON = the refusals hold, server prices only, private lists, idempotent, capped; the pick and confirm guard; OFF mid-way. Exit 3 = a case differs.
+      - name: Win-back gate (asserted)
+        run: node scripts/verify-on-postgres/winback-gate.mjs --assert
+
       # The pages system's leads (step E1): the lead kept once on the unique key of the new table, flagged when the same number ordered the same product in the last 24 hours (and not
       # when the order is older, another product or refused), in an isolated store. Everything it writes is rolled back. Exit 3 = a case differs.
       - name: Leads intake (asserted)
