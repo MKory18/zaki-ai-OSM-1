@@ -367,6 +367,24 @@ function weaker(a: Layer, b: Layer): number {
   );
 }
 
+/** Where each rule stands in the enabled plans that list it (earlier = stronger), and which rules any plan lists at all. */
+export function planRanksOf(doc: EngineDocument): { planRank: Map<string, number>; inPlan: Set<string> } {
+  const planRank = new Map<string, number>();
+  const inPlan = new Set<string>();
+  for (const plan of doc.plans) {
+    for (const [i, id] of plan.ruleIds.entries()) {
+      inPlan.add(id);
+      if (plan.enabled) planRank.set(id, Math.min(planRank.get(id) ?? Infinity, i));
+    }
+  }
+  return { planRank, inPlan };
+}
+
+/** Two layers tie on everything but the id: the same kind, the same place in the plan, as many conditions, the same start. Only the id would then decide who wins. */
+export function precedenceTie(a: Rule, rankA: number, b: Rule, rankB: number): boolean {
+  return a.oneOff === b.oneOff && rankA === rankB && leaves(a.filters) === leaves(b.filters) && startsOn(a) === startsOn(b);
+}
+
 // ───────────────────────── quota ─────────────────────────
 
 const ZERO: Counters = { doneToday: 0, doneThisHour: 0, doneThisRun: 0, inHand: 0 };
@@ -424,14 +442,7 @@ export function resolve(state: ResolveState, agent: AgentContext, m: Moment): Re
     const assigned = new Set(
       doc.assignments.filter((a) => a.userIds.includes(agent.id) || a.roleIds.some((r) => agent.roleIds.includes(r))).map((a) => a.ruleId)
     );
-    const planRank = new Map<string, number>();
-    const inPlan = new Set<string>();
-    for (const plan of doc.plans) {
-      for (const [i, id] of plan.ruleIds.entries()) {
-        inPlan.add(id);
-        if (plan.enabled) planRank.set(id, Math.min(planRank.get(id) ?? Infinity, i));
-      }
-    }
+    const { planRank, inPlan } = planRanksOf(doc);
     const ctx = { state, agent, m, facts, assigned };
     const planned = (r: Rule): boolean => !inPlan.has(r.id) || planRank.has(r.id);
 

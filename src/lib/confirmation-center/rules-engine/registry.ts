@@ -350,6 +350,8 @@ export interface ParamDef {
   max?: number;
   /** For `enum`. */
   values?: readonly string[];
+  /** For a `textList`: the key of the sibling list whose items this one must not repeat («مصدر مرتّب ومستثنى بنفس الوقت») — the conflict checker reads it. */
+  exclusiveWith?: string;
 }
 
 export interface SortPieceDef extends Staged {
@@ -365,7 +367,7 @@ export const SORT_PIECES = staged<SortPieceDef>('piece', [
     key: 'SOURCE_RANK',
     labelAr: 'ترتيب المصادر',
     params: [
-      { key: 'ranking', labelAr: 'المصادر بالترتيب', kind: 'textList', required: true, max: 50 },
+      { key: 'ranking', labelAr: 'المصادر بالترتيب', kind: 'textList', required: true, max: 50, exclusiveWith: 'excluded' },
       { key: 'excluded', labelAr: 'مصادر برّا الترتيب', kind: 'textList', required: false, max: 50 },
     ],
   },
@@ -407,9 +409,13 @@ export type ActionKey = (typeof ACTION_KEYS)[number];
 export const QUOTA_PERIODS = ['RUN', 'HOUR', 'DAY', 'AGENT', 'IN_HAND'] as const;
 export type QuotaPeriod = (typeof QUOTA_PERIODS)[number];
 
+/** How the conflict checker reasons about an action: it SHAPES the pull (buckets, caps, order), it SWITCHES a rule or a plan, or it is an EFFECT somebody else carries out. */
+export type ActionReason = 'SHAPES' | 'SWITCHES_RULE' | 'SWITCHES_PLAN' | 'EFFECT';
+
 export interface ActionDef extends Staged {
   key: ActionKey;
   labelAr: string;
+  reason: ActionReason;
   /** The blend modes a rule holding this action may use. */
   blend: readonly BlendMode[];
   params: readonly ParamDef[];
@@ -419,7 +425,7 @@ const SHAPING: readonly BlendMode[] = ['REPLACE', 'ADD', 'RESTRICT', 'ORDER'];
 
 export const ACTIONS = staged<ActionDef>('action', [
   {
-    key: 'PULL',
+    key: 'PULL', reason: 'SHAPES',
     labelAr: 'تسحب من',
     blend: SHAPING,
     params: [
@@ -428,7 +434,7 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   {
-    key: 'QUOTA',
+    key: 'QUOTA', reason: 'SHAPES',
     labelAr: 'حصة',
     blend: ['REPLACE', 'ADD', 'RESTRICT'],
     params: [
@@ -438,7 +444,7 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   {
-    key: 'LIST',
+    key: 'LIST', reason: 'EFFECT',
     labelAr: 'قائمة',
     blend: ['REPLACE', 'ADD', 'RESTRICT'],
     params: [
@@ -447,7 +453,7 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   {
-    key: 'MOVE',
+    key: 'MOVE', reason: 'EFFECT',
     labelAr: 'نقل بين السلال',
     blend: ['REPLACE'],
     params: [
@@ -456,7 +462,7 @@ export const ACTIONS = staged<ActionDef>('action', [
     ],
   },
   {
-    key: 'POSTPONE',
+    key: 'POSTPONE', reason: 'EFFECT',
     labelAr: 'تأجيل السحب',
     blend: ['REPLACE'],
     params: [
@@ -464,9 +470,9 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'minutes', labelAr: 'كم دقيقة', kind: 'int', required: true, min: 1, max: 10_080 },
     ],
   },
-  { key: 'NOTIFY', labelAr: 'تنبيه', blend: ['ADD'], params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }] },
+  { key: 'NOTIFY', reason: 'EFFECT', labelAr: 'تنبيه', blend: ['ADD'], params: [{ key: 'textAr', labelAr: 'نص التنبيه', kind: 'text', required: true, max: 200 }] },
   {
-    key: 'SWITCH_RULE',
+    key: 'SWITCH_RULE', reason: 'SWITCHES_RULE',
     labelAr: 'شغّل/طفّي قاعدة',
     blend: ['REPLACE'],
     params: [
@@ -474,7 +480,7 @@ export const ACTIONS = staged<ActionDef>('action', [
       { key: 'on', labelAr: 'تشغيل', kind: 'bool', required: true },
     ],
   },
-  { key: 'SWITCH_PLAN', labelAr: 'بدّل الخطة', blend: ['REPLACE'], params: [{ key: 'planId', labelAr: 'الخطة', kind: 'id', required: true }] },
+  { key: 'SWITCH_PLAN', reason: 'SWITCHES_PLAN', labelAr: 'بدّل الخطة', blend: ['REPLACE'], params: [{ key: 'planId', labelAr: 'الخطة', kind: 'id', required: true }] },
 ]);
 
 export function actionByKey(key: string): ActionDef | undefined {
