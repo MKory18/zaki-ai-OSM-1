@@ -1,0 +1,202 @@
+import { findEngineConflicts, type CheckState, type EngineConflict, type EngineFacts, type PendingChange } from './conflicts';
+import { validateRule, type Assignment, type EngineDocument, type Plan, type Rule, type Schedule, type Window } from './model';
+import type { BucketKey } from './registry';
+import type { ConflictBase, ConflictDesk } from './segments';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * THE PREVENTION API OF THE EDITOR (RE1c; lib only). `applyChange` is the ONLY way a state is produced for save, schedule, «عابرة», undo, «رجّع», a plan switch or a
+ * version restore: it applies the change to a copy, runs `findEngineConflicts` on the result, and an ERROR refuses it — the state that comes back has none. A
+ * change is refused for the ERRORs it INTRODUCES, so a state that already has an old one can still be repaired (a restore must be clean altogether).
+ * `wouldConflict` (a drop or an edit: snap back, red targets) and `choiceBlocked` (a greyed option, the reason as its tooltip) are the same judgement asked early:
+ * they never disagree with `applyChange`, because they run it.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+
+export interface GuardContext {
+  desk: ConflictDesk;
+  base: ConflictBase;
+  facts?: EngineFacts;
+  instant: Date;
+  /** The judge to ask; the real `findEngineConflicts` when absent (the conflict gate swaps in broken ones to prove it goes red). */
+  check?: typeof findEngineConflicts;
+}
+export interface GuardState extends CheckState {
+  context: GuardContext;
+}
+
+export type EngineChange =
+  /** Save, schedule (`scheduled`: pending until its time) or «عابرة» (a rule with `oneOff`). The assignment replaces the rule's earlier ones. */
+  | { kind: 'SAVE_RULE'; rule: Rule; assignment?: { userIds: string[]; roleIds: string[] }; scheduled?: boolean }
+  | { kind: 'EDIT_RULE'; ruleId: string; patch: Partial<Omit<Rule, 'id'>> }
+  | { kind: 'REMOVE_RULE'; ruleId: string }
+  | { kind: 'ASSIGN'; ruleId: string; userIds: string[]; roleIds: string[] }
+  | { kind: 'SWITCH_RULE'; ruleId: string; enabled: boolean }
+  /** Switch TO a plan: it is on and the other plans are off. */
+  | { kind: 'SWITCH_PLAN'; planId: string }
+  | { kind: 'SET_PLAN'; plan: Plan }
+  /** Undo, «رجّع», restoring a version: the whole document comes back, and it must be clean. */
+  | { kind: 'RESTORE'; document: EngineDocument; pending?: PendingChange };
+
+export type ApplyResult = { ok: true; state: GuardState; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] };
+
+const without = <T extends { id: string }>(list: readonly T[], id: string): T[] => list.filter((x) => x.id !== id);
+const assignmentOf = (ruleId: string, userIds: string[], roleIds: string[]): Assignment => ({ id: `as-${ruleId}`, ruleId, userIds, roleIds });
+
+/** The next document and pending set after a change — pure; it does not judge. */
+function produce(state: GuardState, change: EngineChange): { document: EngineDocument; pending?: PendingChange } {
+  const { document, pending } = state;
+  const hold = (list: Assignment[], ruleId: string, a?: Assignment): Assignment[] => [...list.filter((x) => x.ruleId !== ruleId), ...(a ? [a] : [])];
+  switch (change.kind) {
+    case 'SAVE_RULE': {
+      const { rule, assignment } = change;
+      const a = assignment ? assignmentOf(rule.id, assignment.userIds, assignment.roleIds) : undefined;
+      const rest = pending && { ...pending, rules: without(pending.rules, rule.id), assignments: a ? hold(pending.assignments, rule.id) : pending.assignments };
+      if (change.scheduled) {
+        const p = rest ?? { rules: [], assignments: [] };
+        return { document, pending: { ...p, rules: [...p.rules, rule], assignments: a ? [...p.assignments, a] : p.assignments } };
+      }
+      return { document: { ...document, rules: [...without(document.rules, rule.id), rule], assignments: a ? hold(document.assignments, rule.id, a) : document.assignments }, pending: rest };
+    }
+    case 'EDIT_RULE': {
+      const edit = (r: Rule): Rule => (r.id === change.ruleId ? { ...r, ...change.patch } : r);
+      return { document: { ...document, rules: document.rules.map(edit) }, pending: pending && { ...pending, rules: pending.rules.map(edit) } };
+    }
+    case 'REMOVE_RULE':
+      return {
+        document: { ...document, rules: without(document.rules, change.ruleId), assignments: document.assignments.filter((a) => a.ruleId !== change.ruleId), plans: document.plans.map((p) => ({ ...p, ruleIds: p.ruleIds.filter((x) => x !== change.ruleId) })) },
+        pending: pending && { ...pending, rules: without(pending.rules, change.ruleId), assignments: pending.assignments.filter((a) => a.ruleId !== change.ruleId) },
+      };
+    case 'ASSIGN':
+      return { document: { ...document, assignments: hold(document.assignments, change.ruleId, assignmentOf(change.ruleId, change.userIds, change.roleIds)) }, pending: pending && { ...pending, assignments: hold(pending.assignments, change.ruleId) } };
+    case 'SWITCH_RULE':
+      return produce(state, { kind: 'EDIT_RULE', ruleId: change.ruleId, patch: { enabled: change.enabled } });
+    case 'SWITCH_PLAN':
+      return { document: { ...document, plans: document.plans.map((p) => ({ ...p, enabled: p.id === change.planId })) }, pending };
+    case 'SET_PLAN':
+      return { document: { ...document, plans: [...without(document.plans, change.plan.id), change.plan] }, pending };
+    case 'RESTORE':
+      return { document: change.document, pending: change.pending };
+  }
+}
+
+const judged = new WeakMap<GuardState, EngineConflict[]>();
+const errorsOf = (state: GuardState): EngineConflict[] => {
+  const known = judged.get(state);
+  if (known) return known;
+  const { desk, base, facts, instant, check = findEngineConflicts } = state.context;
+  const found = check(state, desk, base, facts, instant);
+  judged.set(state, found);
+  return found;
+};
+
+interface Judgement {
+  next: GuardState;
+  fresh: EngineConflict[];
+  warnings: EngineConflict[];
+}
+
+function judge(state: GuardState, change: EngineChange): Judgement {
+  const touched = 'rule' in change ? [change.rule.id] : 'ruleId' in change ? [change.ruleId] : [];
+  const next: GuardState = { ...state, ...produce(state, change), touched };
+  const after = errorsOf(next);
+  const before = new Set(errorsOf(state).filter((c) => c.severity === 'ERROR').map((c) => c.key));
+  const errors = after.filter((c) => c.severity === 'ERROR');
+  return { next, fresh: change.kind === 'RESTORE' ? errors : errors.filter((c) => !before.has(c.key)), warnings: after.filter((c) => c.severity === 'WARN') };
+}
+
+/** The only door to a new state. */
+export function applyChange(state: GuardState, change: EngineChange): ApplyResult {
+  if (change.kind === 'SAVE_RULE') {
+    const checked = validateRule(change.rule);
+    if (!checked.ok) return { ok: false, conflicts: [invalid(checked.errorAr)] };
+  }
+  const { next, fresh, warnings } = judge(state, change);
+  return fresh.length > 0 ? { ok: false, conflicts: fresh } : { ok: true, state: { ...next, touched: undefined }, warnings };
+}
+
+function invalid(errorAr: string): EngineConflict {
+  return { code: 'INVALID_DOCUMENT', severity: 'ERROR', section: 'rules', scope: { kind: 'GENERAL' }, scopeAr: 'عامة', messageAr: `ما انحفظ: ${errorAr}`, ruleIds: [], agentIds: [], key: `INVALID_DOCUMENT||` };
+}
+
+const reasonOf = (r: ApplyResult): string | null => (r.ok ? null : (r.conflicts[0]?.messageAr ?? null));
+
+// ───────────────────────── a drop or an edit, before it is made ─────────────────────────
+
+export type DropOrEdit =
+  | { kind: 'MOVE_WINDOW'; ruleId: string; window: Window }
+  | { kind: 'MOVE_DAYS'; ruleId: string; weekdays: number[] }
+  | { kind: 'REASSIGN'; ruleId: string; userIds: string[]; roleIds: string[] }
+  | { kind: 'REORDER_PLAN'; planId: string; ruleIds: string[] }
+  | { kind: 'SET_QUOTA'; ruleId: string; limit: number };
+
+function withWindow(s: Schedule, w: Window): Schedule {
+  switch (s.kind) {
+    case 'ONCE':
+      return { ...s, at: w.from };
+    case 'RELATIVE':
+    case 'RECURRING':
+    case 'RANGE':
+      return { ...s, window: w };
+  }
+}
+
+/** Turns a drop or an edit into the change it means; null when it names nothing that exists. */
+export function changeOf(state: GuardState, drop: DropOrEdit): EngineChange | null {
+  const rule = 'ruleId' in drop ? [...state.document.rules, ...(state.pending?.rules ?? [])].find((r) => r.id === drop.ruleId) : undefined;
+  switch (drop.kind) {
+    case 'MOVE_WINDOW':
+      return rule?.when.kind === 'SCHEDULE' ? { kind: 'EDIT_RULE', ruleId: rule.id, patch: { when: { kind: 'SCHEDULE', schedule: withWindow(rule.when.schedule, drop.window) } } } : null;
+    case 'MOVE_DAYS':
+      return rule?.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'RECURRING' || rule.when.schedule.kind === 'RANGE')
+        ? { kind: 'EDIT_RULE', ruleId: rule.id, patch: { when: { kind: 'SCHEDULE', schedule: { ...rule.when.schedule, weekdays: drop.weekdays } } } }
+        : null;
+    case 'REASSIGN':
+      return rule ? { kind: 'ASSIGN', ruleId: rule.id, userIds: drop.userIds, roleIds: drop.roleIds } : null;
+    case 'REORDER_PLAN': {
+      const plan = state.document.plans.find((p) => p.id === drop.planId);
+      return plan ? { kind: 'SET_PLAN', plan: { ...plan, ruleIds: drop.ruleIds } } : null;
+    }
+    case 'SET_QUOTA':
+      return rule ? { kind: 'EDIT_RULE', ruleId: rule.id, patch: { limits: { ...rule.limits, perDay: drop.limit } } } : null;
+  }
+}
+
+/** Why this drop would not be allowed — the reason to show next to the snapped-back card or the red target — or null when it is fine. */
+export function wouldConflict(state: GuardState, drop: DropOrEdit): string | null {
+  const change = changeOf(state, drop);
+  if (!change) return null;
+  const { fresh } = judge(state, change);
+  return fresh[0]?.messageAr ?? null;
+}
+
+// ───────────────────────── a choice, before it is picked ─────────────────────────
+
+export interface RuleDraft {
+  rule: Rule;
+  assignment?: { userIds: string[]; roleIds: string[] };
+  scheduled?: boolean;
+}
+export type ChoiceField = 'blend' | 'enabled' | 'locked' | 'oneOff' | 'pullBuckets' | `limits.${'perRun' | 'perHour' | 'perDay' | 'perAgent' | 'handAtOnce'}`;
+
+function setField(rule: Rule, field: ChoiceField, value: unknown): Rule {
+  switch (field) {
+    case 'blend':
+    case 'enabled':
+    case 'locked':
+    case 'oneOff':
+      return { ...rule, [field]: value } as Rule;
+    case 'pullBuckets':
+      return { ...rule, then: rule.then.map((a) => (a.action === 'PULL' ? { ...a, buckets: value as BucketKey[] } : a)) };
+    default:
+      return { ...rule, limits: { ...rule.limits, [field.slice(7)]: value } };
+  }
+}
+
+/** The reason an option of the picker is greyed (its tooltip), or null when picking it is fine. Never disagrees with `applyChange`: it asks the same judge. */
+export function choiceBlocked(state: GuardState, pending: RuleDraft, field: ChoiceField, value: unknown): string | null {
+  const rule = setField(pending.rule, field, value);
+  const checked = validateRule(rule);
+  if (!checked.ok) return checked.errorAr;
+  return reasonOf(applyChange(state, { kind: 'SAVE_RULE', rule, assignment: pending.assignment, scheduled: pending.scheduled }));
+}
