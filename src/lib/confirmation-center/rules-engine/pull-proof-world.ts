@@ -85,6 +85,9 @@ export class World {
   private pulls = 0;
   /** «نظام الجولات» (call proof and cadence) — the mode in which the hand limit and the return of an order bind. Off unless a proof turns it on. */
   private cadence = false;
+  /** The win-back pull's own switch (inside the engine's document, independent of the engine's). */
+  private winbackPull: boolean | null = null;
+  private customers = 0;
   private channels = new Map<string, string>();
 
   constructor(readonly agents: readonly string[], start: Date = at(10)) {
@@ -106,7 +109,16 @@ export class World {
     this.now = new Date(this.now.getTime() + 31_000);
     vi.setSystemTime(this.now);
     const { storeId, companyId } = this.ids;
-    const doc = this.engine && { version: 1, enabled: this.engine.enabled, rules: this.engine.rules, plans: [], assignments: this.engine.assignments.map((a) => ({ id: `as-${a.ruleId}`, ...a })) } satisfies EngineDocument;
+    const doc =
+      (this.engine || this.winbackPull !== null) &&
+      ({
+        version: 1,
+        enabled: this.engine?.enabled ?? false,
+        rules: this.engine?.rules ?? [],
+        plans: [],
+        assignments: (this.engine?.assignments ?? []).map((a) => ({ id: `as-${a.ruleId}`, ...a })),
+        ...(this.winbackPull !== null ? { winback: { pull: this.winbackPull } } : {}),
+      } satisfies EngineDocument);
     this.mem.row('company', companyId).settings = JSON.stringify({
       ...(this.cadence ? { callProofAndCadence: { enabled: true, enabledAt: '2026-11-17T10:12:10.952Z' } } : {}),
       confirmationCenter: { v: 1, stores: { [storeId]: versioned(this.center) } },
@@ -124,6 +136,12 @@ export class World {
   /** The engine's switch alone (the switch door moves only this), every rule kept. */
   switchEngine(enabled: boolean): void {
     if (this.engine) this.engine.enabled = enabled;
+    this.save();
+  }
+
+  /** The win-back pull's switch alone (every rule and the engine's own switch kept). */
+  switchWinbackPull(pull: boolean): void {
+    this.winbackPull = pull;
     this.save();
   }
 
@@ -159,6 +177,30 @@ export class World {
       ...(spec.claimedById ? { claimedById: spec.claimedById, claimedAt: spec.createdAt, currentOwnerId: spec.claimedById, confirmationStatus: 'IN_PROGRESS' } : {}),
     });
     for (let i = 0; i < (spec.attempts ?? 0); i++) this.call(spec.id, 'someone', new Date(spec.createdAt.getTime() + (i + 1) * 60_000));
+    return spec.id;
+  }
+
+  /**
+   * A win-back order in the pool, and the cancelled order it replaces (lost `lostDaysAgo` days ago). `state` puts it where a refusal would find it: the customer closed
+   * for good, with a live order of his own, with an open issue on the row, on somebody's private list, or already held.
+   */
+  winback(spec: { id: string; lostDaysAgo: number; createdAt?: Date; state?: 'closed-for-good' | 'live-order' | 'open-issue' | 'private-list' | 'held'; customer?: string }): string {
+    const { companyId, storeId } = this.ids;
+    const customerId = spec.customer ?? `cust-${++this.customers}`;
+    if (!this.mem.rows('customer').some((c) => c.id === customerId)) this.mem.insert('customer', { id: customerId, winbackNeverAt: spec.state === 'closed-for-good' ? new Date(0) : null });
+    const lostAt = new Date(this.now.getTime() - spec.lostDaysAgo * 86_400_000);
+    const sourceId = `src-${spec.id}`;
+    this.mem.insert('order', { id: sourceId, companyId, storeId, customerId, orderNumber: `N-${sourceId}`, createdAt: new Date(lostAt.getTime() - 3_600_000), confirmationStatus: 'CANCELLED', rejectionReason: 'PRICE', totalAmount: 10, currency: 'JOD' });
+    this.mem.insert('orderStatusLog', { companyId, orderId: sourceId, statusType: 'CONFIRMATION', previousValue: 'NEW', newValue: 'CANCELLED', createdAt: lostAt });
+    // Born after its source's loss, as the offer door makes it; handed out and let go untouched = «انعرض من قبل».
+    const createdAt = spec.createdAt ?? new Date(lostAt.getTime() + 2 * 86_400_000);
+    this.mem.insert('order', {
+      id: spec.id, companyId, storeId, customerId, orderNumber: `N-${spec.id}`, createdAt, replacesOrderId: sourceId, winbackListAt: createdAt, totalAmount: 10, currency: 'JOD', productId: 'p1', source: 'Manual',
+      ...(spec.state === 'private-list' ? { winbackListUserId: 'someone', claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
+      ...(spec.state === 'held' ? { claimedById: 'someone', confirmationStatus: 'IN_PROGRESS' } : {}),
+    });
+    if (spec.state === 'open-issue') this.mem.insert('orderIssue', { companyId, orderId: spec.id, status: 'OPEN' });
+    if (spec.state === 'live-order') this.mem.insert('order', { id: `live-${spec.id}`, companyId, storeId, customerId, orderNumber: `N-live-${spec.id}`, createdAt: minutesBefore(this.now, 30), confirmationStatus: 'IN_PROGRESS', claimedById: 'someone', totalAmount: 10, currency: 'JOD' });
     return spec.id;
   }
 

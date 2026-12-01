@@ -207,7 +207,7 @@ export async function readCandidates(where: Prisma.OrderWhereInput, take: number
  * THE CUSTOMERS WHO ALREADY HAVE A LIVE ORDER in this store — one that is not closed (`getZone` ≠ CLOSED): new, in confirmation, in the
  * warehouse or on the road. A second order beside it would be a double (the duplicate guard).
  */
-export async function customersWithALiveOrder(scope: { companyId: string; storeId: string }, customerIds: readonly string[]): Promise<Set<string>> {
+export async function customersWithALiveOrder(scope: { companyId: string; storeId: string }, customerIds: readonly string[], except: readonly string[] = []): Promise<Set<string>> {
   const ids = [...new Set(customerIds)];
   const out = new Set<string>();
   if (ids.length === 0) return out;
@@ -216,6 +216,8 @@ export async function customersWithALiveOrder(scope: { companyId: string; storeI
       companyId: scope.companyId,
       storeId: scope.storeId,
       customerId: { in: ids },
+      // The pull asks it of the very win-back order it is about to hand out, which is itself a live order of the customer (`except`).
+      ...(except.length > 0 ? { id: { notIn: [...except] } } : {}),
       confirmationStatus: { notIn: [...LOST_STATUSES] },
       shippingStatus: { notIn: [...DELIVERED_STATUSES, 'RETURNED', 'CANCELLED'] },
     },

@@ -175,9 +175,9 @@ describe('wired or planned: the editor lists only what really works', () => {
     const out = wiredOnly(all);
     expect(Object.values(out).flat().length).toBe(entries.filter((e) => e.status === 'WIRED').length);
     for (const list of Object.values(out)) for (const e of list) expect(e.status).toBe('WIRED');
-    // Not proven by RE2a2: win-back, returns and issues, the effects somebody else carries out, and the facts nobody feeds yet.
+    // Not proven yet (the win-back buckets are RE2b's): returns and issues, the effects somebody else carries out, and the facts nobody feeds yet.
     const planned = new Set(entries.filter((e) => e.status === 'PLANNED').map((e) => e.key));
-    for (const key of ['WINBACK_NEW', 'WINBACK_OLD', 'RETURNS', 'ISSUES', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'agent.quotaLeft.NEW']) {
+    for (const key of ['RETURNS', 'ISSUES', 'LIST', 'MOVE', 'POSTPONE', 'NOTIFY', 'SWITCH_PLAN', 'AGENT_DONE_QUOTA', 'order.cancelReason', 'order.lastOutcome', 'agent.quotaLeft.NEW']) {
       expect(planned.has(key), key).toBe(true);
     }
   });

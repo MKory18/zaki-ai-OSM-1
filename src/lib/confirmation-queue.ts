@@ -1968,7 +1968,7 @@ async function pickByPriority(
 }
 
 /** Which step of the pick dealt an order — written on the pull's history line as `why` (the centre's stage 2: «why» on every assignment). */
-export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPONED_DUE' | 'RETRY_DUE' | 'OLDEST';
+export type PullStep = 'HELD_FOR_HER' | 'PRIORITY' | 'NEW' | 'PROMISE' | 'POSTPONED_DUE' | 'RETRY_DUE' | 'OLDEST' | 'WINBACK_NEW' | 'WINBACK_OLD';
 
 /**
  * A STORE'S OWN ORDER (the centre, stage 2): handed to the pull by its door when the store saved a pull order or forced hours (`confirmation-center/center-pull.ts`,

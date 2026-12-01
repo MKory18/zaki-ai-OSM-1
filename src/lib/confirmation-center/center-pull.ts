@@ -4,7 +4,8 @@ import { db } from '../db';
 import type { CenterAgent } from './conflicts';
 import { readDeskAgents, type DeskCountry } from './desk-context';
 import { agentFlowOn } from './agent-flow';
-import { rulesEngineOn } from './rules-engine/engine-switch';
+import { rulesEngineOn, winbackPullOn } from './rules-engine/engine-switch';
+import { pickWinback, winbackReadingOf, type WinbackReading } from '../winback-pool-pull';
 import { enginePickFor } from './rules-engine/pull';
 import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
 import { firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
@@ -28,13 +29,13 @@ import { CONFIRMATION_CENTER_SETTINGS_KEY, centerAt, storeCenterOf, type CenterD
 
 /** How long a store's saved settings are re-used, like the desk's other switches: a save reaches every pull within this. */
 const CACHE_MS = 30_000;
-const cache = new Map<string, { at: number; doc: CenterDocument | null; engineHint: boolean }>();
+const cache = new Map<string, { at: number; doc: CenterDocument | null; engineHint: boolean; winbackHint: boolean }>();
 
 /**
  * The store's saved centre document, and — from the SAME read of the company's settings — whether the rules engine looks switched on for it. The hint is only a hint,
  * cached like the document: it decides whether a store that saved nothing of the centre may still be reached by the engine; the authority is `rulesEngineOn`, uncached.
  */
-async function storedDocument(companyId: string, storeId: string, nowMs: number): Promise<{ doc: CenterDocument | null; engineHint: boolean }> {
+async function storedDocument(companyId: string, storeId: string, nowMs: number): Promise<{ doc: CenterDocument | null; engineHint: boolean; winbackHint: boolean }> {
   const key = `${companyId}:${storeId}`;
   const held = cache.get(key);
   if (held && nowMs - held.at < CACHE_MS && nowMs >= held.at) return held;
@@ -49,8 +50,11 @@ async function storedDocument(companyId: string, storeId: string, nowMs: number)
   // An unreadable value has no document: today's pull.
   const doc = unreadable ? null : storeCenterOf(all[CONFIRMATION_CENTER_SETTINGS_KEY], storeId).doc;
   const engine = unreadable ? { doc: null, unreadable: true } : engineStoreOf(all[RULES_ENGINE_SETTINGS_KEY], storeId);
-  const engineHint = !engine.unreadable && engineAt(engine.doc, nowMs).inForce.enabled === true;
-  const entry = { at: nowMs, doc, engineHint };
+  const inForce = engine.unreadable ? null : engineAt(engine.doc, nowMs).inForce;
+  const engineHint = inForce?.enabled === true;
+  // The win-back pull's own switch, the same kind of hint: the authority is `winbackPullOn`, uncached.
+  const winbackHint = inForce?.winback?.pull === true;
+  const entry = { at: nowMs, doc, engineHint, winbackHint };
   cache.set(key, entry);
   return entry;
 }
@@ -86,12 +90,12 @@ export interface CenterAsk {
 export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> {
   try {
     const stored = await storedDocument(ask.companyId, ask.storeId, ask.now.getTime());
-    const settings = centerAt(stored.doc, ask.now.getTime()).rule;
+    const saved = centerAt(stored.doc, ask.now.getTime()).rule;
     // Only the manual mode deals by its own doors (the distribution screen's); the rules and the AI mode both pull by the saved rules.
-    if (settings.mode === 'MANUAL') return null;
-    const plan = settings.noAnswerPlan;
+    if (saved.mode === 'MANUAL') return null;
+    const plan = saved.noAnswerPlan;
     // THE RULES ENGINE (RE2a2): a store that saved nothing of the centre is today's pull unless the engine looks on for it (the cached hint above); OFF is exactly the lines below as they were.
-    if (!stored.engineHint && settings.pullOrder === null && settings.forced.noAnswer === null && settings.forced.winback === null && plan === null) return null;
+    if (!stored.engineHint && !stored.winbackHint && saved.pullOrder === null && saved.forced.noAnswer === null && saved.forced.winback === null && plan === null) return null;
     // FLOW OFF = TODAY: while the agents' new flow is off in this store, no saved setting (order, forced hour, plan, mode) has any effect on a pull.
     if (!(await agentFlowOn(ask.companyId, ask.storeId))) return null;
     const desk = await readDeskAgents(ask.companyId, ask.storeId, ask.country);
@@ -100,13 +104,18 @@ export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> 
     const puller = desk.find((a) => a.id === ask.userId) ?? { id: ask.userId, name: '', workFrom: 0, workTo: 24 * 60, takesWinback: false, noAnswerHour: null, winbackHour: null };
     // The authority is uncached and fail-closed, like the flow: turning the engine OFF reaches the next pull.
     const engineOn = stored.engineHint && (await rulesEngineOn(ask.companyId, ask.storeId));
+    // THE WIN-BACK PULL (RE2b): its own switch, uncached and fail-closed like the two above. ON, a store that saved no pull order deals the default four — NEW, DEFERRED_DUE,
+    // NO_ANSWER_DUE, then WINBACK — so «the new queue is empty» reaches the pool; a saved order is the store's own and stays. OFF is the lines as they were.
+    const winback: WinbackReading | null = stored.winbackHint && (await winbackPullOn(ask.companyId, ask.storeId)) ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now) : null;
+    const settings = winback && saved.pullOrder === null ? { ...saved, pullOrder: [...PULL_BUCKETS] } : saved;
+    const byWinback = winback ? winbackBucket(winback) : undefined;
     const local = zonedParts(ask.now, ask.country.timezone);
     const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
     // ON: the engine deals when a rule of it reaches her; null (no layer, no rule for her, another mode) is today's pull below, unchanged.
     if (engineOn) {
       const dealt = await enginePickFor({
         companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, country: ask.country, now: ask.now, settings, onDuty, puller,
-        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined,
+        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, winback,
       });
       if (dealt) return dealt;
     }
@@ -114,7 +123,7 @@ export async function centerPickFor(ask: CenterAsk): Promise<CenterPick | null> 
       decidePull(settings, { onDuty, puller, minute: local.hour * 60 + local.minute }) ??
       (plan ? { choices: PULL_BUCKETS.map((bucket) => ({ bucket, reason: 'PULL_ORDER' as const })), forced: [], newAhead: null } : null);
     if (!decision) return null;
-    return pickByDecision(decision, byPlan);
+    return pickByDecision(decision, byPlan, byWinback);
   } catch (error) {
     // The class of the failure only: nothing of a person or an order reaches the log.
     console.warn('[confirmation/pull] the store’s own order could not be read — dealing by the usual order:', error instanceof Error ? error.name : 'unknown');
@@ -147,8 +156,17 @@ const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Pr
     const where = { ...readyToPullWhere(ask.scope, ask.forUserId, ask.now, ask.returns), contactAttempts: { some: {} } };
     return dealt('OLDEST', await firstOf(tx, ask, where, [{ createdAt: 'asc' }]));
   },
+  // «الاسترجاع» deals nothing unless the store's win-back pull is on (`winbackBucket`, below): the pool is outside the shared queue.
   WINBACK: async () => null,
 };
+
+/** «الاسترجاع» WITH THE SWITCH ON: the oldest win-back order of the pool she may take (new and old alike, oldest loss first), under the routing filter. */
+function winbackBucket(reading: WinbackReading): Bucket {
+  return async (tx, ask) => {
+    const row = await pickWinback(tx, { scope: ask.scope, now: ask.now, forUserId: ask.forUserId, only: ask.only }, reading, 'ANY');
+    return row ? { id: row.id, step: row.kind === 'NEW' ? 'WINBACK_NEW' : 'WINBACK_OLD' } : null;
+  };
+}
 
 const dealt = (step: PullStep, id: string | null): Dealt => (id === null ? null : { id, step });
 
@@ -194,10 +212,10 @@ function planBucket(plan: NoAnswerPlan, ctx: { desk: readonly CenterAgent[]; onD
 }
 
 /** The buckets asked in the decision's order; the first that answers deals. `byPlan` replaces the no-answer bucket when the saved plan runs. */
-export function pickByDecision(decision: PullDecision, byPlan?: Bucket): CenterPick {
+export function pickByDecision(decision: PullDecision, byPlan?: Bucket, byWinback?: Bucket): CenterPick {
   return async (tx, ask) => {
     for (const choice of decision.choices) {
-      const got = await (choice.bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[choice.bucket])(tx, ask);
+      const got = await (choice.bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : choice.bucket === 'WINBACK' && byWinback ? byWinback : BUCKET[choice.bucket])(tx, ask);
       if (got) return { ...got, forced: choice.reason === 'FORCED_HOUR' };
     }
     return null;
