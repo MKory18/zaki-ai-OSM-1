@@ -4,7 +4,7 @@ import { judgeProposals } from './ai-limits';
 import { writeAiBatch, type NewAiDecision } from './ai-log';
 import { DISTRIBUTION_JOB, askDistributionModel, type AiFailureCode } from './ai-model';
 import { buildAiPayload, mapDecision, readableReason } from './ai-payload';
-import { limitStateOf, readAiDesk, readAiFacts, readAiLabels, readAiMode, readAiOrderStates, readAiQueue, type AiAsk } from './ai-state';
+import { limitStateOf, readAiDesk, readAiEngine, readAiFacts, readAiLabels, readAiMode, readAiOrderStates, readAiQueue, type AiAsk } from './ai-state';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -44,7 +44,7 @@ export async function askAiForSuggestions(input: AiAskInput, clock: () => Date =
   if (queue.length === 0) return { status: 'EMPTY_QUEUE' };
 
   const orders = await readAiOrderStates(ask, queue, desk.agents);
-  const state = limitStateOf(ask, desk, orders);
+  const state = limitStateOf(ask, desk, orders, await readAiEngine(ask, desk, queue));
   const facts = await readAiFacts(ask, queue, desk.agents);
   const { payload, book } = buildAiPayload(state, facts);
 

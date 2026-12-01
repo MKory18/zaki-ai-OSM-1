@@ -22,10 +22,11 @@ import { reservedWhere } from '../order-reservation';
 import type { ReturnsMode } from '../no-answer-returns';
 import { routingWhereForPuller } from '../routing-staff';
 import { notOnAPrivateList } from '../winback-private-list';
-import type { AiAgentState, AiLimitState, AiOrderState } from './ai-limits';
+import type { AiAgentState, AiEngineState, AiLimitState, AiOrderState } from './ai-limits';
 import type { AiFacts, MintedKind } from './ai-payload';
 import type { CenterAgent } from './conflicts';
 import { readDeskAgents, type DeskCountry } from './desk-context';
+import { readEngineForAi } from './rules-engine/ai-read';
 import type { CenterSettings, PullBucket } from './settings-model';
 import { centerAt, readStoreCenter } from './store-settings';
 
@@ -251,8 +252,21 @@ export async function readAiOrderStates(ask: AiAsk, rows: readonly AiQueueRow[],
   });
 }
 
-export function limitStateOf(ask: AiAsk, desk: AiDeskReading, orders: AiOrderState[]): AiLimitState {
+/**
+ * THE RULES ENGINE'S WORD (RE2a3): while the engine is ON for the store, what the pull's own resolver says of every agent on duty and the queue's orders as the rules read
+ * them — so a suggestion the judge accepts is one the pull would give. Null when it is off: the state, and the judge, are today's.
+ */
+export async function readAiEngine(ask: AiAsk, desk: AiDeskReading, queue: readonly AiQueueRow[]): Promise<AiEngineState | null> {
+  const scope = { companyId: ask.companyId, storeId: ask.storeId };
+  return readEngineForAi(ask, desk.agents, queue, {
+    returns: () => readReturnsMode(db, ask.companyId, { now: ask.now, calendar: () => calendarOf(ask.country) }),
+    routing: (userId) => routingWhereForPuller({ scope, userId, cal: calendarOf(ask.country), now: ask.now }),
+  });
+}
+
+export function limitStateOf(ask: AiAsk, desk: AiDeskReading, orders: AiOrderState[], engine: AiEngineState | null = null): AiLimitState {
   return {
+    ...(engine ? { engine } : {}),
     settings: { pullOrder: ask.settings.pullOrder, forced: ask.settings.forced, noAnswerPlan: ask.settings.noAnswerPlan },
     agents: desk.agents,
     orders,
