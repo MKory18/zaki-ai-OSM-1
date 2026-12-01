@@ -161,7 +161,7 @@ describe('each press is drawn for exactly the keys it was (read from the screen�
 
   it('users.edit: «حفظ الدور» and the phone — not the password (that is users.security too), not the exceptions (roles.edit)', async () => {
     await open(['users.view', 'users.edit']);
-    expect(presses()).toEqual(['حفظ الدور', 'عودة للموظفين']);
+    expect(presses()).toEqual(['حفظ الاسم', 'حفظ الدور', 'عودة للموظفين']);
     expect(mock('phone')?.dataset.edit).toBe('true');
     expect(mock('currency')?.dataset.edit, 'عملة العمولة بدها payroll.pay كمان').toBe('false');
     expect(mock('shift')?.dataset.edit, 'الوردية بدها users.shift كمان').toBe('false');
@@ -170,7 +170,7 @@ describe('each press is drawn for exactly the keys it was (read from the screen�
 
   it('users.security + users.edit: the password card (both presses) and the activation code for an account not yet enrolled', async () => {
     await open(['users.view', 'users.edit', 'users.security']);
-    expect(presses()).toEqual(['أصدر رمز تفعيل', 'حفظ الدور', 'عودة للموظفين', 'غيّر كلمة السرّ', 'ولّد واحدة']);
+    expect(presses()).toEqual(['أصدر رمز تفعيل', 'حفظ الاسم', 'حفظ الدور', 'عودة للموظفين', 'غيّر كلمة السرّ', 'ولّد واحدة']);
   });
 
   it('NEGATIVE: users.security without users.edit: the activation code, but no password card', async () => {
