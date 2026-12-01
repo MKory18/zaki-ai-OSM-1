@@ -94,9 +94,10 @@ export const mergePending = (state: CheckState): EngineDocument => ({
 const active = (r: Rule): boolean => r.enabled && !r.locked;
 const isSchedule = (r: Rule) => (r.when.kind === 'SCHEDULE' ? r.when.schedule : null);
 
+/** A one-off that ENDED (persisted) is as good as absent: it blocks nothing and nothing blocks it — the same as a rule whose date has passed. */
 function expired(r: Rule, today: string): boolean {
   const s = isSchedule(r);
-  return (s?.kind === 'ONCE' && s.date < today) || (s?.kind === 'RANGE' && s.to < today) || (r.end?.at !== undefined && r.end.at < today);
+  return r.endedAt !== undefined || (s?.kind === 'ONCE' && s.date < today) || (s?.kind === 'RANGE' && s.to < today) || (r.end?.at !== undefined && r.end.at < today);
 }
 
 function dateRange(r: Rule): [string, string] {
@@ -499,7 +500,7 @@ export function findEngineConflicts(state: CheckState, desk: ConflictDesk, base:
     if (!pendingIds.has(r.id)) continue;
     const s = isSchedule(r);
     const past = s?.kind === 'ONCE' ? s.date : s?.kind === 'RANGE' ? s.to : r.end?.at;
-    if (r.enabled && past !== undefined && expired(r, today)) out.push(make('PAST_DATE', 'rules', `${R(r)} تاريخها (${past}) فات — اختاري تاريخ من اليوم وطالع`, [r.id], []));
+    if (r.enabled && r.endedAt === undefined && past !== undefined && expired(r, today)) out.push(make('PAST_DATE', 'rules', `${R(r)} تاريخها (${past}) فات — اختاري تاريخ من اليوم وطالع`, [r.id], []));
   }
   const live = merged.rules.filter((r) => !expired(r, today));
   const liveIds = new Set(live.map((r) => r.id));

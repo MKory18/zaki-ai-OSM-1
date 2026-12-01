@@ -3,7 +3,7 @@ import type { db } from '../../db';
 import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type VersionedDocument } from '../../versioned-settings';
 import { mergePending } from './conflicts';
 import { applyChange, type EngineChange, type GuardContext } from './guard';
-import { EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type EngineDocument } from './model';
+import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type EndReason, type EngineDocument, type Rule } from './model';
 import type { EngineConflict } from './conflicts';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -215,7 +215,7 @@ const effectiveOf = (when: EngineWhen, env: EngineSaveEnv): Date => (when === 'N
  */
 export async function saveEngine(client: Client, scope: EngineScope, change: EngineChange, when: EngineWhen, env: EngineSaveEnv): Promise<EngineSaveResult> {
   return writeEngine(client, scope, env, when, (latest, instant) => {
-    const result = applyChange({ document: latest, context: { ...env.context, instant } }, change);
+    const result = applyChange({ document: latest, context: { ...env.context, instant } }, lifeKept(change, latest, instant));
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
 }
@@ -237,6 +237,19 @@ export async function revertEngine(client: Client, scope: EngineScope, request: 
     const result = applyChange({ document: latest, context: { ...env.context, instant } }, { kind: 'RESTORE', document: { ...target.rule, enabled: latest.enabled } });
     return result.ok ? { ok: true, document: mergePending(result.state), warnings: result.warnings } : { ok: false, conflicts: result.conflicts };
   });
+}
+
+/**
+ * A saved one-off keeps its life (RE2f): the instant it came into force is stamped on it the first time (a duration counts from it), and a re-save by the editor, which
+ * does not carry those fields, neither restarts its clock nor revives one that ended — only «استعمليها تاني» makes a fresh rule.
+ */
+function lifeKept(change: EngineChange, latest: EngineDocument, instant: Date): EngineChange {
+  if (change.kind !== 'SAVE_RULE' || !change.rule.oneOff) return change;
+  const was = latest.rules.find((r) => r.id === change.rule.id);
+  const carried = was?.oneOff ? { startedAt: was.startedAt, endedAt: was.endedAt, endReason: was.endReason } : {};
+  const rule = { ...change.rule, startedAt: change.rule.startedAt ?? carried.startedAt ?? instant.toISOString() };
+  if (change.rule.endedAt === undefined && carried.endedAt !== undefined) Object.assign(rule, { endedAt: carried.endedAt, endReason: carried.endReason });
+  return { ...change, rule };
 }
 
 type Judged = { ok: true; document: EngineDocument; warnings: EngineConflict[] } | { ok: false; conflicts: EngineConflict[] } | { ok: false; missing: true };
@@ -264,10 +277,70 @@ async function writeEngine(
   return box.outcome ?? { ok: false, reason: 'NO_SUCH_VERSION' };
 }
 
+// ───────────────────────── ending a one-off ─────────────────────────
+
+export interface OneOffEnd {
+  ruleId: string;
+  reason: EndReason;
+}
+export interface OneOffEnded {
+  ruleId: string;
+  nameAr: string;
+  reason: EndReason;
+}
+export type OneOffEndsResult = { ended: OneOffEnded[]; before: EngineDocument | null; after: EngineDocument | null; refused: EngineConflict[] };
+
+/** The same rule in every version the store keeps: a one-off that ended is ended in its history too, so «رجّع» can never bring it back to life. */
+function endedIn(doc: EngineDocument, ends: ReadonlyMap<string, EndReason>, endedAt: string): EngineDocument {
+  return { ...doc, rules: doc.rules.map((r) => (r.oneOff && r.endedAt === undefined && ends.has(r.id) ? { ...r, endedAt, endReason: ends.get(r.id) } : r)) };
+}
+
+/**
+ * PERSIST THE END of one-offs (RE2f): the ends job's tick and «خلّصها هلق» both come here. Under the company's settings row lock the document IN FORCE is read again
+ * (so a second caller finds the rule already ended and writes nothing), every end is judged by `applyChange` as an `EDIT_RULE` — ending returns the base, so the
+ * checker must never refuse it; a refusal comes back in `refused` and that rule is left alone — and the flag is written in place into EVERY version of the store's
+ * document. No version is added (an end is a fact about the rule, not an edit of it), the engine switch and every other key stay as they were.
+ */
+export async function endOneOffs(client: Client, scope: EngineScope, ends: readonly OneOffEnd[], env: { now: Date; context: Omit<GuardContext, 'instant'> }): Promise<OneOffEndsResult> {
+  const result: OneOffEndsResult = { ended: [], before: null, after: null, refused: [] };
+  const endedAt = env.now.toISOString();
+  await changeStoreEngine(client, scope.companyId, scope.storeId, (stored) => {
+    if (!stored) return null;
+    const inForce = engineAt(stored, env.now.getTime()).inForce;
+    const marks = new Map<string, EndReason>();
+    for (const end of ends) {
+      const rule = inForce.rules.find((r) => r.id === end.ruleId);
+      if (!rule || !rule.oneOff || rule.endedAt !== undefined) continue;
+      const judged = applyChange({ document: inForce, context: { ...env.context, instant: env.now } }, { kind: 'EDIT_RULE', ruleId: rule.id, patch: { endedAt, endReason: end.reason } });
+      if (!judged.ok) {
+        result.refused.push(...judged.conflicts);
+        continue;
+      }
+      marks.set(rule.id, end.reason);
+      result.ended.push({ ruleId: rule.id, nameAr: rule.nameAr, reason: end.reason });
+    }
+    if (marks.size === 0) return null;
+    result.before = inForce;
+    const next: EngineStoreDocument = { ...stored, current: endedIn(stored.current, marks, endedAt), previous: stored.previous.map((p) => ({ ...p, rule: endedIn(p.rule, marks, endedAt) })) };
+    result.after = engineAt(next, env.now.getTime()).inForce;
+    return next;
+  });
+  return result;
+}
+
 // ───────────────────────── audit lines ─────────────────────────
 
 const countAr = (n: number, one: string, two: string, many: string): string => (n === 1 ? one : n === 2 ? two : `${n} ${many}`);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const plain = (r: Rule): Rule => ({ ...r, nameAr: '', enabled: true, locked: false, startedAt: undefined, endedAt: undefined, endReason: undefined });
+
+/** What happened to a one-off's life between two versions of it — one sentence, or none. */
+function lifeSentence(prior: Rule, r: Rule): string | null {
+  if (prior.endedAt === undefined && r.endedAt !== undefined) return `انتهت القاعدة العابرة «${r.nameAr}»: ${END_REASON_AR[r.endReason ?? 'MANUAL']}`;
+  if (prior.oneOff && !r.oneOff) return `صارت القاعدة «${r.nameAr}» دايمة`;
+  if (prior.oneOff && r.oneOff && prior.endedAt === undefined && !same(prior.end, r.end) && same({ ...prior, end: null, limits: {} }, { ...r, end: null, limits: {} })) return `اتمدّدت القاعدة العابرة «${r.nameAr}»`;
+  return null;
+}
 
 /**
  * WHAT CHANGED, in Arabic sentences, for the audit line the rules door writes. Pure. It names rules by their own names and people by COUNT only: a rule holds no
@@ -286,7 +359,9 @@ export function describeChange(before: EngineDocument | null, after: EngineDocum
       if (prior.nameAr !== r.nameAr) out.push(`انغيّر اسم القاعدة «${prior.nameAr}» لـ«${r.nameAr}»`);
       if (prior.enabled !== r.enabled) out.push(`${r.enabled ? 'اشتغلت' : 'انطفت'} القاعدة «${r.nameAr}»`);
       if (prior.locked !== r.locked) out.push(`${r.locked ? 'انقفلت' : 'انفتحت'} القاعدة «${r.nameAr}»`);
-      if (!same({ ...prior, nameAr: '', enabled: true, locked: false }, { ...r, nameAr: '', enabled: true, locked: false })) out.push(`انعدّلت القاعدة «${r.nameAr}»`);
+      const life = lifeSentence(prior, r);
+      if (life) out.push(life);
+      else if (!same(plain(prior), plain(r))) out.push(`انعدّلت القاعدة «${r.nameAr}»`);
     }
   }
   for (const r of was.rules) if (!now.has(r.id)) out.push(`انحذفت القاعدة «${r.nameAr}»`);

@@ -20,7 +20,7 @@ const stage = vi.hoisted(() => ({ db: null as unknown as Record<string, unknown>
 export const COUNTRY = { timezone: 'UTC', workHoursStart: '00:00', workHoursEnd: '23:59', weekendDays: [] as number[], code: 'JO', allowNegativeStock: false };
 
 function person(id: string): SessionUser {
-  const keys = ['orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'confirmation.pull', 'confirmation.work', 'orders.confirm'];
+  const keys = ['orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'confirmation.pull', 'confirmation.work', 'orders.confirm', 'confirmation.rules_view', 'confirmation.rules_edit', 'confirmation.mode_switch'];
   return {
     id, name: id, role: 'CONFIRMATION_AGENT', status: 'ACTIVE', companyId: stage.ids.companyId, permissions: keys,
     effectiveGrants: { fullAccess: false, grants: Object.fromEntries(keys.map((k) => [k, { scope: 'ALL_COMPANY' }])) },
@@ -95,7 +95,13 @@ export class World {
     this.ids = { companyId: `proof-company-${n}`, storeId: `proof-store-${n}` };
     this.mem = memoryDb();
     this.now = start;
-    stage.db = this.mem.client;
+    // The engine's writers take the company's settings row lock (`SELECT … FOR UPDATE`); one process has nothing to wait for, so it just answers the row.
+    const { mem } = this;
+    const companyId = this.ids.companyId;
+    const wrapped: Record<string, unknown> = new Proxy(mem.client, {
+      get: (t, name, r) => (name === '$queryRaw' ? async () => [{ settings: mem.row('company', companyId).settings }] : name === '$transaction' ? async (run: (tx: unknown) => Promise<unknown>) => run(wrapped) : Reflect.get(t, name, r)),
+    });
+    stage.db = wrapped;
     stage.ids = this.ids;
     stage.agents = [...agents];
     vi.setSystemTime(start);
@@ -231,6 +237,13 @@ export class World {
     // She works what she pulled, unless the proof says otherwise: one call, so the next pull is hers to take.
     if (id && opts.work !== false) this.call(id, agent);
     return { id, status: response.status, body };
+  }
+
+  /** A request to one of the engine's own doors (the rules door, its switch) as the first of the agents, who holds the editor's keys here. */
+  async door(handler: (req: Request) => Promise<Response>, method: string, body: unknown): Promise<{ status: number; body: Row }> {
+    stage.actor = this.agents[0];
+    const response = await handler(new Request('http://localhost/rules-engine', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    return { status: response.status, body: (await response.json()) as Row };
   }
 
   /** The history line of an order's pull — its `why` and, when the engine dealt it, the `engine` it wrote. */

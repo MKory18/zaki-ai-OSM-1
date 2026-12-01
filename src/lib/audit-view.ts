@@ -86,6 +86,8 @@ const ACTION_AR: Record<string, string> = {
   RULES_ENGINE_CHANGED: 'تعديل قواعد المحرك الجديد لمتجر (حفظ أو رجّع أو إلغاء تعديل معلّق)',
   RULES_ENGINE_SWITCHED: 'تشغيل أو إطفاء المحرك الجديد لمتجر',
   WINBACK_RULES_SWITCHED: 'تشغيل أو إطفاء قواعد الاسترجاع الجديدة لمتجر',
+  // The ends job (RE2f): a one-off rule of the rules engine ended by itself — its date, duration, count or condition — written once, with the reason.
+  RULES_ENGINE_ONEOFF_ENDED: 'انتهاء قاعدة عابرة بالمحرك الجديد (تاريخ أو مدة أو عدد أو شرط)',
   // The distribution mode of a store (`…/confirmation/distribution/mode`, 30/11): who switched it, from what, to what.
   CONFIRMATION_MODE_SWITCHED: 'تبديل وضع توزيع طلبات التأكيد لمتجر',
   // «قواعد خاصة» (`/api/confirmation/rules` and `…/[id]`, request Q4c of 21/11): a rule of the owner's written, stopped (never deleted), renamed, or re-dated.

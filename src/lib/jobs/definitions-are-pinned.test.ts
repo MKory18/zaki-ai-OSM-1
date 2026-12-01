@@ -53,6 +53,8 @@ const PINNED: Array<[string, number, string | undefined]> = [
   ['refresh-exchange-rates', 86_400, undefined],
   // Appended 25/11 (F12, the owner's ruling «A»): «قوايم الاسترجاع» — every 15 minutes, store by store: the 3-day return of untouched private-list rows, and the one-shift move to an active agent.
   ['winback-lists', 900, undefined],
+  // Appended 1/12 (RE2f): «نهاية القواعد العابرة» — a one-off of the rules engine that ended is written down as ended (audit + notice); the pull needs none of it.
+  ['rules-engine-ends', 300, undefined],
 ];
 
 describe('the jobs table', () => {
