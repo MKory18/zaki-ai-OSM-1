@@ -46,3 +46,23 @@ export { HORIZON_DAYS, NEUTRAL_QUEUE, agentContextOf, agentSegments, evaluateGri
 export type { ConflictAgent, ConflictBase, ConflictDesk, GridInput, Segment } from './segments';
 export { applyChange, changeOf, choiceBlocked, wouldConflict } from './guard';
 export type { ApplyResult, ChoiceField, DropOrEdit, EngineChange, GuardContext, GuardState, RuleDraft } from './guard';
+export {
+  EngineUnreadable,
+  RULES_ENGINE_SETTINGS_KEY,
+  changeStoreEngine,
+  changeStoreEngineIn,
+  describeChange,
+  engineAt,
+  engineStoreOf,
+  readEngineDocument,
+  readEngineNow,
+  revertEngine,
+  saveEngine,
+  setEngineSwitch,
+} from './storage';
+export type { EngineSaveEnv, EngineSaveResult, EngineScope, EngineStoreDocument, EngineWhen, StoredEngine } from './storage';
+export { rulesEngineOn } from './engine-switch';
+export { RULE_TEMPLATES, templateRule } from './templates';
+export type { RuleTemplate, TemplateInput, TemplateRule } from './templates';
+export { baseStateOf, engineBucketsOf, todayOrder } from './today';
+export type { PullPlace } from './today';
