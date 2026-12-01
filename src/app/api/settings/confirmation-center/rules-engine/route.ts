@@ -11,10 +11,13 @@ import { requireRulesEdit, requireRulesView } from '@/lib/confirmation-center/ru
 import { ACTIONS, BUCKETS, EVENTS, FIELDS, OPERATORS, SORT_PIECES } from '@/lib/confirmation-center/rules-engine/registry';
 import { EMPTY_ENGINE_DOCUMENT, ENGINE_LIMITS, validateEngineDocument, validatePlan, validateRule, type EngineDocument, type Rule } from '@/lib/confirmation-center/rules-engine/model';
 import { applyChange, type EngineChange } from '@/lib/confirmation-center/rules-engine/guard';
+import { oneOffChange } from '@/lib/confirmation-center/rules-engine/oneoff';
+import { momentOf } from '@/lib/confirmation-center/rules-engine/resolve';
 import { conflictsOfStored, readDoorContext } from '@/lib/confirmation-center/rules-engine/door-context';
 import {
   EngineUnreadable,
   describeChange,
+  endOneOffs,
   engineAt,
   readEngineDocument,
   revertEngine,
@@ -35,6 +38,8 @@ import {
  *         `applyChange`: an ERROR conflict is 409 `RULE_CONFLICTS` and nothing is written; an unreadable stored value is 409 `CENTER_UNREADABLE`.
  *  · POST { action: 'check', change?, when? } → the same judgement, writing nothing.
  *  · POST { action: 'revert', version?, when? } → cancel the pending change, or bring a version back (judged again). Never moves the switch.
+ * The one-off's buttons (RE2f) are typed edits of the same PUT, acting at once: `EXTEND_ONEOFF` (مدّدها) · `END_ONEOFF` (خلّصها هلق — written in place by `endOneOffs`, like the ends job) ·
+ * `KEEP_ONEOFF` (خليها دايمة) · `REUSE_ONEOFF` (an ended one → a fresh rule). Each refuses a wrong state in Arabic (400) and the three that save go through `applyChange` like any save.
  * One audit row per change (`RULES_ENGINE_CHANGED`): who, the store, and the change as Arabic sentences — a rule's own name, people by count, no customer field.
  * Names of staff in the conflicts' sentences follow the sibling door: only with `users.view`; otherwise «الموظفة رقم N».
  */
@@ -72,6 +77,11 @@ const ChangeShape = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('SWITCH_PLAN'), planId: id }),
   z.strictObject({ kind: z.literal('SET_PLAN'), plan: z.unknown() }),
   z.strictObject({ kind: z.literal('RESTORE'), document: z.unknown() }),
+  // The four buttons of a one-off («عابرة», RE2f): «مدّدها» · «خلّصها هلق» · «خليها دايمة» · «استعمليها تاني» (an ended one → a fresh rule).
+  z.strictObject({ kind: z.literal('EXTEND_ONEOFF'), ruleId: id, byMinutes: z.number().optional(), toDate: z.string().optional(), byCount: z.number().optional() }),
+  z.strictObject({ kind: z.literal('END_ONEOFF'), ruleId: id }),
+  z.strictObject({ kind: z.literal('KEEP_ONEOFF'), ruleId: id }),
+  z.strictObject({ kind: z.literal('REUSE_ONEOFF'), ruleId: id, newId: id, nameAr: z.string().optional(), end: z.unknown().optional() }),
 ]);
 const PutBody = z.strictObject({ change: ChangeShape, when: When.optional() });
 const CheckBody = z.strictObject({ action: z.literal('check'), change: ChangeShape.optional(), when: When.optional() });
@@ -84,7 +94,7 @@ const BAD_BODY_AR = 'الطلب مش مفهوم — راجع شكل التعدي
 const firstIssue = (e: z.ZodError): Refusal => ({ field: e.issues[0]?.path.join('.') || 'body', errorAr: BAD_BODY_AR });
 
 /** The body's `change` as the typed edit the guard takes — the rule, plan and document checked by the model's own validators. The latest document is read for an edit's patch. */
-function changeOf(raw: z.infer<typeof ChangeShape>, latest: EngineDocument): Parsed<EngineChange> {
+function changeOf(raw: z.infer<typeof ChangeShape>, latest: EngineDocument, clock: { now: Date; today: string }): Parsed<EngineChange> {
   const bad = (field: string, errorAr: string): Parsed<EngineChange> => ({ ok: false, refusal: { field, errorAr } });
   const known = (ruleId: string) => latest.rules.some((r) => r.id === ruleId);
   switch (raw.kind) {
@@ -113,8 +123,20 @@ function changeOf(raw: z.infer<typeof ChangeShape>, latest: EngineDocument): Par
       const document = validateEngineDocument(raw.document);
       return document.ok ? { ok: true, value: { kind: 'RESTORE', document: document.value } } : bad(`change.document.${document.field}`, document.errorAr);
     }
+    case 'EXTEND_ONEOFF':
+    case 'END_ONEOFF':
+    case 'KEEP_ONEOFF':
+    case 'REUSE_ONEOFF': {
+      const made = oneOffChange(latest, raw, clock.now, clock.today);
+      return made.ok ? { ok: true, value: made.value } : bad(made.field, made.errorAr);
+    }
   }
 }
+
+/** The audit line's `did`, by the kind of the change. */
+const DID: Partial<Record<z.infer<typeof ChangeShape>['kind'], string>> = { EXTEND_ONEOFF: 'ONEOFF_EXTENDED', END_ONEOFF: 'ONEOFF_ENDED', KEEP_ONEOFF: 'ONEOFF_KEPT', REUSE_ONEOFF: 'ONEOFF_REUSED' };
+const ONE_OFF_KINDS: readonly string[] = Object.keys(DID);
+const NOT_IN_FORCE_AR = 'القاعدة لسا ما اشتغلت (معلّقة لوقتها) — ما في شي تخلّصيه هلق. الغي التعديل المعلّق بدل هيك.';
 
 // ───────────────────────── the answer ─────────────────────────
 
@@ -207,17 +229,29 @@ export async function PUT(req: Request): Promise<Response> {
     const stored = await readEngineDocument(db, companyId, storeId);
     if (stored.unreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
     const latest = stored.doc?.current ?? EMPTY_ENGINE_DOCUMENT;
-    const change = changeOf(body.data.change, latest);
+    const now = new Date();
+    const change = changeOf(body.data.change, latest, { now, today: momentOf(now, country.timezone).date });
     if (!change.ok) return refuse(400, 'INVALID_RULES_ENGINE_CHANGE', change.refusal.errorAr, { field: change.refusal.field });
 
-    const now = new Date();
-    const when = whenOf(body.data.when, 'NEXT_WORK_START');
+    const oneOff = ONE_OFF_KINDS.includes(body.data.change.kind);
+    // A one-off's buttons act at once; any other edit waits for the next work start unless it says «هلق».
+    const when = whenOf(body.data.when, oneOff ? 'NOW' : 'NEXT_WORK_START');
     const env = await saveEnv({ companyId, storeId, country, editor, userId: user.id, now });
+    if (body.data.change.kind === 'END_ONEOFF') {
+      // «خلّصها هلق»: the end is written where the ends job writes it — in place, in every version, no version added — and the base is back at the very next pull.
+      const result = await endOneOffs(db, { companyId, storeId }, [{ ruleId: body.data.change.ruleId, reason: 'MANUAL' }], { now, context: env.context });
+      if (result.refused.length > 0) return refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: result.refused });
+      if (result.ended.length === 0) return refuse(409, 'ONEOFF_NOT_IN_FORCE', NOT_IN_FORCE_AR);
+      const after = await readEngineDocument(db, companyId, storeId);
+      if (!after.doc) return refuse(409, 'ONEOFF_NOT_IN_FORCE', NOT_IN_FORCE_AR);
+      await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: after.doc, when: 'NOW', did: 'ONEOFF_ENDED' });
+      return respond({ storeId, doc: after.doc, context: env.context, now, country });
+    }
     const saved = await saveEngine(db, { companyId, storeId }, change.value, when, env);
     if (!saved.ok) {
       return saved.reason === 'CONFLICT' ? refuse(409, 'RULE_CONFLICTS', CONFLICTS_AR, { conflicts: saved.conflicts }) : refuse(409, 'NO_SUCH_VERSION', 'ما في نسخة قبل هاي ترجعلها.');
     }
-    await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: saved.doc, when, did: 'SAVED' });
+    await audit({ companyId, userId: user.id, storeId, before: stored.doc?.current ?? null, after: saved.doc, when, did: DID[body.data.change.kind] ?? 'SAVED' });
     return respond({ storeId, doc: saved.doc, context: env.context, now, country, warnings: saved.warnings });
   } catch (error) {
     if (error instanceof EngineUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
@@ -270,9 +304,9 @@ async function check(raw: unknown, ask: { stored: Awaited<ReturnType<typeof read
     return NextResponse.json({ conflicts: judged.inForce.filter((c) => c.severity === 'ERROR'), warnings: judged.inForce.filter((c) => c.severity === 'WARN'), pending: judged.pending });
   }
   const latest = stored?.current ?? EMPTY_ENGINE_DOCUMENT;
-  const change = changeOf(body.data.change, latest);
+  const change = changeOf(body.data.change, latest, { now: ask.now, today: momentOf(ask.now, ask.env.context.desk.timezone).date });
   if (!change.ok) return refuse(400, 'INVALID_RULES_ENGINE_CHANGE', change.refusal.errorAr, { field: change.refusal.field });
-  const when = whenOf(body.data.when, 'NEXT_WORK_START');
+  const when = whenOf(body.data.when, ONE_OFF_KINDS.includes(body.data.change.kind) ? 'NOW' : 'NEXT_WORK_START');
   const instant = when === 'NEXT_WORK_START' && ask.env.nextWorkStart.getTime() > ask.now.getTime() ? ask.env.nextWorkStart : ask.now;
   const result = applyChange({ document: latest, context: { ...ask.env.context, instant } }, change.value);
   return NextResponse.json(result.ok ? { conflicts: [], warnings: result.warnings } : { conflicts: result.conflicts, warnings: [] });

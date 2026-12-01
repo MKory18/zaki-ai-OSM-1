@@ -1,5 +1,5 @@
 import { zonedParts } from '../../business-calendar';
-import type { Action, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
+import type { Action, EndReason, EngineDocument, OrderingStack, Quota, Rule, Schedule, Selection, Condition } from './model';
 import { BLEND_MODE_AR, BUCKET_KEYS, fieldByKey, operatorByKey, type AgentFacts, type BlendMode, type BucketKey, type Facts, type QuotaPeriod, type QueueFacts } from './registry';
 
 /**
@@ -201,15 +201,26 @@ function eventFires(key: string, threshold: number | undefined, agent: AgentCont
  * Has the rule finished? By a date (the whole day it names still counts), a duration from when it started, a count of pulls, or a condition becoming true. When it
  * has, the layer is simply skipped and the base shows through by itself.
  */
-export function isEnded(rule: Rule, run: RuleRun | undefined, facts: Facts, m: Moment): boolean {
+export function endReasonOf(rule: Rule, run: RuleRun | undefined, facts: Facts, m: Moment): EndReason | null {
+  // An end that was PERSISTED (the ends job, or «خلّصها هلق») is final: whatever the counts say later, it stays ended.
+  if (rule.endedAt !== undefined) return rule.endReason ?? 'MANUAL';
   const uses = run?.uses ?? 0;
-  if (rule.limits.count !== undefined && uses >= rule.limits.count) return true;
+  if (rule.limits.count !== undefined && uses >= rule.limits.count) return 'COUNT';
   const end = rule.end;
-  if (!end) return false;
-  if (end.at !== undefined && m.date > end.at) return true;
-  if (end.durationMinutes !== undefined && run?.startedAtMs !== undefined && m.instantMs - run.startedAtMs >= end.durationMinutes * 60_000) return true;
-  if (end.count !== undefined && uses >= end.count) return true;
-  return end.until !== undefined && matches(end.until, facts);
+  if (!end) return null;
+  if (end.at !== undefined && m.date > end.at) return 'AT';
+  if (end.durationMinutes !== undefined && run?.startedAtMs !== undefined && m.instantMs - run.startedAtMs >= end.durationMinutes * 60_000) return 'DURATION';
+  if (end.count !== undefined && uses >= end.count) return 'COUNT';
+  return end.until !== undefined && matches(end.until, facts) ? 'UNTIL' : null;
+}
+
+export const isEnded = (rule: Rule, run: RuleRun | undefined, facts: Facts, m: Moment): boolean => endReasonOf(rule, run, facts, m) !== null;
+
+/** A rule that is not a one-off is PERMANENT; a one-off is RUNNING until it ends and ENDED after (`ENDED` also when its end is only due and not yet persisted). */
+export type OneOffStatus = 'RUNNING' | 'ENDED' | 'PERMANENT';
+export function oneOffStatus(rule: Rule, run: RuleRun | undefined, facts: Facts, m: Moment): OneOffStatus {
+  if (!rule.oneOff) return 'PERMANENT';
+  return isEnded(rule, run, facts, m) ? 'ENDED' : 'RUNNING';
 }
 
 // ───────────────────────── layers ─────────────────────────
