@@ -2900,6 +2900,16 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/screens/users/UserNameField.tsx": {
+    "buttons": 1,
+    "inputs": 1,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 2,
+    "links": 0,
+    "tabs": 0
+  },
   "src/components/screens/users/UserSalary.tsx": {
     "buttons": 5,
     "inputs": 6,
