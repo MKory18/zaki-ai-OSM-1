@@ -32,6 +32,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { Input, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { UserGeoAccessSection, UserPhoneField } from '@/components/screens/users/UserAccessSections';
+import { UserNameField } from '@/components/screens/users/UserNameField';
 import { UserCommissionCurrency } from '@/components/screens/users/UserCommissionCurrency';
 import { ASSIGNABLE_ROLES, ROLE_LABELS } from '@/types/auth';
 import { RiAddCircleLine, RiAlertLine, RiArrowRightLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiKey2Line, RiLoader4Line, RiMailLine, RiSearchLine, RiShieldCheckLine, RiShieldKeyholeLine, RiTimerLine, RiToolsLine, RiUserLine } from '@remixicon/react';
@@ -337,6 +338,14 @@ export function UserDetailScreen({ twoFactorRequired = true }: { twoFactorRequir
                 <p className="text-note text-[var(--sys-muted)]">{ar ? 'تاريخ التسجيل' : 'Created'}</p>
                 <p className="font-bold text-[var(--sys-heading)]">{arDate(user.createdAt)}</p>
               </div>
+              {userId && (
+                <UserNameField
+                  userId={userId}
+                  initial={user.name}
+                  canEdit={userCan(currentUser, 'users.edit') && mayManage}
+                  onSaved={(name) => setUser((prev: any) => (prev ? { ...prev, name } : prev))}
+                />
+              )}
               {userId && <UserPhoneField userId={userId} initial={user.phone ?? null} canEdit={userCan(currentUser, 'users.edit')} />}
               {/* Counting is one question, paying another: this names the
                   currency they earn in, not a wallet the business may not

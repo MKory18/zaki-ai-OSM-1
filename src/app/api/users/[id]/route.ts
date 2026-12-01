@@ -15,10 +15,11 @@ import { isPrivilegedRoleName } from '@/lib/role-names';
 import { canActOnUser, canConferRole } from '@/lib/user-permissions';
 import { parseHhMm, parseRestDays } from '@/lib/employee-shift';
 import { money } from '@/lib/numeric-input';
+import { readEmployeeName } from '@/lib/employee-name';
 
 /**
  * PATCH /api/users/:id — admin actions on a user account:
- * assignRole, changeStatus, forceLogout, resetPassword, delete
+ * assignRole, changeStatus, forceLogout, resetPassword, rename, delete
  * All actions are recorded in Audit Logs. Passwords are never logged.
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -449,6 +450,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
 
       auditAction = 'USER_CONTACT_UPDATED';
+    } else if (action === 'rename') {
+      /*
+       * THE NAME, ITS OWN ACTION. `updateContact` skips `canActOnUser` on purpose (a phone is clerical); a name is how
+       * the person is shown everywhere, so it takes the reach rule above like suspending does. Display only: orders and
+       * activity keep the copy of the name they were written with. The same name again writes nothing and logs nothing.
+       */
+      const named = readEmployeeName(body.name);
+      if (!named.ok) return NextResponse.json({ error: named.error }, { status: 400 });
+      if (named.name === target.name) {
+        return NextResponse.json({ success: true, unchanged: true, user: { id: target.id, name: target.name } });
+      }
+      updateData.name = named.name;
+      auditAction = 'USER_RENAMED';
     } else if (action === 'delete') {
       if (target.id === admin.id) {
         return NextResponse.json({ error: 'لا يمكنك حذف حسابك الشخصي' }, { status: 400 });
