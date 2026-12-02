@@ -126,7 +126,7 @@ describe('snapping to a grid of minutes', () => {
       const b = r.next() * DAY_MINUTES;
       const [from, to] = snapSpan(a, b, step);
       expect(from).toBeLessThan(to);
-      expect(to - from).toBeGreaterThanOrEqual(step === DAY_MINUTES ? 1 : Math.min(step, DAY_MINUTES));
+      expect(to - from).toBeGreaterThanOrEqual(step);
       expect(from).toBeGreaterThanOrEqual(0);
       expect(to).toBeLessThanOrEqual(DAY_MINUTES);
     }
