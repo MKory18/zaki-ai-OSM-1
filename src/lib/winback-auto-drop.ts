@@ -13,6 +13,7 @@ import { offerOne, type WinbackCtx } from './winback-creator';
 import { effectiveWinbackRule } from './winback-offers';
 import { offerQuoter } from './winback-quote';
 import { dealEvenly } from './winback-takers';
+import { sharedPoolOn } from './winback-shared-pool';
 import type { CenterWinback } from './confirmation-center/settings-model';
 
 /**
@@ -22,7 +23,7 @@ import type { CenterWinback } from './confirmation-center/settings-model';
  *
  * Only under a store's new win-back rules (`winbackPolicy`, asked by the job). A cancelled order that has JUST reached its N days — lost, or its return
  * received, no longer ago than N days plus `AUTO_DROP_GRACE_DAYS` — is raised as a win-back order by the ONE creator (`offerOne`, at
- * the product's own offers) and handed to a private list of whoever takes win-back and has the fewest open rows.
+ * the product's own offers) and handed to a private list of whoever takes win-back and has the fewest open rows — or, when the store's SHARED POOL switch is on (RE2d), left in the pool, nobody's.
  *
  * NO BACKLOG IS EVER DUMPED: switching the rules on does not raise months of old cancellations. Older ones stay on «ملغاة سابقاً», where
  * a manager hands them out with «وزّع على الموظفات» as always. At most `AUTO_DROP_PER_RUN` a run, per store. Nobody takes win-back:
@@ -38,6 +39,8 @@ import type { CenterWinback } from './confirmation-center/settings-model';
 export const AUTO_DROP_GRACE_DAYS = 2;
 export const AUTO_DROP_PER_RUN = 50;
 const SCAN = 500;
+/** The planner's one stand-in «agent» in pool mode: it only counts the run's cap; nothing is dealt to it. */
+const POOL = 'shared-pool';
 const DAY = 86_400_000;
 
 export const AUTO_DROP_ACTOR_AR = 'نزول تلقائي';
@@ -73,7 +76,9 @@ export async function autoDropForStore(
   takers: ReadonlyArray<{ id: string; listOpen: number }>,
   now: Date
 ): Promise<number> {
-  if (takers.length === 0) return 0;
+  // The shared pool (RE2d, a store switch, default OFF) needs no taker: the rows stay nobody's. Asked first, uncached, fail-closed.
+  const pool = await sharedPoolOn(store.companyId, store.id);
+  if (!pool && takers.length === 0) return 0;
   const scope = { companyId: store.companyId, storeId: store.id };
 
   const rule = effectiveWinbackRule(await winbackRule(store.companyId), policy);
@@ -92,7 +97,7 @@ export async function autoDropForStore(
     customersWithALiveOrder(scope, customerIds),
     offerQuoter({ ...scope, policy, candidates, minorUnit: store.country.minorUnit, currency: store.country.currencyCode, now }),
   ]);
-  const plan = planBulk({ candidates, count: AUTO_DROP_PER_RUN, agents: takers, customers, liveCustomers, prices: {}, quote });
+  const plan = planBulk({ candidates, count: AUTO_DROP_PER_RUN, agents: pool ? [{ id: POOL }] : takers, customers, liveCustomers, prices: {}, quote });
 
   if (plan.planned.length === 0) return 0;
   const prefix = await db.country.findUnique({ where: { id: store.countryId }, select: { orderPrefix: true } });
@@ -103,7 +108,7 @@ export async function autoDropForStore(
     country: { orderPrefix: prefix.orderPrefix, minorUnit: store.country.minorUnit, currencyCode: store.country.currencyCode },
     user: { id: null, name: AUTO_DROP_ACTOR_AR },
   };
-  const dealt = dealEvenly(plan.planned, takers);
+  const dealt = pool ? plan.planned.map((item) => ({ item, agentId: null })) : dealEvenly(plan.planned, takers);
   const perAgent: Record<string, number> = {};
   let made = 0;
   let failed = 0;
@@ -117,7 +122,10 @@ export async function autoDropForStore(
         failed += 1;
         continue;
       }
-      if (await handToList(db, { ...scope, orderId: done.body.order.id, agentId, byUserId: null, now })) {
+      if (agentId === null) {
+        // Shared pool: `offerOne` left the row NEW, unclaimed and marked (`winbackListAt`) — that IS the pool (`winbackPoolWhere`). Nothing more is written.
+        made += 1;
+      } else if (await handToList(db, { ...scope, orderId: done.body.order.id, agentId, byUserId: null, now })) {
         made += 1;
         perAgent[agentId] = (perAgent[agentId] ?? 0) + 1;
       } else {
@@ -136,7 +144,7 @@ export async function autoDropForStore(
       action: 'WINBACK_AUTO_DROPPED',
       entity: 'Company',
       entityId: store.companyId,
-      newData: { storeId: store.id, afterDays: policy.afterDays, made, failed, perAgent },
+      newData: { storeId: store.id, afterDays: policy.afterDays, made, failed, perAgent, ...(pool ? { pool: true } : {}) },
     });
   }
   return made;

@@ -63,6 +63,8 @@ const MODELS: Record<string, Model> = {
   orderChannel: { columns: cols('id kind') },
   returnReceipt: { columns: cols('id companyId orderId inspectedAt') },
   customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt') },
+  /** The auto-drop reads only the order prefix of the store's country (RE2d proof). */
+  country: { columns: cols('id orderPrefix') },
   notification: { columns: cols('id companyId storeId userId type title message titleAr messageAr link entity entityId severity data metadata isRead createdAt priority dedupeKey') },
   company: { columns: cols('id settings') },
   store: { columns: cols('id countryId') },
