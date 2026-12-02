@@ -1,18 +1,26 @@
+import { agentFlowOn } from './confirmation-center/agent-flow';
+import { winbackRulesOn } from './confirmation-center/rules-engine/engine-switch';
+
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * IS THE GIRLS' NEW FLOW ON FOR THIS STORE? — as the win-back asks it.
+ * ARE THE STORE'S NEW WIN-BACK RULES SWITCHED ON? — as `winbackPolicy` asks it (RE2c).
  *
- * The switch itself is the confirmation centre's foundation (`confirmation-center/agent-flow.ts` → `agentFlowOn(companyId, storeId)`,
- * per store, default OFF, fails closed). That file is not in this tree yet, and this one is NOT a copy of it: until it lands, the
- * answer here is OFF for every store, so a store's new win-back rules act for NOBODY and every win-back door is today's.
+ * Both, or nothing:
+ *   1. the girls' new flow is on for the store (`agentFlowOn`: per store, default OFF, fails closed), AND
+ *   2. the owner turned the win-back rules on (`winbackRulesOn`: `winback.rulesOn` in the engine document, default OFF, fails closed).
  *
- * WIRING IT IN is this file's only job from then on — replace the function below with:
+ * NOT CACHED, ON PURPOSE: OFF is the owner's one press back to today, and it reaches the very next job tick and the very next door. ANY failure to
+ * read either switch → `false`, which is the company's old win-back rule, in every door. Orders already created under the rules stay as they are.
  *
- *     export { agentFlowOn as winbackFlowOn } from './confirmation-center/agent-flow';
- *
- * and replace `the-win-back-flow-gate-is-off-until-wired.test.ts`, which holds the answer to OFF until that is done.
+ * (Until RE2c this was a stub that said OFF for every store, held there by `the-win-back-flow-gate-is-off-until-wired.test.ts`.)
  * ═══════════════════════════════════════════════════════════════════════
  */
-export async function winbackFlowOn(_companyId: string, _storeId: string): Promise<boolean> {
-  return false;
+export async function winbackFlowOn(companyId: string, storeId: string): Promise<boolean> {
+  try {
+    if (!companyId || !storeId) return false;
+    if (!(await agentFlowOn(companyId, storeId))) return false;
+    return await winbackRulesOn(companyId, storeId);
+  } catch {
+    return false;
+  }
 }
