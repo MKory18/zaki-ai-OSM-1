@@ -316,6 +316,26 @@
     "links": 0,
     "tabs": 0
   },
+  "src/components/confirmation/rules-editor/shell/RulesEditorLoader.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 1,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/confirmation/rules-editor/shell/RulesEditorShell.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 0,
+    "modals": 0,
+    "icons": 0,
+    "links": 1,
+    "tabs": 0
+  },
   "src/components/confirmation/rules/AgentFlowCard.tsx": {
     "buttons": 2,
     "inputs": 0,
@@ -380,6 +400,16 @@
     "links": 0,
     "tabs": 0,
     "iconButtons": 2
+  },
+  "src/components/confirmation/rules/RuleSummaryBox.tsx": {
+    "buttons": 0,
+    "inputs": 0,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
   },
   "src/components/confirmation/rules/RulesCenter.tsx": {
     "buttons": 0,
@@ -1622,16 +1652,6 @@
     "cards": 1,
     "modals": 0,
     "icons": 1,
-    "links": 0,
-    "tabs": 0
-  },
-  "src/components/screens/ConfirmationRulesScreen.tsx": {
-    "buttons": 0,
-    "inputs": 0,
-    "columns": 0,
-    "cards": 1,
-    "modals": 0,
-    "icons": 0,
     "links": 0,
     "tabs": 0
   },
@@ -3183,6 +3203,16 @@
   "src/components/settings/RoleMenuPanel.tsx": {
     "buttons": 0,
     "inputs": 2,
+    "columns": 0,
+    "cards": 1,
+    "modals": 0,
+    "icons": 0,
+    "links": 0,
+    "tabs": 0
+  },
+  "src/components/settings/RulesEditorSwitchCard.tsx": {
+    "buttons": 0,
+    "inputs": 1,
     "columns": 0,
     "cards": 1,
     "modals": 0,

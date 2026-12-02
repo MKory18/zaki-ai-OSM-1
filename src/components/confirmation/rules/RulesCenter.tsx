@@ -9,6 +9,7 @@ import { IntakeFilterCard } from '@/components/settings/IntakeFilterCard';
 import { QueuePriorityCard } from '@/components/settings/QueuePriorityCard';
 import { WinbackV2Card } from '@/components/settings/WinbackV2Card';
 import { LeadsV2Card } from '@/components/settings/LeadsV2Card';
+import { RulesEditorSwitchCard } from '@/components/settings/RulesEditorSwitchCard';
 import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
 import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
@@ -148,6 +149,7 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
             <IntakeFilterCard />
             <WinbackV2Card />
             <LeadsV2Card />
+            <RulesEditorSwitchCard />
             <Link href="/confirmation/follow-up" className="inline-flex min-h-11 items-center text-sm text-[var(--sys-primary)] hover:underline">
               «المتابعة» — قاعدة استرجاع الملغى الحالية و«وزّع على الموظفات»
             </Link>
