@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { apiJson } from '@/lib/api-client';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { useToast } from '@/components/ui/Toast';
 import { useCan } from '@/hooks/useCan';
 
@@ -63,11 +64,8 @@ export function RulesEditorSwitchCard() {
         }
       />
       <CardContent className="space-y-4">
-        <label className="flex items-center gap-1 text-xs text-[var(--sys-muted-foreground)]">
-          <input type="checkbox" checked={state.rulesEngineSwitch.editor} disabled={!canManage || busy} onChange={(e) => void flip(e.target.checked)} className="h-5 w-5 accent-[var(--sys-primary)]" />
-          مفعّل
-        </label>
-        {!canManage && <p className="text-xs text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تبديل وضع التوزيع، وتشغيل أو إطفاء شاشة البنات الجديدة».</p>}
+        <Checkbox label="مفعّل" checked={state.rulesEngineSwitch.editor} disabled={!canManage || busy} onChange={(checked) => void flip(checked)} />
+        {!canManage && <p className="text-note text-[var(--sys-muted)]">بيشغّله بس صاحب صلاحية «تبديل وضع التوزيع، وتشغيل أو إطفاء شاشة البنات الجديدة».</p>}
       </CardContent>
     </Card>
   );
