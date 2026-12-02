@@ -9,6 +9,7 @@ import { OPEN_CONFIRMATION } from '@/lib/confirmation-queue';
 import { fixedCostsOf } from '@/lib/product-fixed-cost';
 import { isPieces, priceOf, readWinbackPrices, winbackUnitCost } from '@/lib/winback-prices';
 import { winbackRulesFor } from '@/lib/winback-confirm-guard';
+import { holdsAWinback } from '@/lib/winback-private-list';
 
 /**
  * PATCH /api/confirmation/winback/list/[id] { pieces: 1 | 3 } — the owner's ruling 25/11 («1 modified»): a win-back order is made at the
@@ -16,7 +17,7 @@ import { winbackRulesFor } from '@/lib/winback-confirm-guard';
  * money is rewritten, on his word:
  *
  *   · only a win-back LIST order (`winbackListAt` set), still before confirmation (open, not shipped, in no batch);
- *   · only by its list holder, or a manager (`orders.assign` + `confirmation.winback`);
+ *   · only by whoever holds it — on her list, or pulled by «اسحبي الطلب التالي» (`holdsAWinback`) — or a manager (`orders.assign` + `confirmation.winback`);
  *   · the price is the owner's setting for its product and currency — NEVER a figure from the request (the body carries `pieces` and
  *     nothing else; any other field is refused);
  *   · one line, `pieces` units, no gift, no discount, delivery included: its total IS the setting (`computeCod`, held to the minor unit);
@@ -42,7 +43,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       select: {
         id: true, version: true, orderNumber: true, productId: true, currency: true, quantity: true, totalAmount: true,
         confirmationStatus: true, shippingStatus: true, shippingBatchId: true, claimedById: true,
-        winbackListAt: true, winbackListUserId: true, winbackTerms: true, storeId: true,
+        winbackListAt: true, winbackListUserId: true, winbackTerms: true, storeId: true, replacesOrderId: true,
         items: { select: { productId: true, productName: true } },
         replaces: { select: { estimatedCostOfGoods: true, quantity: true, freeQuantity: true, items: { select: { quantity: true, freeQuantity: true } } } },
       },
@@ -50,9 +51,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!order) return refuse('الطلب مش موجود.', 'NOT_FOUND', 404);
     if (!order.winbackListAt) return refuse('هاد مش طلب من قايمة الاسترجاع.', 'NOT_A_LIST_ORDER', 409);
 
-    const holder = order.claimedById === user.id && order.winbackListUserId === user.id;
     const manager = can(user, 'orders.assign') && can(user, 'confirmation.winback');
-    if (!holder && !manager) return refuse('بس صاحبة القايمة أو المدير بيغيّر عدد القطع.', 'NOT_YOURS', 403);
+    if (!holdsAWinback(order, user.id) && !manager) return refuse('بس صاحبة الطلب أو المدير بيغيّر عدد القطع.', 'NOT_YOURS', 403);
 
     if (!OPEN_CONFIRMATION.includes(order.confirmationStatus) || order.shippingStatus !== 'NOT_READY' || order.shippingBatchId) {
       return refuse('الطلب انأكّد أو دخل الشحن — ما بيتغيّر عدد قطعه من هون.', 'NOT_PENDING', 409);

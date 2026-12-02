@@ -39,4 +39,6 @@ export interface StripResponse {
   numbersShown: boolean;
   /** The store's day the numbers are of, YYYY-MM-DD. */
   day: string;
+  /** Win-backs waiting in the store's shared bucket (pool and come-back, no date holding them) — apart from «الجديد». Absent when unreadable. */
+  winbackWaiting?: number;
 }

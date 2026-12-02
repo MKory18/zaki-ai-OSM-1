@@ -53,6 +53,26 @@ const refusal = (status: number, code: string, errorAr: string, extra: Record<st
   body: { error: errorAr, errorAr, code, ...extra },
 });
 
+export const WINBACK_ALREADY_OPEN_AR = 'الزبون عنده طلب استرجاع مفتوح — ما بينعمل إله تاني.';
+
+/** A win-back of this customer that is still alive: not lost, not delivered, returned or cancelled. Judged again on the rows read: only a marked second chance counts. */
+async function hasAnOpenWinback(scope: { companyId: string; storeId?: string | null }, customerId: string | null): Promise<boolean> {
+  if (!customerId) return false;
+  const rows = await db.order.findMany({
+    where: {
+      companyId: scope.companyId,
+      ...(scope.storeId ? { storeId: scope.storeId } : {}),
+      customerId,
+      AND: [{ replacesOrderId: { not: null } }, { winbackListAt: { not: null } }],
+      confirmationStatus: { notIn: [...LOST_STATUSES] },
+      shippingStatus: { notIn: ['DELIVERED', 'PARTIALLY_DELIVERED', 'RETURNED', 'CANCELLED'] },
+    },
+    select: { replacesOrderId: true, winbackListAt: true },
+    take: 20,
+  });
+  return (rows ?? []).some((r) => !!r.replacesOrderId && !!r.winbackListAt);
+}
+
 /**
  * ONE OFFER — the win-back creator. The single press («اعرضه من جديد») hands it the discount a person typed; the bulk run hands it
  * `priced`: the owner's win-back price for this order (`winback-prices.ts`), computed by the server. With `priced` the discount is
@@ -133,6 +153,8 @@ export async function offerOne(
     if (customer && !customer.eligible) {
       return { ok: false, status: 409, body: { error: customer.reason, errorAr: customer.reason, code: customer.code } };
     }
+    // One open win-back per customer (the owner, 2/12): another order of theirs that was lost raises nothing while a second chance of theirs is still alive.
+    if (await hasAnOpenWinback({ companyId, storeId }, order.customerId)) return refusal(409, 'WINBACK_ALREADY_OPEN', WINBACK_ALREADY_OPEN_AR);
     // What the new order's note says it is winning back: the rejection code it always printed, or — for a parcel
     // that came back, which has no rejection code and printed «(null)» — the return, in words.
     const lostAs = returnedAfterShipping(source) ? returnLabel(order) : order.rejectionReason;

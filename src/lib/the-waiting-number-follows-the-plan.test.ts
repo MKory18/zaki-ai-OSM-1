@@ -37,6 +37,8 @@ function tri(row: Row, where: Row): Tri {
     Object.entries(where).map(([key, cond]): Tri => {
       if (key === 'AND') return and((cond as Row[]).map((w) => tri(row, w)));
       if (key === 'OR') return or((cond as Row[]).map((w) => tri(row, w)));
+      // `NOT` as the database reads it: UNKNOWN stays unknown (the queue's «not a win-back order»).
+      if (key === 'NOT') return and([cond as Row | Row[]].flat().map((w): Tri => ((t) => (t === null ? null : !t))(tri(row, w))));
       const value = row[key] ?? null;
       if (cond === null) return value === null;
       if (cond instanceof Date) return value === null ? null : (value as Date).getTime() === cond.getTime();

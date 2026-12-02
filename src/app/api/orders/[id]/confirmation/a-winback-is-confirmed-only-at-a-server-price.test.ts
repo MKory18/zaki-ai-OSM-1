@@ -75,7 +75,7 @@ function pickedThree() {
   state.order = {
     id: 'w1', companyId: 'c1', storeId: 's1', orderNumber: 'ORD-9', version: 4, confirmationStatus: 'NEW', shippingStatus: 'NOT_READY',
     claimedById: 'u1', claimedAt: new Date('2026-11-30T08:00:00Z'), lockedById: null, lockExpiresAt: null, regionId: 'r1', customerId: 'cu1',
-    productId: 'p1', replacesOrderId: 'old1', shippingBatchId: null, nextFollowUpAt: null, followUpStatus: null, confirmedAt: null,
+    productId: 'p1', replacesOrderId: 'old1', winbackListAt: new Date('2026-11-30T07:00:00Z'), shippingBatchId: null, nextFollowUpAt: null, followUpStatus: null, confirmedAt: null,
     winbackListUserId: 'u1', moderatorId: null, currency: 'USD', discountAmount: 0, totalAmount: 25, deliveryFee: null, shippingCost: 0,
     priceIncludesDelivery: true,
     winbackTerms: { v: 1, reason: 'PRICE_TOO_HIGH', returned: false, productId: 'p1', selected: { offerId: 'o3', price: 25, at: '2026-11-30T09:00:00Z', byId: 'u1' } },
@@ -176,7 +176,15 @@ describe('a win-back is confirmed only on the offer she picked, at the server’
   });
 });
 
-describe('«لا يرد» on a win-back has one door: the attempt that ends it', () => {
+describe('«لا يرد» on a win-back has one door: the attempt, with its own cycle', () => {
+  it('NEGATIVE: with the rules not acting it is the same — a win-back never reads «لا رد»', async () => {
+    policy.winbackPolicy.mockResolvedValue(null);
+    state.order.winbackTerms = null;
+    const res = await press({ action: 'contact_result', result: 'BUSY', expectedVersion: 4 });
+    expect(res.status).toBe(409);
+    expect(state.writes).toEqual([]);
+  });
+
   it('NEGATIVE: not a status move to «لا يرد»', async () => {
     const res = await press({ action: 'contact_result', result: 'NO_ANSWER', expectedVersion: 4 });
     expect(res.status).toBe(409);

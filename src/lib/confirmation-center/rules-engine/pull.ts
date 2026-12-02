@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { zonedParts, zonedTimeToInstant } from '../../business-calendar';
 import { duePostponedWhere, readyToPullWhere, type CenterPick, type PullStep } from '../../confirmation-queue';
 import { db } from '../../db';
-import { winbackPoolWindow, type PoolRow, type WinbackKind, type WinbackReading } from '../../winback-pool-pull';
+import { firstReady, laneTurn, winbackPoolWindow, type PoolRow, type WinbackKind, type WinbackLane, type WinbackReading } from '../../winback-pool-pull';
 import type { CenterAgent } from '../conflicts';
 import type { DeskCountry } from '../desk-context';
 import { decidePull } from '../pull-decision';
@@ -305,13 +305,15 @@ function poolCandidate(row: PoolRow, bucket: BucketKey, now: Date, timezone: str
   };
 }
 
-/** The window of a win-back bucket: the pool's rows after every refusal, narrowed by the rule's filter here (the pool is small — no SQL narrowing), in the loss order. */
-async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<Candidate[]> {
+type PoolCandidate = Candidate & { lane: WinbackLane };
+
+/** The window of a win-back bucket: its rows after every refusal, narrowed by the rule's filter here (the window is small — no SQL narrowing). Her own list is not narrowed: it is hers. */
+async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<PoolCandidate[]> {
   const kind = WINBACK_KINDS[bucket];
   if (!kind || !ask.winback) return [];
   const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only }, ask.winback, kind);
-  const all = rows.map((r) => poolCandidate(r, bucket, pick.now, ask.country.timezone));
-  return filter ? all.filter((c) => matches(filter, { order: c.order })) : all;
+  const all = rows.map((r) => ({ ...poolCandidate(r, bucket, pick.now, ask.country.timezone), lane: r.lane }));
+  return filter ? all.filter((c) => c.lane === 'LIST' || matches(filter, { order: c.order })) : all;
 }
 
 // ───────────────────────── dealing ─────────────────────────
@@ -360,14 +362,15 @@ async function dealWindow(w: Walk, bucket: BucketKey): Promise<Candidate | null>
   return found[0] ?? null;
 }
 
-async function dealBucket(w: Walk, bucket: BucketKey): Promise<{ id: string; step: PullStep; bucket: BucketKey } | null> {
+/** `peek` asks only whether the bucket has anything: nothing is priced for an order that will not be dealt. */
+async function dealBucket(w: Walk, bucket: BucketKey, peek = false): Promise<{ id: string; step: PullStep; bucket: BucketKey; list?: boolean } | null> {
   const stack = w.stacks[bucket];
   if (WINBACK_KINDS[bucket]) {
-    // The pool is dealt through its own window, oldest loss first, ordered by the rule's pieces when it names any.
+    // The bucket is dealt through its own window: her list, what came back, the pool — the rule's pieces order inside each.
     const found = await poolWindowOf(w.tx, w.pick, w.ask, bucket, w.filters[bucket]);
-    found.sort((a, b) => compareOrders(stack, a.sort, b.sort, { lateRetryTurn: false }));
-    const first = found[0];
-    return first ? { id: first.id, step: STEP[bucket] as PullStep, bucket } : null;
+    found.sort((a, b) => laneTurn(a.lane) - laneTurn(b.lane) || compareOrders(stack, a.sort, b.sort, { lateRetryTurn: false }));
+    const first = peek || !w.ask.winback ? found[0] : await firstReady(w.tx, w.ask.winback, found);
+    return first ? { id: first.id, step: STEP[bucket] as PullStep, bucket, ...(first.lane === 'LIST' ? { list: true } : {}) } : null;
   }
   const plain = !w.filters[bucket] && activePieces(stack).length === 0;
   // A bucket the rules say nothing about is dealt by today's own function — the plan's, for «لا رد المستحق» when it runs. With a filter or an ordering piece the rules narrow and order ON TOP of the plan (above).
@@ -462,13 +465,13 @@ export async function enginePickFor(ask: EnginePullAsk): Promise<CenterPick | nu
       const got = await dealBucket(walk, bucket);
       if (!got) continue;
       const today = TODAY_BUCKET[got.bucket];
-      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied } };
+      return { id: got.id, step: got.step, forced: applied.length === 0 && today !== undefined && forcedHours.has(today), meta: { bucket: got.bucket, rules: applied }, ...(got.list ? { list: true } : {}) };
     }
     // Nothing dealt. If her quotas are what stopped her — a bucket closed for her has an order waiting — the door says so (RE2a3); an empty queue stays the plain «no orders».
     if (ask.told) {
       const spent = reachable.filter((b) => resolved.quotaLeft[b] === 0);
       let waiting = false;
-      for (const bucket of spent) if (!waiting && (await dealBucket(walk, bucket))) waiting = true;
+      for (const bucket of spent) if (!waiting && (await dealBucket(walk, bucket, true))) waiting = true;
       if (waiting) ask.told.exhaustedAr = exhaustedSentence(spent.map((b) => spentPeriods(resolved.caps[b], b, context)));
     }
     return null;

@@ -262,7 +262,8 @@ function randomDesk(seed: number, n: number, now: Date): Set<string> {
   return changed;
 }
 
-const DUE_FIELDS = new Set(['noAnswerCount', 'dueNow', 'dueReason', 'dueAt', 'dueWords', 'closesOnNext', 'attemptWords', 'noAnswerHint', 'waiting']);
+// `typeBadge`: its «لا رد» line is the attempt the next press would be, so it moves with `attemptWords`.
+const DUE_FIELDS = new Set(['noAnswerCount', 'dueNow', 'dueReason', 'dueAt', 'dueWords', 'closesOnNext', 'attemptWords', 'noAnswerHint', 'waiting', 'typeBadge']);
 
 function withoutIds(d: Desk, ids: Set<string>) {
   const keep = (rows: Row[]) => rows.filter((r) => !ids.has(r.id));

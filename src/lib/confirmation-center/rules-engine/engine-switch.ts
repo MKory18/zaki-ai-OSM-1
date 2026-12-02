@@ -1,4 +1,5 @@
 import { db } from '../../db';
+import { WINBACK_NO_ANSWER_DEFAULT, type WinbackNoAnswer, type WinbackPause } from './model';
 import { engineAt, readEngineDocument } from './storage';
 
 /**
@@ -50,6 +51,20 @@ export async function winbackRulesOn(companyId: string, storeId: string): Promis
     console.warn('[confirmation/winback-rules] unreadable — the win-back stays on the old rules:', error instanceof Error ? error.name : 'unknown');
     return false;
   }
+}
+
+export interface WinbackBucketSettings {
+  noAnswer: WinbackNoAnswer;
+  pause: WinbackPause | null;
+  /** The stored document could not be read: the defaults stand, and nothing destructive is done on them. */
+  unreadable: boolean;
+}
+
+/** The win-back bucket's own settings — «لما ما يرد» and the auto-pause. Not cached, like the switches; a database failure throws. */
+export async function winbackBucketSettings(companyId: string, storeId: string): Promise<WinbackBucketSettings> {
+  const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
+  const winback = unreadable ? undefined : engineAt(doc, Date.now()).inForce.winback;
+  return { noAnswer: winback?.noAnswer ?? WINBACK_NO_ANSWER_DEFAULT, pause: winback?.pause ?? null, unreadable };
 }
 
 /**

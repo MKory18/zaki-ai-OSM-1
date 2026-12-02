@@ -56,6 +56,7 @@ import { flushContactLines, openedWaiting } from '@/lib/contact-line';
 import { onAndroid } from '@/lib/call-helper/android';
 import { LoadFailed } from '@/components/ui/LoadFailed';
 import type { ShughliDesk as ShughliDeskType } from './confirmation/shughli/ShughliDesk';
+import type { TypeBadgeData, WinbackCardData } from '@/lib/type-badge';
 import {
   ATTEMPT_RESULT,
   CALLBACK_REASON,
@@ -99,6 +100,9 @@ const ConfirmationPostponedScreen = dynamic(
   () => import('@/components/screens/ConfirmationPostponedScreen').then((m) => m.ConfirmationPostponedScreen),
   { ssr: false, loading: Opening }
 );
+/* A WIN-BACK CARD'S OWN PARTS (the owner, 2/12): the lost order and the offer, and — under the store's new rules — the offers card itself. A desk holding none downloads neither. */
+const WinbackContext = dynamic(() => import('@/components/confirmation/winback/WinbackContext').then((m) => m.WinbackContext), { ssr: false, loading: Opening });
+const WinbackSlot = dynamic(() => import('./confirmation/shughli/WinbackSlot').then((m) => m.WinbackSlot), { ssr: false, loading: Opening });
 /* «شغلي» (the confirmation centre's stage 3) — a second LAYOUT of this desk, in its own chunk: whoever keeps «طلباتي» downloads none of it. */
 const ShughliDesk = dynamic(() => import('./confirmation/shughli/ShughliDesk').then((m) => m.ShughliDesk), {
   ssr: false,
@@ -168,7 +172,10 @@ interface OrderRow {
    * verdict the pull's refusal asks; the screen only prints them. Absent on a response from before they were sent.
    */
   dueNow?: boolean;
-  dueReason?: 'NEW' | 'PROMISE' | 'ROUND' | null;
+  dueReason?: 'NEW' | 'PROMISE' | 'ROUND' | 'WINBACK' | null;
+  /** The card's type, and a win-back's own facts — the server's (`type-badge.ts`). */
+  typeBadge?: TypeBadgeData;
+  winback?: WinbackCardData;
   dueAt?: string | null;
   dueWords?: string | null;
   /**
@@ -746,7 +753,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    */
   /** One line in the contact log — the card's buttons and the call sheet send it through here, with `attemptBody`. */
   const postAttempt = async (order: { id: string; orderNumber: string }, body: string) => {
-    const res = await apiJson<{ autoClosed: boolean; noAnswerCount: number; cadence?: { words?: string } }>(
+    const res = await apiJson<{ autoClosed: boolean; noAnswerCount: number; cadence?: { words?: string }; winbackAttempt?: { words: string } }>(
       `/api/orders/${order.id}/contact-attempts`,
       {
         method: 'POST',
@@ -755,7 +762,9 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       }
     );
     setNotice(
-      res.autoClosed
+      res.winbackAttempt
+        ? `${order.orderNumber}: ${res.winbackAttempt.words}`
+        : res.autoClosed
         ? `أُغلق الطلب ${order.orderNumber} تلقائياً بعد ${res.noAnswerCount} محاولات بلا رد.`
         : (res.cadence?.words ?? null)
     );
@@ -1761,9 +1770,12 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
               )}
             </Card>
           )}
-          {rows.map(({ order, closed }) => (
+          {rows.map(({ order, closed }) => {
+            const winbackBlock = order.winback && !closed ? <WinbackContext order={order} readOnly={readOnly} onChanged={load} /> : undefined;
+            const card = (
             <OrderCard
               key={order.id}
+              winbackBlock={winbackBlock}
               order={order}
               closed={closed}
               domId={deskCardId(order.id)}
@@ -1809,7 +1821,10 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
                     : undefined,
               }}
             />
-          ))}
+            );
+            // Under the store's new win-back rules the offer is picked on «كرت طلب الاسترجاع», here in the same list.
+            return order.winback?.offersCard && !closed && !readOnly ? <WinbackSlot key={order.id} orderId={order.id} context={winbackBlock} onDone={() => void load()} fallback={card} /> : card;
+          })}
         </div>
       </section>
       )}

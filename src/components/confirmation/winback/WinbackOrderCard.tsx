@@ -15,6 +15,7 @@ import { apiJson } from '@/lib/api-client';
 import { arDateTime } from '@/lib/format';
 import { CONFIRMATION_STATUS_AR, type ConfirmationStatus } from '@/lib/confirmation-workflow';
 import type { WinbackCard } from '@/lib/winback-card';
+import { TypeBadge } from '@/components/screens/confirmation/TypeBadge';
 
 /**
  * «كرت طلب الاسترجاع» (the confirmation centre, 2.5-D) — the seam «شغلي» mounts for a win-back order under the store's new rules.
@@ -24,7 +25,7 @@ import type { WinbackCard } from '@/lib/winback-card';
  *   · «تأكيد الطلب» — her pick is written (the card's door), then the confirmation door confirms; the server refuses any price that is
  *     not its own;
  *   · «طلب موعد» — the confirmation door's date: the order waits («مؤجل») and stays on her list;
- *   · «ما ردّ» — the contact door's attempt; for a win-back it is FINAL, and she is told so before it is sent.
+ *   · «ما ردّ» — the contact door's attempt, in the win-back's own cycle: it waits and comes back, and after the last attempt it closes; she is told so before it is sent.
  * Every gate is the server's (the call first, the proof's seconds, the governorate); what is greyed here only mirrors it.
  *
  * `fallback` is what is drawn instead when the order is not a win-back under acting new rules (the ordinary card).
@@ -34,6 +35,8 @@ export interface WinbackOrderCardProps {
   /** Called after a decision is saved (confirmed, appointment, or ended). */
   onDone: () => void;
   fallback?: React.ReactNode;
+  /** The lost order, the new offer and the win-back presses, as «طلباتي» draws them on every win-back card. */
+  context?: React.ReactNode;
 }
 
 type Read = { state: 'loading' } | { state: 'error'; message: string } | { state: 'inactive' } | { state: 'ready'; card: WinbackCard; offsetMs: number };
@@ -47,7 +50,7 @@ const NO_ANSWERS = [
 const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const said = (e: unknown, otherwise: string) => (e instanceof Error && e.message ? e.message : otherwise);
 
-export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCardProps) {
+export function WinbackOrderCard({ orderId, onDone, fallback, context }: WinbackOrderCardProps) {
   const toast = useToast();
   const confirm = useConfirm();
   const [read, setRead] = useState<Read>({ state: 'loading' });
@@ -137,8 +140,9 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
     setBusy(true);
     setProblem(null);
     try {
-      await work();
-      toast.done(done);
+      // «ما ردّ» answers with the server's own words about the attempt; they are what she is told.
+      const answer = (await work()) as { winbackAttempt?: { words?: string } } | undefined;
+      toast.done(answer?.winbackAttempt?.words ?? done);
       onDone();
       // The parent may have taken the card away: nothing is read for a card that is gone.
       if (live.current) await load();
@@ -181,13 +185,12 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
 
   const noAnswer = async (result: (typeof NO_ANSWERS)[number]['result']) => {
     const yes = await confirm({
-      title: 'إلغاء نهائي لطلب الاسترجاع؟',
-      body: 'على طلب الاسترجاع «ما ردّ» بتلغيه نهائياً، وما بيرجع ينعرض بالاسترجاع. إذا طلب موعد، اختاري «طلب موعد».',
-      confirmLabel: 'ما ردّ — الغيه',
-      tone: 'danger',
+      title: 'تسجيل «ما ردّ» على طلب الاسترجاع؟',
+      body: 'بتنسجّل محاولة استرجاع: الطلب بيرجع للاسترجاع وبيستنى موعده، وبعد آخر محاولة بيتسكّر «استرجاع بلا ردّ». إذا طلب موعد، اختاري «طلب موعد».',
+      confirmLabel: 'سجّلي المحاولة',
     });
     if (!yes) return;
-    await decide(() => apiJson(`/api/orders/${order.id}/contact-attempts`, post({ contactMethod: 'PHONE', result })), `انلغى ${order.orderNumber} — ما ردّ`);
+    await decide(() => apiJson(`/api/orders/${order.id}/contact-attempts`, post({ contactMethod: 'PHONE', result })), `انسجّل «ما ردّ» على ${order.orderNumber}`);
   };
 
   return (
@@ -195,7 +198,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
       <CardContent>
         <div className="space-y-4" data-testid="winback-order-card">
           <header className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md border border-[var(--sys-warning)]/30 bg-[var(--sys-warning-soft)] px-2 py-0.5 text-note text-[var(--sys-warning)]">استرجاع</span>
+            <TypeBadge badge={{ key: 'WINBACK', label: 'استرجاع' }} />
             <OrderRef id={order.id} number={order.orderNumber} className="font-semibold text-[var(--sys-heading)]" />
             <span className="ms-auto text-note text-[var(--sys-muted-foreground)]">{CONFIRMATION_STATUS_AR[order.status as ConfirmationStatus] ?? order.status}</span>
           </header>
@@ -217,6 +220,8 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
               </p>
             )}
           </div>
+
+          {context}
 
           {order.ended ? (
             <p className="text-sm text-[var(--sys-muted-foreground)]">هالطلب خلص — ما إلو أزرار.</p>
@@ -290,10 +295,10 @@ export function WinbackOrderCard({ orderId, onDone, fallback }: WinbackOrderCard
               </div>
 
               <div className="space-y-2">
-                <p className="text-sm font-semibold text-[var(--sys-heading)]">ما ردّ — إلغاء نهائي</p>
+                <p className="text-sm font-semibold text-[var(--sys-heading)]">ما ردّ — محاولة استرجاع</p>
                 <div className="grid grid-cols-3 gap-2">
                   {NO_ANSWERS.map((n) => (
-                    <Button key={n.result} type="button" variant="danger" className="min-h-11" disabled={busy || noAnswerShut} onClick={() => noAnswer(n.result)}>
+                    <Button key={n.result} type="button" variant="secondary" className="min-h-11" disabled={busy || noAnswerShut} onClick={() => noAnswer(n.result)}>
                       {n.label}
                     </Button>
                   ))}

@@ -17,7 +17,7 @@ import { validateRule, type BacklogRelease, type EngineDocument, type Rule } fro
 
 const stage = vi.hoisted(() => ({ db: null as unknown as Record<string, unknown>, actor: '', ids: { companyId: '', storeId: '' }, agents: [] as string[] }));
 
-export const COUNTRY = { timezone: 'UTC', workHoursStart: '00:00', workHoursEnd: '23:59', weekendDays: [] as number[], code: 'JO', allowNegativeStock: false };
+export const COUNTRY = { timezone: 'UTC', workHoursStart: '00:00', workHoursEnd: '23:59', weekendDays: [] as number[], code: 'JO', allowNegativeStock: false, minorUnit: 2, currencyCode: 'JOD' };
 
 function person(id: string): SessionUser {
   const keys = ['orders.contact_log', 'orders.claim', 'orders.edit', 'orders.view', 'confirmation.pull', 'confirmation.work', 'orders.confirm', 'confirmation.rules_view', 'confirmation.rules_edit', 'confirmation.mode_switch'];

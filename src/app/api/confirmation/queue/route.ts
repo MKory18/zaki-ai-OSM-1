@@ -26,6 +26,13 @@ import type { ReturnsMode } from '@/lib/no-answer-returns';
 import { confirmationRuleOnce } from '@/lib/confirmation-rule-settings';
 import { confirmationRulesOnce, employeeNumbers, numbersAnswer } from '@/lib/employee-numbers';
 import { ownIssuesFilter } from '@/lib/issue-ownership';
+import { herWinbackWaiting } from '@/lib/winback-waiting';
+import { WINBACK_PART } from '@/lib/winback-part';
+
+/** The plan's parts with «استرجاع» beside them — only when one waits, so the answer is otherwise untouched. */
+function withWinbackPart<T extends { parts: { label: string; hint: string; value: number }[] }>(plan: T, winbacks: number): T {
+  return winbacks > 0 ? { ...plan, parts: [...plan.parts, { ...WINBACK_PART, value: winbacks }] } : plan;
+}
 
 /**
  * GET /api/confirmation/queue
@@ -82,6 +89,8 @@ export async function GET() {
     const numbers = ruleRows.length ? numbersAnswer(await employeeNumbers(db, companyId, now.getTime(), await rule(), her)) : null;
     // «جدول المحاولات» on (ruling 24, key only): the counter is said in the plan's four. Off, and the older mode, are the three they always were.
     const planned = returns?.cadence ? (returns as ReturnsMode & { cadence: { since: Date } }) : null;
+    // The win-backs the same button could hand HER now, said apart from «جديد» and added to the one figure (0 unless the store deals them — `herWinbackWaiting`).
+    const winbacks = mayPull ? await herWinbackWaiting(companyId, storeId, user.id, country, now) : 0;
     const [pool, counts, waitingOnADate, heldForColleagues, openIssues] = await Promise.all([
       // For an agent: what SHE may take (hers first, never a colleague's). For a supervisor: the whole pool, as before.
       // Said in PARTS (the owner, 12/11: «طلب جديد وخانة تانية طلب الراجع») — the big number is their sum, so it cannot disagree with
@@ -133,13 +142,13 @@ export async function GET() {
       ...('rest' in pool
         ? // The plan's four, in the server's own words (`planWords`). The old keys stay for a tab left open over a deploy, and say what they always said: never rung · rung before.
           {
-            waiting: pool.fresh + pool.promise + pool.retry + pool.rest,
+            waiting: pool.fresh + pool.promise + pool.retry + pool.rest + winbacks,
             waitingNew: pool.fresh,
             waitingReturned: pool.promise + pool.retry + pool.rest,
-            waitingPlan: planWords(pool, (limits ?? RETURNS_MODE).idleBusinessMinutes),
+            waitingPlan: withWinbackPart(planWords(pool, (limits ?? RETURNS_MODE).idleBusinessMinutes), winbacks),
           }
         : {
-            waiting: pool.fresh + pool.returned + pool.due,
+            waiting: pool.fresh + pool.returned + pool.due + winbacks,
             waitingNew: pool.fresh,
             waitingReturned: pool.returned,
             waitingDue: pool.due,
@@ -148,6 +157,7 @@ export async function GET() {
             waitingRule: returns ? returnsModeRule((limits ?? RETURNS_MODE).idleBusinessMinutes) : offModeRule(POSTPONE_LEAD_DAYS, AUTO_RELEASE_BUSINESS_MINUTES),
           }),
       waitingOnADate,
+      ...(winbacks > 0 ? { waitingWinback: winbacks } : {}),
       ...(openIssues === undefined ? {} : { openIssues }),
       reservedForColleagues: heldForColleagues,
       owned: counts,

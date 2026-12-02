@@ -46,6 +46,8 @@ export interface QueueHealth {
    * to everyone). Present only while a routing rule is in force for the store — absent, the board is as it was. Said on the board by request Q5c.
    */
   unstaffed?: number;
+  /** Win-backs of the shared bucket that no date holds — counted apart, never inside `newWaiting`. Added by the board's door; absent when unreadable. */
+  winbackWaiting?: number;
 }
 
 export interface HealthAlert {

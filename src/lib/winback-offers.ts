@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { db as Db } from './db';
 import { activeOffersForProducts, type OfferView } from './offers';
-import { roundMinor } from './money';
+import { computeCod, roundMinor } from './money';
 import { fixedCostsOf } from './product-fixed-cost';
 import { NEVER_WINBACK_REASONS, winbackCodes, WINBACK_RIDERS, type WinbackRule } from './winback';
 import { winbackUnitCost } from './winback-prices';
@@ -257,6 +257,34 @@ export function orderMatchesOffer(order: OrderMoneyFacts, productId: string, off
   const total = Number(order.totalAmount ?? 0);
   if (same(total, offer.price)) return true;
   return !offer.deliveryIncluded && same(total, offer.price + Number(order.deliveryFee ?? order.shippingCost ?? 0));
+}
+
+/**
+ * THE ORDER WRITTEN AS ONE OFFER, to the minor unit — the money columns and the one line. A fee already on the order stays beside an offer whose price does not include
+ * it. Null when the arithmetic cannot reach the offer's price: nothing is written then. Pure; the card's pick and the pull's pricing both write through it.
+ */
+export function offerOrderWrite(order: { deliveryFee: unknown; shippingCost: unknown }, offer: AllowedOffer, unitCost: number, minorUnit: number) {
+  const money = computeCod({
+    lines: [{ quantity: offer.quantity, unitPrice: offer.price / offer.quantity }],
+    discount: 0,
+    deliveryFee: Number(order.deliveryFee ?? order.shippingCost ?? 0),
+    priceIncludesDelivery: offer.deliveryIncluded,
+    minorUnit,
+  });
+  if (money.subtotal !== roundMinor(offer.price, minorUnit)) return null;
+  return {
+    data: {
+      offerId: offer.offerId,
+      quantity: offer.quantity,
+      freeQuantity: offer.freeQuantity,
+      sellingPrice: money.subtotal,
+      discountAmount: 0,
+      totalAmount: money.cod,
+      priceIncludesDelivery: offer.deliveryIncluded,
+      estimatedCostOfGoods: roundMinor(unitCost * offer.units, minorUnit),
+    },
+    line: { quantity: offer.quantity, freeQuantity: offer.freeQuantity, unitPrice: offer.price / offer.quantity, discountShare: 0, lineTotal: money.lineTotals[0] ?? money.subtotal },
+  };
 }
 
 /* ───────────────────────── 2.6 — the sibling offers ───────────────────────── */

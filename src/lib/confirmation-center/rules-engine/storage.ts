@@ -3,7 +3,7 @@ import type { db } from '../../db';
 import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type VersionedDocument } from '../../versioned-settings';
 import { mergePending } from './conflicts';
 import { applyChange, type EngineChange, type GuardContext } from './guard';
-import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type BacklogRelease, type EndReason, type EngineDocument, type Rule } from './model';
+import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type BacklogRelease, type EndReason, type EngineDocument, type Rule, type WinbackSwitches } from './model';
 import type { EngineConflict } from './conflicts';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -157,6 +157,26 @@ export function setWinbackRelease(doc: EngineStoreDocument | null, release: Back
     return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, release } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
   }
   const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { ...d.winback, pull: d.winback?.pull ?? false, release } });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
+/**
+ * A WIN-BACK SETTING SET (its «لا يرد» numbers, its auto-pause) — the same way: at once, in every version, no version added; moves only that key of `winback`. `turnsOn`
+ * false on a store with nothing stored writes nothing (a document is never made only to say «off»).
+ */
+export function setWinbackSetting(
+  doc: EngineStoreDocument | null,
+  patch: Partial<Pick<WinbackSwitches, 'noAnswer' | 'pause'>>,
+  turnsOn: boolean,
+  nowMs: number,
+  byUserId: string | null
+): EngineStoreDocument | null {
+  if (!doc) {
+    if (!turnsOn) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, ...patch } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { ...d.winback, pull: d.winback?.pull ?? false, ...patch } });
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
 
@@ -443,5 +463,9 @@ export function describeChange(before: EngineDocument | null, after: EngineDocum
     const r = rel(after);
     out.push(r ? `${r.enabled ? 'اشتغل' : 'انطفى'} نزول المتراكم تلقائي: الساعة ${r.time}، لحد ${r.max} طلب باليوم` : 'انشال نزول المتراكم تلقائي');
   }
+  const retry = after.winback?.noAnswer;
+  if (!same(was.winback?.noAnswer, retry) && retry) out.push(`«لما ما يرد» على طلب الاسترجاع: يرجع بعد ${retry.afterHours} ساعة، أقصى عدد محاولات ${retry.maxAttempts}`);
+  const pause = after.winback?.pause;
+  if (!same(was.winback?.pause, pause) && pause) out.push(`${pause.enabled ? 'اشتغل' : 'انطفى'} إيقاف الاسترجاع لما الجديد المستني فوق ${pause.newWaiting}`);
   return out;
 }

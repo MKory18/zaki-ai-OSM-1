@@ -31,6 +31,7 @@ import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
 import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor, WINBACK_NO_ANSWER_ATTEMPT_AR } from '@/lib/winback-confirm-guard';
+import { isWinbackOrder } from '@/lib/winback-private-list';
 
 /**
  * With «جدول المحاولات» on, the two no-answer close codes (`NO_ANSWER_CLOSE_REASONS`) are reasons only the system writes (the contact door closes at the fifth COUNTED attempt over two days, in its own transaction):
@@ -318,19 +319,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     /*
-     * ── A WIN-BACK UNDER ITS STORE'S NEW RULES (the confirmation centre, 2.5-D) ──
+     * ── A WIN-BACK ──
      *
-     * Three ways it ends for her: «تأكيد» (only on an offer the server priced — asked inside the confirming transaction below), an
-     * appointment (this door, as any date), or «لا يرد», which is FINAL and is the contact door's alone: it writes the attempt and ends
-     * the order in one transaction. So no side door here — not a status move to «لا يرد», not a date whose reason is «لا يرد».
-     * Null for every other order (nothing is read) and while the rules are not acting.
+     * Under its store's new rules (the confirmation centre, 2.5-D) «تأكيد» is only on an offer the server priced — asked inside the confirming transaction below.
+     * And on EVERY win-back, rules or not: «لا يرد» is the contact door's alone (its own cycle, `winback-no-answer.ts`). So no side door here — not a status move
+     * to «لا يرد», not a date whose reason is «لا يرد»: a win-back never reads «لا رد». Null / nothing read for every other order.
      */
     const winbackRules = await winbackRulesFor(db, companyId, order, now);
-    if (winbackRules && !TERMINAL_CONFIRMATION_STATUSES.includes(from)) {
-      if (action === 'contact_result' && target === 'NO_ANSWER') {
-        return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
-      }
-      if (nextFollowUpAt && followUpReason === 'NO_ANSWER') {
+    if (isWinbackOrder(order) && !TERMINAL_CONFIRMATION_STATUSES.includes(from)) {
+      if ((action === 'contact_result' && target === 'NO_ANSWER') || (nextFollowUpAt && followUpReason === 'NO_ANSWER')) {
         return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
       }
     }

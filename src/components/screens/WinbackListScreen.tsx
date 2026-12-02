@@ -4,7 +4,6 @@ import React, { useCallback, useState } from 'react';
 import { PageShell } from '@/components/ui/PageShell';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Rows } from '@/components/ui/Rows';
-import { Segmented } from '@/components/ui/Segmented';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import { OrderRef } from '@/components/orders/OrderRef';
 import { useToast } from '@/components/ui/Toast';
@@ -17,6 +16,9 @@ import { WinbackOrderCard } from '@/components/confirmation/winback/WinbackOrder
 import { sendContactLine } from '@/lib/contact-line';
 import { markOnCall } from '@/lib/exposure';
 import { RiPhoneLine, RiWhatsappLine } from '@remixicon/react';
+import {
+  WINBACK_CUSTOMER_CLOSED_AR, WINBACK_FOR_GOOD_LEAD_AR, WINBACK_WHATSAPP_SENT_AR, WinbackPieces, winbackCloseCustomer, winbackEndOrder, winbackSendWhatsApp, winbackSetPieces,
+} from '@/components/confirmation/winback/winback-parts';
 
 /**
  * «قايمة الاسترجاع» — HER private win-back list (F12, the owner's ruling 25/11).
@@ -76,10 +78,10 @@ export function WinbackListScreen() {
   useLiveRefresh(load);
 
   /** One press through a door; its Arabic refusal is said as it came. */
-  const press = async (r: Row, url: string, body: Record<string, unknown>, said: string) => {
+  const press = async (r: Row, work: () => Promise<unknown>, said: string) => {
     setBusy(r.id);
     try {
-      await apiJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      await work();
       toast.done(said);
       await load();
       return true;
@@ -91,21 +93,15 @@ export function WinbackListScreen() {
     }
   };
 
-  const confirm = (r: Row) => void press(r, `/api/orders/${r.id}/confirmation`, { action: 'confirm', expectedVersion: r.version }, `انأكّد ${r.orderNumber}`);
-  const whatsapp = (r: Row) =>
-    void press(r, '/api/confirmation/whatsapp-template', { orderId: r.id, purpose: 'winback' }, 'انبعتت من رقم الشركة — ردّ الزبون بيوصل لصندوق الواتس');
+  const confirm = (r: Row) =>
+    void press(r, () => apiJson(`/api/orders/${r.id}/confirmation`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirm', expectedVersion: r.version }) }), `انأكّد ${r.orderNumber}`);
+  const whatsapp = (r: Row) => void press(r, () => winbackSendWhatsApp(r.id), WINBACK_WHATSAPP_SENT_AR);
 
   const endForGood = async (r: Row, value: { rejectionReason: string; note: string }) => {
     // The customer first: if the end is refused, the one she closed for good stays closed and she ends the order again.
-    const marked = await press(r, `/api/confirmation/winback/list/${r.id}/never`, {}, 'الزبون ما رح ينعرض بالاسترجاع مرة تانية');
+    const marked = await press(r, () => winbackCloseCustomer(r.id), WINBACK_CUSTOMER_CLOSED_AR);
     if (!marked) return;
-    const ended = await press(
-      r,
-      `/api/orders/${r.id}/confirmation`,
-      { action: 'reject', expectedVersion: r.version, rejectionReason: value.rejectionReason, note: value.note, rejectionNote: value.note },
-      `انلغى ${r.orderNumber} نهائياً`
-    );
-    if (ended) setEnding(null);
+    if (await press(r, () => winbackEndOrder(r, value), `انلغى ${r.orderNumber} نهائياً`)) setEnding(null);
   };
 
   // The line first (it outlives the page), then the dialler — as `ContactButtons` does on every other call.
@@ -147,10 +143,9 @@ export function WinbackListScreen() {
   );
 
   const switchTo = async (r: Row, pieces: number) => {
-    if (pieces === r.pieces) return;
     setBusy(r.id);
     try {
-      await apiJson(`/api/confirmation/winback/list/${r.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pieces }) });
+      await winbackSetPieces(r.id, pieces);
       await load();
     } catch (e) {
       toast.failed(e instanceof Error ? e.message : 'تعذّر التغيير');
@@ -185,17 +180,7 @@ export function WinbackListScreen() {
                     r.offersCard ? (
                       `${r.pieces} قطع — من عروض المنتج`
                     ) : r.options ? (
-                      <Segmented
-                        size="sm"
-                        aria-label={`عدد القطع — ${r.orderNumber}`}
-                        disabled={busy !== null}
-                        value={String(r.pieces)}
-                        onChange={(v) => void switchTo(r, Number(v))}
-                        options={[
-                          { value: '3', label: `3 قطع — ${r.options.three}` },
-                          { value: '1', label: `قطعة — ${r.options.one}` },
-                        ]}
-                      />
+                      <WinbackPieces orderNumber={r.orderNumber} pieces={r.pieces} options={r.options} disabled={busy !== null} onChange={(n) => void switchTo(r, n)} />
                     ) : (
                       `${r.pieces} — ${r.total}`
                     ),
@@ -217,7 +202,7 @@ export function WinbackListScreen() {
           busy={busy === ending.id}
           hasAttempt={(ending.attempts ?? 0) > 0}
           title="إلغاء نهائي"
-          lead="بينلغى الطلب، والزبون ما بيرجع ينعرض بالاسترجاع مرة تانية أبداً. القرار بينسجّل باسمك."
+          lead={WINBACK_FOR_GOOD_LEAD_AR}
           onClose={() => setEnding(null)}
           onSubmit={(v) => void endForGood(ending, v)}
         />

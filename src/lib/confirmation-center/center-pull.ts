@@ -6,6 +6,7 @@ import { readDeskAgents, type DeskCountry } from './desk-context';
 import { agentFlowOn } from './agent-flow';
 import { rulesEngineOn, winbackPullOn } from './rules-engine/engine-switch';
 import { pickWinback, winbackReadingOf, type WinbackReading } from '../winback-pool-pull';
+import { winbackPaused } from '../winback-waiting';
 import { enginePickFor, type PullTold } from './rules-engine/pull';
 import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
 import { allDueFor, firstDueFor, type PlanOrder } from './no-answer-plan/plan-pull';
@@ -106,8 +107,12 @@ export async function centerPickFor(ask: CenterAsk, told?: PullTold): Promise<Ce
     const engineOn = stored.engineHint && (await rulesEngineOn(ask.companyId, ask.storeId));
     // THE WIN-BACK PULL (RE2b): its own switch, uncached and fail-closed like the two above. ON, a store that saved no pull order deals the default four — NEW, DEFERRED_DUE,
     // NO_ANSWER_DUE, then WINBACK — so «the new queue is empty» reaches the pool; a saved order is the store's own and stays. OFF is the lines as they were.
-    const winback: WinbackReading | null = stored.winbackHint && (await winbackPullOn(ask.companyId, ask.storeId)) ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now) : null;
-    const settings = winback && saved.pullOrder === null ? { ...saved, pullOrder: [...PULL_BUCKETS] } : saved;
+    const winbackOn = stored.winbackHint && (await winbackPullOn(ask.companyId, ask.storeId));
+    // AUTO-PAUSE: while truly-new orders waiting are above the store's number, the bucket deals nothing; it comes back by itself.
+    const winback: WinbackReading | null = winbackOn && !(await winbackPaused(ask.companyId, ask.storeId, ask.now))
+      ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now, { userId: ask.userId, minorUnit: ask.country.minorUnit, currencyCode: ask.country.currencyCode })
+      : null;
+    const settings = winbackOn && saved.pullOrder === null ? { ...saved, pullOrder: [...PULL_BUCKETS] } : saved;
     const byWinback = winback ? winbackBucket(winback) : undefined;
     const local = zonedParts(ask.now, ask.country.timezone);
     const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
@@ -132,7 +137,7 @@ export async function centerPickFor(ask: CenterAsk, told?: PullTold): Promise<Ce
 }
 
 type Ask = Parameters<CenterPick>[1];
-type Dealt = { id: string; step: PullStep } | null;
+type Dealt = { id: string; step: PullStep; list?: boolean } | null;
 
 const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Promise<Dealt>> = {
   NEW: async (tx, ask) => {
@@ -160,11 +165,11 @@ const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Pr
   WINBACK: async () => null,
 };
 
-/** «الاسترجاع» WITH THE SWITCH ON: the oldest win-back order of the pool she may take (new and old alike, oldest loss first), under the routing filter. */
+/** «الاسترجاع» WITH THE SWITCH ON: her own list, then a win-back that came back, then the oldest of the pool (new and old alike, oldest loss first), under the routing filter. */
 function winbackBucket(reading: WinbackReading): Bucket {
   return async (tx, ask) => {
     const row = await pickWinback(tx, { scope: ask.scope, now: ask.now, forUserId: ask.forUserId, only: ask.only }, reading, 'ANY');
-    return row ? { id: row.id, step: row.kind === 'NEW' ? 'WINBACK_NEW' : 'WINBACK_OLD' } : null;
+    return row ? { id: row.id, step: row.kind === 'NEW' ? 'WINBACK_NEW' : 'WINBACK_OLD', ...(row.lane === 'LIST' ? { list: true } : {}) } : null;
   };
 }
 

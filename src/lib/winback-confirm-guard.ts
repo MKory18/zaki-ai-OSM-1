@@ -35,8 +35,8 @@ export const WINBACK_REFUSAL_AR: Record<WinbackRefusalCode, string> = {
 /** Where she is sent for the confirmation of such an order by a door that cannot show the offers. */
 export const WINBACK_CONFIRM_ELSEWHERE_AR = 'طلب استرجاع بينأكّد من باب التأكيد بعد اختيار العرض بس.';
 
-/** «لا يرد» on such an order is final and goes through the contact attempt alone (the contact door ends it in the same write). */
-export const WINBACK_NO_ANSWER_ATTEMPT_AR = 'طلب استرجاع: «لا يرد» إلغاء نهائي وبينسجّل كمحاولة اتصال. وإذا طلب موعد، حدّدي الموعد.';
+/** «لا يرد» on a win-back goes through the contact attempt alone: it has its own cycle there (`winback-no-answer.ts`) and the order never reads «لا رد». */
+export const WINBACK_NO_ANSWER_ATTEMPT_AR = 'طلب استرجاع ما بيصير «لا رد»: «لا يرد» بينسجّل كمحاولة استرجاع من تسجيل المحاولة. وإذا طلب الزبون موعد، حدّدي الموعد.';
 
 export class WinbackPriceRefusal extends Error {
   constructor(readonly code: WinbackRefusalCode) {

@@ -33,6 +33,8 @@ function tri(row: Row, where: Row): Tri {
     Object.entries(where).map(([key, cond]): Tri => {
       if (key === 'AND') return and((cond as Row[]).map((w) => tri(row, w)));
       if (key === 'OR') return or((cond as Row[]).map((w) => tri(row, w)));
+      // `NOT` as the database reads it: UNKNOWN stays unknown (the queue's «not a win-back order»).
+      if (key === 'NOT') return and([cond as Row | Row[]].flat().map((w): Tri => ((t) => (t === null ? null : !t))(tri(row, w))));
       const value = row[key] ?? null;
       if (cond === null) return value === null;
       if (cond instanceof Date) return value === null ? null : (value as Date).getTime() === cond.getTime();
@@ -185,8 +187,10 @@ describe('with the mode off the predicates are today’s, byte for byte', () => 
     // (on a list, or let go) is ever in the pool; the mark is inert for any other status. Was
     // the pool the pull reads. NEW orders always come first; the list is opened by its holder. Every other clause is today's.
     // 28/11: and the clause of an open entry issue — old: absent, so the pull handed out an order that waited for its correction; new: it is out.
+    // 2/12 (the owner: one button): and no win-back order, WORKED OR NOT, is in an ordinary bucket — old: one already rung came back as «لا رد»; new: the win-back bucket alone deals it.
     expect(readyToPullWhere(scope)).toEqual({
       ...scope, claimedById: null, confirmationStatus: { in: ['NEW', 'IN_PROGRESS', 'NO_ANSWER', 'FOLLOW_UP_REQUIRED'] }, shippingStatus: 'NOT_READY', OR: [{ winbackListAt: null }, { confirmationStatus: { not: 'NEW' } }],
+      NOT: { AND: [{ replacesOrderId: { not: null } }, { winbackListAt: { not: null } }] },
       issues: { none: { status: 'OPEN' } },
     });
     expect(Object.keys(readyToPullWhere(scope, 'sara', now))).toContain('AND');

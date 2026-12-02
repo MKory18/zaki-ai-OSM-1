@@ -44,6 +44,7 @@ vi.mock('@/lib/confirmation-queue', () => ({
   returnsModeOn: async () => state.modeOn,
   returnsLimits: async () => ({ handLimit: 5, idleBusinessMinutes: 30 }),
 }));
+vi.mock('@/lib/winback-waiting', () => ({ sharedWinbackWaiting: async () => 2 }));
 vi.mock('@/lib/eod-report', async (orig) => ({
   ...(await orig<typeof import('@/lib/eod-report')>()),
   systemNumbers: async () => [{ userId: 'a1', name: 'x', claims: 4, confirmed: 1 }],
@@ -118,5 +119,10 @@ describe('GET /api/confirmation/distribution/agents', () => {
     expect((await (await GET()).json()).agents[0].status.kind).toBe('OFF_DUTY');
     state.marks = [];
     expect((await (await GET()).json()).agents[0].onDuty).toBe(false);
+  });
+
+  it('the win-backs waiting in the store are said apart — for whoever may read the strip', async () => {
+    state.user = await person('sup', 'CONFIRMATION_SUPERVISOR', SUPERVISOR_NO_TEAM);
+    expect((await (await GET()).json()).winbackWaiting).toBe(2);
   });
 });

@@ -23,6 +23,7 @@ import { CallTracker } from './CallTracker';
 import { CardDetails } from './CardDetails';
 import { OutcomeButtons } from './OutcomeButtons';
 import { UpsellLine } from './UpsellLine';
+import { TypeBadge } from '../TypeBadge';
 import { outcomeLocks } from './outcome-locks';
 
 /**
@@ -63,6 +64,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   contactFirstText,
   holderId,
   regionGate,
+  winbackBlock,
   why,
   pressedAt,
   offsetMs,
@@ -87,6 +89,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   contactFirstText: string;
   holderId: string | null;
   regionGate?: React.ReactNode;
+  /** A win-back card's lost order, offer and presses. */
+  winbackBlock?: React.ReactNode;
   why?: string;
   pressedAt: number | null;
   offsetMs: number;
@@ -94,7 +98,8 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   presses: ActivePresses<O>;
 }) {
   const planned = !!data.cadenceOn;
-  const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
+  // A win-back runs its own cycle: only the server knows whether a press now closes it.
+  const closesNow = planned || order.winback ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
   const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
   const [heard, setHeard] = React.useState(false);
   const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard });
@@ -104,12 +109,13 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
     <article id={domId} data-active-order className={`scroll-mt-24 rounded-lg${flash ? ' ring-2 ring-[var(--sys-primary)]' : ''}`}>
       <Card padding="sm" className={`space-y-1.5 ${cardTone(order.noAnswerCount, data.noAnswerLimit, closed)}`}>
         <header className="flex flex-wrap items-center gap-2">
+          {!closed && <TypeBadge badge={order.typeBadge} />}
           <OrderStateBadge state={order.state} testStore={order.testStore} />
           <span className="inline-flex items-center gap-1">
             <strong className="font-semibold text-[var(--sys-heading)]" dir="ltr">{order.orderNumber}</strong>
             <CopyValue text={orderNumberToCopy(order.orderNumber)} noun="رقم الطلب" shown={order.orderNumber} />
           </span>
-          {attemptWords && !closed && <span className="text-note font-medium text-[var(--sys-warning)]">{attemptWords}</span>}
+          {attemptWords && !closed && attemptWords !== order.typeBadge?.detail && <span className="text-note font-medium text-[var(--sys-warning)]">{attemptWords}</span>}
           {!closed && order.dueWords && <span className="rounded-md border border-[var(--sys-border)] bg-[var(--sys-surface)] px-2 py-0.5 text-note tabular-nums text-[var(--sys-muted-foreground)]">{order.dueWords}</span>}
           <ResponseClock claimedAt={order.claimedAt} firstActionAt={order.firstActionAt} serverNow={data.serverNow} />
         </header>
@@ -144,6 +150,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
             <Money value={order.totalAmount} currency={order.currency} />
           </span>
         </div>
+        {winbackBlock}
         {risk && (
           <p>
             <span className={`rounded-md border px-2 py-0.5 text-note ${RISK_LABEL[risk.tier].cls}`}>

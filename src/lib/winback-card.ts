@@ -2,7 +2,6 @@ import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { can } from './authorization';
 import { logAudit } from './audit';
-import { computeCod, roundMinor } from './money';
 import { OPEN_CONFIRMATION, needsRegionFirst, REGION_REQUIRED_MESSAGE } from './confirmation-queue';
 import { REJECTION_REASON_AR } from './confirmation-workflow';
 import { callProofOn } from './call-proof-switch';
@@ -15,7 +14,7 @@ import { deskCallIntent } from './call-helper/core';
 import { waNumber } from './message-templates';
 import { ruleFor } from './phone-rules';
 import { noteCustomersHandedOut } from './pii-alert';
-import { orderMatchesOffer, type AllowedOffer } from './winback-offers';
+import { offerOrderWrite, orderMatchesOffer, type AllowedOffer } from './winback-offers';
 import { offersOfOrder, winbackRulesFor, WINBACK_ORDER_SELECT } from './winback-confirm-guard';
 import type { SessionUser } from '@/types/auth';
 
@@ -221,18 +220,8 @@ export async function selectWinbackOffer(ctx: CardCtx, orderId: string, body: un
   const terms = { ...read.terms, selected };
   // An order that already says this offer keeps its lines (and the sizes picked on them): only the pick is recorded.
   const rewrite = !orderMatchesOffer(order, read.terms.productId, offer, ctx.country.minorUnit);
-  const money = computeCod({
-    lines: [{ quantity: offer.quantity, unitPrice: offer.price / offer.quantity }],
-    discount: 0,
-    // A fee already on the order stays beside an offer whose price does not include it.
-    deliveryFee: Number(order.deliveryFee ?? order.shippingCost ?? 0),
-    priceIncludesDelivery: offer.deliveryIncluded,
-    minorUnit: ctx.country.minorUnit,
-  });
-  if (rewrite && money.subtotal !== roundMinor(offer.price, ctx.country.minorUnit)) {
-    return refuse(409, 'PRICE_MISMATCH', 'تعذّر الوصول لسعر العرض على هالطلب.');
-  }
-  const cost = roundMinor(read.unitCost * offer.units, ctx.country.minorUnit);
+  const written = rewrite ? offerOrderWrite(order, offer, read.unitCost, ctx.country.minorUnit) : null;
+  if (rewrite && !written) return refuse(409, 'PRICE_MISMATCH', 'تعذّر الوصول لسعر العرض على هالطلب.');
   const productName = order.items.find((l) => l.productId === read.terms.productId)?.productName ?? order.productNameSnapshot ?? '';
 
   const done = await db.$transaction(async (tx) => {
@@ -240,38 +229,15 @@ export async function selectWinbackOffer(ctx: CardCtx, orderId: string, body: un
       where: { id: orderId, companyId: ctx.companyId, version: expectedVersion, confirmationStatus: { in: OPEN_CONFIRMATION }, shippingStatus: 'NOT_READY', shippingBatchId: null },
       data: {
         winbackTerms: terms as unknown as Prisma.InputJsonValue,
-        ...(rewrite
-          ? {
-              offerId,
-              quantity: offer.quantity,
-              freeQuantity: offer.freeQuantity,
-              sellingPrice: money.subtotal,
-              discountAmount: 0,
-              totalAmount: money.cod,
-              priceIncludesDelivery: offer.deliveryIncluded,
-              estimatedCostOfGoods: cost,
-            }
-          : {}),
+        ...(written ? written.data : {}),
         version: { increment: 1 },
       },
     });
     if (won.count !== 1) return false;
-    if (rewrite) {
+    if (written) {
       await tx.orderItem.deleteMany({ where: { orderId } });
       await tx.orderItem.create({
-        data: {
-          companyId: ctx.companyId,
-          orderId,
-          productId: read.terms.productId,
-          productName,
-          quantity: offer.quantity,
-          freeQuantity: offer.freeQuantity,
-          unitPrice: offer.price / offer.quantity,
-          discountShare: 0,
-          lineTotal: money.lineTotals[0] ?? money.subtotal,
-          addedById: ctx.user.id,
-          addedStage: 'INTAKE',
-        },
+        data: { companyId: ctx.companyId, orderId, productId: read.terms.productId, productName, ...written.line, addedById: ctx.user.id, addedStage: 'INTAKE' },
       });
     }
     await tx.orderActivity.create({
@@ -280,7 +246,7 @@ export async function selectWinbackOffer(ctx: CardCtx, orderId: string, body: un
     return true;
   });
   if (!done) return refuse(409, 'VERSION_CONFLICT', 'الطلب تغيّر من شي تاني — حدّثي الكرت.');
-  const total = rewrite ? money.cod : Number(order.totalAmount ?? 0);
+  const total = written ? written.data.totalAmount : Number(order.totalAmount ?? 0);
   await logAudit({
     companyId: ctx.companyId,
     userId: ctx.user.id,

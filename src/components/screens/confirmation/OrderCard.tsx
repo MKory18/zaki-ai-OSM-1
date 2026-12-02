@@ -27,6 +27,8 @@ import { POST_ORDER_ADDITION_AR } from '@/lib/post-order-offer-copy';
 import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
 import { OrderNotes, governorateOf } from '@/components/orders/OrderGoods';
 import { CALL_PROOF_WORDS } from '@/lib/call-proof-words';
+import type { TypeBadgeData, WinbackCardData } from '@/lib/type-badge';
+import { TypeBadge } from './TypeBadge';
 
 /**
  * THE ORDER CARD OF «طلباتي» — the one card drawn in «اتصلي هلّق», in «بانتظار» and for the ones the last no-answer closed today.
@@ -60,7 +62,11 @@ export interface CardOrder {
   postponeCount: number;
   noAnswerCount: number;
   dueNow?: boolean;
-  dueReason?: 'NEW' | 'PROMISE' | 'ROUND' | null;
+  dueReason?: 'NEW' | 'PROMISE' | 'ROUND' | 'WINBACK' | null;
+  /** The card's type in the server's words — absent on a closed card and on an older response. */
+  typeBadge?: TypeBadgeData;
+  /** A win-back order's own facts (the lost order, the new offer) — absent on every other. */
+  winback?: WinbackCardData;
   dueWords?: string | null;
   source: string | null;
   deliveryAddress?: string | null;
@@ -172,6 +178,7 @@ export function OrderCard<O extends CardOrder>({
   contactFirstText,
   holderId,
   regionGate,
+  winbackBlock,
   presses,
 }: {
   order: O;
@@ -199,6 +206,8 @@ export function OrderCard<O extends CardOrder>({
   holderId: string | null;
   /** The governorate's select, drawn by the screen on the card that needs it (or nothing). */
   regionGate?: React.ReactNode;
+  /** A win-back card's lost order, offer and presses, drawn by the screen (or nothing). */
+  winbackBlock?: React.ReactNode;
   presses: CardPresses<O>;
 }) {
   const remaining = Math.max(0, data.noAnswerLimit - order.noAnswerCount);
@@ -211,7 +220,8 @@ export function OrderCard<O extends CardOrder>({
     the client's arithmetic, because there every press counts and the arithmetic is true.
   */
   const planned = !!data.cadenceOn;
-  const closesNow = planned ? !!order.closesOnNext : !data.rounds && remaining <= 1;
+  // A win-back runs its own cycle: only the server knows whether a press now closes it.
+  const closesNow = planned || order.winback ? !!order.closesOnNext : !data.rounds && remaining <= 1;
   /*
     EACH BUTTON OF THE CARD, DRAWN ONCE, PLACED BY THE WIDTH.
 
@@ -445,6 +455,8 @@ export function OrderCard<O extends CardOrder>({
           <CopyValue text={orderNumberToCopy(order.orderNumber)} noun="رقم الطلب" shown={order.orderNumber} />
         </span>
         <OrderStateBadge state={order.state} testStore={order.testStore} />
+        {!closed && <TypeBadge badge={order.typeBadge} />}
+        {order.winback && !closed && <span className="text-note font-medium text-[var(--sys-warning)]">{order.attemptWords}</span>}
         {/* Where it came from — see `sourceLabel`. It decides what
             she can do about bad data, so it belongs beside the
             number rather than three cards deep. */}
@@ -453,7 +465,7 @@ export function OrderCard<O extends CardOrder>({
             never be the only place it is said. */}
         {/* Under the plan the server's own line (`dueWords`, below) already says «محاولة N من 5»; the chip would be a second counter beside it («ما ردّ مرّتين (2/5)»). It is drawn only where
             that line is not (a colleague's desk, a complete plan) — and then in the same words, from the same function. */}
-        {order.noAnswerCount > 0 && !closed && !(order.dueNow && order.dueReason === 'ROUND' && !readOnly) && !(planned && !readOnly && order.dueWords) && (
+        {order.noAnswerCount > 0 && !closed && !(order.dueNow && order.dueReason === 'ROUND' && !readOnly) && !(planned && !readOnly && order.dueWords) && !(planned && order.typeBadge?.key === 'NO_ANSWER') && (
           <span className="text-note font-medium text-[var(--sys-warning)]">
             {planned ? (
               order.attemptWords
@@ -505,6 +517,7 @@ export function OrderCard<O extends CardOrder>({
           <Money value={order.totalAmount} currency={order.currency} />
         </span>
       </header>
+      {winbackBlock}
 
       <div className="text-sm text-[var(--sys-foreground)]">
         {/* A PHONE: EACH FACT IN ITS OWN BOX (ORD-23). A name, a number and a city typed into one string are

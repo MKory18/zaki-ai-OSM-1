@@ -45,6 +45,8 @@ vi.mock('@/lib/winback-creator', () => ({
     w.mem.insert('order', {
       id, companyId: ctx.companyId, storeId: ctx.storeId, customerId: source.customerId, orderNumber: `N-${id}`, createdAt: w.now, replacesOrderId: a.orderId,
       winbackListAt: w.now, totalAmount: 9, currency: 'JOD', productId: 'p1', source: 'Manual',
+      // Under the store's new rules the creator writes its terms on the row: it is priced already, and the pull deals it as it stands.
+      winbackTerms: { v: 1, reason: null, returned: false, productId: 'p1', selected: null },
     });
     return { ok: true, body: { order: { id } } };
   },
