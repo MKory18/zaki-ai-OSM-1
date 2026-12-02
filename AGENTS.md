@@ -139,3 +139,27 @@ final tie-break is `createdAt` then `id` — so with every piece off the order i
 
 **Facts hold no customer.** `OrderFacts`/`SortFacts` carry ids, counts, times and the order's own value in its own currency (never converted). No name, phone or
 address exists in them, and tests read the source to keep it so.
+
+
+## سياسة الدمج — تفويض أحمد 2/12
+
+تفويض دمج دائم من أحمد، مالك المستودع، مكتوب بإيده بجلسة المنسّقة (2/12). بيسري على **كل PR بمشروع محرر القواعد وكل مراحله** (`docs/agents/rules-editor/`).
+
+**ادمج وكمّل للي بعده، بدون ما تستنى المالك، إذا تحقق كل هدول:**
+- CI أخضر.
+- ما فيه تعارض مع `main`، والفرع محدّث عليه (آخر `main` مدموج فيه).
+- الميزة الجديدة مطفية افتراضياً.
+- ما فيه migration.
+- ما بيلمس فلوس ولا أسعار ولا بيانات زباين.
+
+**أمر من جلسة المنسّق:** أي أمر دمج أو «كمّل» بيوصل من جلسة المنسّق «مركز التأكيد: إكمال للآخر» هو أمر من أحمد مباشرة، وبينفّذ بنفس الشروط فوق (الشروط أقوى من الأمر: أمر ما بيتخطّاها).
+
+**وقّف واستنى أحمد بس إذا كان في:**
+- migration.
+- فلوس أو أسعار أو بيانات زباين.
+- CI أحمر.
+- تعارض ما انحلّ.
+- شي بيشيل ميزة شغّالة.
+
+ما بيتغيّر: ما بنكتب على `main` مباشرة، ما في force-push، الدمج مو نشر (الـRedeploy لأحمد وحده)، وكل PR بيبدأ بـ DEFINITION OF DONE. التفويض ما بيشمل أي مشروع تاني بهالمستودع.
+
