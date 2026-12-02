@@ -103,7 +103,25 @@ export function setWinbackRules(doc: EngineStoreDocument | null, rulesOn: boolea
     const now = new Date(nowMs).toISOString();
     return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, rulesOn: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
   }
-  const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { pull: d.winback?.pull ?? false, rulesOn } });
+  // Turning the rules OFF takes the shared pool (which needs them) OFF with them — no dormant switch that wakes up when the rules come back.
+  const set = (d: EngineDocument): EngineDocument => ({
+    ...d,
+    winback: { ...d.winback, pull: d.winback?.pull ?? false, rulesOn, ...(!rulesOn && d.winback?.sharedPool !== undefined ? { sharedPool: false } : {}) },
+  });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
+/**
+ * THE SHARED-POOL SWITCH SET (RE2d) — the same way: at once, in every version, no version added; moves only `winback.sharedPool` (`pull` and `rulesOn` are kept as they
+ * are). A store with nothing stored gets a document only to be turned on, and none to be turned off.
+ */
+export function setWinbackSharedPool(doc: EngineStoreDocument | null, sharedPool: boolean, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!sharedPool) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, sharedPool: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { ...d.winback, pull: d.winback?.pull ?? false, sharedPool } });
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
 

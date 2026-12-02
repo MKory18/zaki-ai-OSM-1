@@ -139,7 +139,8 @@ export interface EngineDocument {
   /**
    * THE WIN-BACK SWITCHES (RE2b…): each its own, default OFF, independent of `enabled`. A document saved before they existed has none, and reads as all OFF.
    * `pull` — «لما الطابور يفضى طلبات جديدة اوتوماتيكي ينزل طلبات استرجاع».
-   * `rulesOn` (RE2c) — «قواعد الاسترجاع الجديدة بتشتغل»: the store's saved win-back rules act (auto-drop, offer pricing, card, final close). Absent = OFF. RE2d/e add their own keys.
+   * `rulesOn` (RE2c) — «قواعد الاسترجاع الجديدة بتشتغل»: the store's saved win-back rules act (auto-drop, offer pricing, card, final close). Absent = OFF.
+   * `sharedPool` (RE2d) — «ما في قوايم شخصية»: the win-back orders the auto-drop raises go to the SHARED pool (the win-back pull's), not to a person's private list, and the 3-day expiry / full-shift move do not apply to them. Absent = OFF = today's private lists. RE2e adds its own key.
    */
   winback?: WinbackSwitches;
 }
@@ -147,6 +148,7 @@ export interface EngineDocument {
 export interface WinbackSwitches {
   pull: boolean;
   rulesOn?: boolean;
+  sharedPool?: boolean;
 }
 
 export type Check<T> = { ok: true; value: T } | { ok: false; field: string; errorAr: string };
@@ -216,7 +218,7 @@ const documentShape = z.strictObject(
     rules: z.array(z.unknown(), { error: 'القواعد لازم تكون قائمة' }).max(ENGINE_LIMITS.rulesMax, { error: 'قواعد كتير' }),
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
-    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
+    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
 );
@@ -561,7 +563,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }) } } : {}) };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }) } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));

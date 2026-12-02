@@ -5,6 +5,7 @@ import { bulkAgents } from '../../winback-bulk';
 import { winbackPolicy } from '../../winback-policy';
 import { winbackTakers } from '../../winback-takers';
 import { autoDropForStore } from '../../winback-auto-drop';
+import { sharedPoolOn } from '../../winback-shared-pool';
 import { activeStores } from './shared';
 
 /**
@@ -38,6 +39,9 @@ export const winbackLists: JobDefinition = {
       } catch (error) {
         console.error('winback-lists: the new win-back rules could not run for a store', (error as Error)?.name);
       }
+      // RE2d: with the shared pool ON, what is still on a private list keeps expiring into the pool above (the old lists drain by themselves), but nobody is moved
+      // from one person to another — the pool is the way an untouched row gets to a colleague.
+      if (await sharedPoolOn(store.companyId, store.id)) continue;
       const has = await db.order.count({ where: { ...scope, winbackListUserId: { not: null } } });
       if (has === 0) continue;
       const cal = {

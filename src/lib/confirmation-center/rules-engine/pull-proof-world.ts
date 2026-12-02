@@ -87,6 +87,9 @@ export class World {
   private cadence = false;
   /** The win-back pull's own switch (inside the engine's document, independent of the engine's). */
   private winbackPull: boolean | null = null;
+  /** The win-back rules switch and the shared-pool switch (RE2d proofs); null = the key is not in the document at all. */
+  private winbackRules: boolean | null = null;
+  private sharedPool: boolean | null = null;
   private customers = 0;
   private channels = new Map<string, string>();
 
@@ -116,14 +119,16 @@ export class World {
     vi.setSystemTime(this.now);
     const { storeId, companyId } = this.ids;
     const doc =
-      (this.engine || this.winbackPull !== null) &&
+      (this.engine || this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null) &&
       ({
         version: 1,
         enabled: this.engine?.enabled ?? false,
         rules: this.engine?.rules ?? [],
         plans: [],
         assignments: (this.engine?.assignments ?? []).map((a) => ({ id: `as-${a.ruleId}`, ...a })),
-        ...(this.winbackPull !== null ? { winback: { pull: this.winbackPull } } : {}),
+        ...(this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null
+          ? { winback: { pull: this.winbackPull ?? false, ...(this.winbackRules !== null ? { rulesOn: this.winbackRules } : {}), ...(this.sharedPool !== null ? { sharedPool: this.sharedPool } : {}) } }
+          : {}),
       } satisfies EngineDocument);
     this.mem.row('company', companyId).settings = JSON.stringify({
       ...(this.cadence ? { callProofAndCadence: { enabled: true, enabledAt: '2026-11-17T10:12:10.952Z' } } : {}),
@@ -148,6 +153,18 @@ export class World {
   /** The win-back pull's switch alone (every rule and the engine's own switch kept). */
   switchWinbackPull(pull: boolean): void {
     this.winbackPull = pull;
+    this.save();
+  }
+
+  /** The store's win-back rules switch (`winback.rulesOn`) alone. */
+  switchWinbackRules(on: boolean): void {
+    this.winbackRules = on;
+    this.save();
+  }
+
+  /** The shared-pool switch (`winback.sharedPool`) alone. */
+  switchSharedPool(on: boolean): void {
+    this.sharedPool = on;
     this.save();
   }
 
