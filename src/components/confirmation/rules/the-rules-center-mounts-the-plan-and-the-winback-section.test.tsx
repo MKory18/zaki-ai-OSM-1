@@ -13,6 +13,7 @@ vi.mock('@/components/settings/IntakeFilterCard', () => ({ IntakeFilterCard: () 
 vi.mock('@/components/settings/QueuePriorityCard', () => ({ QueuePriorityCard: () => null }));
 vi.mock('@/components/settings/WinbackV2Card', () => ({ WinbackV2Card: () => null }));
 vi.mock('@/components/settings/LeadsV2Card', () => ({ LeadsV2Card: () => null }));
+vi.mock('@/components/settings/RulesEditorSwitchCard', () => ({ RulesEditorSwitchCard: () => null }));
 vi.mock('@/components/settings/QueueModesCard', () => ({ QueueModesCard: () => null }));
 vi.mock('@/components/settings/ConfirmationRuleEditor', () => ({ ConfirmationRuleEditor: () => null }));
 vi.mock('@/components/confirmation/DeskPeopleTable', () => ({ DeskPeopleTable: () => null }));

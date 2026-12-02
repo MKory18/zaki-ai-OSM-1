@@ -1,0 +1,61 @@
+/*
+ * THE RULES EDITOR'S OWN STYLESHEET (RE3a, owner's decision Q1) — a ROUTE-SCOPED file: only `RulesEditorShell.tsx` imports it, and that component is loaded lazily by
+ * `RulesEditorLoader.tsx` only when the page opens the new editor, so no other route ever fetches it.
+ *
+ * Every class starts with `zre-`. That prefix is how `quality-gates.test.ts` finds this chunk in a build and measures it on its own, apart from the global budget.
+ * Design tokens only (`--sys-*`), an 8px rhythm, logical properties (RTL); no raw colour, no fixed width.
+ */
+.zre-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.zre-mode {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: 16px;
+  border: 1px solid var(--sys-border);
+  border-radius: 8px;
+  background: var(--sys-primary-soft);
+  color: var(--sys-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.zre-classic {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--sys-primary);
+  font-size: 0.875rem;
+}
+.zre-classic:hover {
+  text-decoration: underline;
+}
+.zre-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.zre-body[data-has-library] {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1024px) {
+  .zre-body[data-has-library] {
+    grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  }
+}
+.zre-main,
+.zre-slot {
+  min-width: 0;
+}
+.zre-foot {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 10;
+  padding-block: 8px;
+  border-top: 1px solid var(--sys-border);
+  background: var(--sys-background);
+}
