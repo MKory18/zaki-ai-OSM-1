@@ -51,3 +51,19 @@ export async function winbackRulesOn(companyId: string, storeId: string): Promis
     return false;
   }
 }
+
+/**
+ * «IS THE NEW RULES EDITOR ON IN THIS STORE?» (RE3a) — `editor.enabled` in the engine's document: `/confirmation/rules` draws the new editor shell. Independent of the
+ * engine's `enabled` and of every win-back switch. FAILS CLOSED, NOT CACHED — «إطفاء» reaches the very next page load: any doubt means the old page.
+ */
+export async function rulesEditorOn(companyId: string, storeId: string): Promise<boolean> {
+  try {
+    if (!companyId || !storeId) return false;
+    const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
+    if (unreadable) return false;
+    return engineAt(doc, Date.now()).inForce.editor?.enabled === true;
+  } catch (error) {
+    console.warn('[confirmation/rules-editor] unreadable — the page stays the old one:', error instanceof Error ? error.name : 'unknown');
+    return false;
+  }
+}

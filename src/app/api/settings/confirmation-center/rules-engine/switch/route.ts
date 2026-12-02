@@ -11,7 +11,7 @@ import { winbackFlowOn } from '@/lib/winback-flow-gate';
 import { requireModeSwitch, requireRulesView } from '@/lib/confirmation-center/rules-doors';
 import { winbackRulesRefusal } from '@/lib/confirmation-center/rules-engine/winback-rules-check';
 import { conflictsOfStored, readDoorContext } from '@/lib/confirmation-center/rules-engine/door-context';
-import { EngineUnreadable, changeStoreEngine, describeChange, engineAt, readEngineDocument, setEngineSwitch, setWinbackPull, setWinbackRelease, setWinbackRules, setWinbackSharedPool } from '@/lib/confirmation-center/rules-engine/storage';
+import { EngineUnreadable, changeStoreEngine, describeChange, engineAt, readEngineDocument, setEngineSwitch, setEditorSwitch, setWinbackPull, setWinbackRelease, setWinbackRules, setWinbackSharedPool } from '@/lib/confirmation-center/rules-engine/storage';
 import { validateBacklogRelease, type BacklogRelease, type EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
 
 /**
@@ -22,6 +22,8 @@ import { validateBacklogRelease, type BacklogRelease, type EngineDocument } from
  *  · PUT { enabled } (`rules_view` AND `confirmation.mode_switch`) → at once, under the settings row lock, in every version the store keeps (`setEngineSwitch`).
  *    TURNING IT ON is refused (409 `RULE_CONFLICTS`, nothing written) while the stored document — in force or pending — has an ERROR conflict against today's desk.
  *    TURNING IT OFF is one press with no check at all: «إطفاء» must never be refused because some rule is wrong. Saying the value it already has writes nothing.
+ *  · PUT { editor } (RE3a, same two permissions) → the NEW EDITOR's screen switch (`editor.enabled`, «المحرر الجديد (تجريبي)»): `/confirmation/rules` draws the new editor shell instead of the old page. Default OFF,
+ *    in every version, no conflict check either way (it changes no rule and no pull). TURNING IT OFF is one press with no check. Audit `RULES_EDITOR_SWITCHED`: who, the store, from and to. GET reports `editor`.
  *  · PUT { winbackPull } (RE2b, same two permissions) → the win-back pull's own switch («لما الطابور يفضى طلبات جديدة ينزل طلبات استرجاع»), default OFF, independent of `enabled`, in
  *    every version, no conflict check (it adds no rule). One of the two per press.
  *  · PUT { winbackRules } (RE2c, same two permissions) → the store's new WIN-BACK RULES switch (`winback.rulesOn`), default OFF, independent of the other two, in every version.
@@ -48,7 +50,7 @@ const POOL_NEEDS_RULES_AR = 'ما انشغّل المخزن المشترك: قو
 const RELEASE_NEEDS_RULES_AR = 'ما انشغّل نزول المتراكم: قواعد الاسترجاع الجديدة مش شغّالة لهالمتجر. شغّلها أول (وتأكد إن تدفّق الموظفات الجديد شغّال).';
 const POOL_WAITS_AR = 'المخزن المشترك شغّال بس نزول الاسترجاع للموظفات مطفي، فالطلبات بتستنى بالمخزن لحد ما تشغّله.';
 const SWITCH_KEY = 'confirmation.mode_switch';
-const Body = z.union([z.strictObject({ enabled: z.boolean() }), z.strictObject({ winbackPull: z.boolean() }), z.strictObject({ winbackRules: z.boolean() }), z.strictObject({ winbackPool: z.boolean() }), z.strictObject({ winbackRelease: z.unknown() })]);
+const Body = z.union([z.strictObject({ enabled: z.boolean() }), z.strictObject({ winbackPull: z.boolean() }), z.strictObject({ editor: z.boolean() }), z.strictObject({ winbackRules: z.boolean() }), z.strictObject({ winbackPool: z.boolean() }), z.strictObject({ winbackRelease: z.unknown() })]);
 
 const refuse = (status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error: errorAr, errorAr, code, ...extra }, { status });
 
@@ -59,9 +61,9 @@ function limited(key: string) {
 
 const releaseAnswer = (r: BacklogRelease | undefined) => ({ enabled: r?.enabled === true, time: r?.time ?? null, max: r?.max ?? null });
 
-const answer = (storeId: string, enabled: boolean, canSwitch: boolean, unreadable: boolean, winbackPull = false, winbackRules = false, winbackPool = false, winbackRelease: BacklogRelease | undefined = undefined) => ({
+const answer = (storeId: string, enabled: boolean, canSwitch: boolean, unreadable: boolean, winbackPull = false, winbackRules = false, winbackPool = false, winbackRelease: BacklogRelease | undefined = undefined, editor = false) => ({
   rulesEngineSwitch: {
-    storeId, enabled, winbackPull, winbackRules, winbackPool, winbackRelease: releaseAnswer(winbackRelease), winbackPoolNoteAr: winbackPool && !winbackPull ? POOL_WAITS_AR : null, canSwitch, unreadable, switchKeyLabel: catalogItem(SWITCH_KEY)?.ar ?? SWITCH_KEY,
+    storeId, enabled, editor, winbackPull, winbackRules, winbackPool, winbackRelease: releaseAnswer(winbackRelease), winbackPoolNoteAr: winbackPool && !winbackPull ? POOL_WAITS_AR : null, canSwitch, unreadable, switchKeyLabel: catalogItem(SWITCH_KEY)?.ar ?? SWITCH_KEY,
   },
 });
 
@@ -74,7 +76,7 @@ export async function GET() {
 
     const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
     const inForce = engineAt(doc, Date.now()).inForce;
-    return NextResponse.json(answer(storeId, !unreadable && inForce.enabled, can(viewer, SWITCH_KEY), unreadable, !unreadable && inForce.winback?.pull === true, !unreadable && inForce.winback?.rulesOn === true, !unreadable && inForce.winback?.sharedPool === true, unreadable ? undefined : inForce.winback?.release));
+    return NextResponse.json(answer(storeId, !unreadable && inForce.enabled, can(viewer, SWITCH_KEY), unreadable, !unreadable && inForce.winback?.pull === true, !unreadable && inForce.winback?.rulesOn === true, !unreadable && inForce.winback?.sharedPool === true, unreadable ? undefined : inForce.winback?.release, !unreadable && inForce.editor?.enabled === true));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -91,6 +93,23 @@ export async function PUT(req: Request) {
     const body = Body.safeParse(await req.json().catch(() => null));
     if (!body.success) return refuse(400, 'INVALID_ENGINE_SWITCH', BAD_BODY_AR, { field: 'enabled' });
     const now = new Date();
+    if ('editor' in body.data) {
+      // The new editor's screen switch (RE3a): same two permissions, no conflict check either way (it changes no rule and no pull), default OFF, in every version. OFF is one press with no check.
+      const { editor } = body.data;
+      let fromEditor = false;
+      const result = await changeStoreEngine(db, companyId, storeId, (stored) => {
+        fromEditor = stored?.current.editor?.enabled ?? false;
+        return fromEditor === editor ? null : setEditorSwitch(stored, editor, now.getTime(), user.id);
+      });
+      if (result.written) {
+        await logAudit({
+          companyId, userId: user.id, action: 'RULES_EDITOR_SWITCHED', entity: 'Store', entityId: storeId,
+          previousData: { rulesEditor: fromEditor }, newData: { rulesEditor: editor },
+        });
+      }
+      const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
+      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+    }
     if ('winbackPull' in body.data) {
       const { winbackPull } = body.data;
       let fromPull = false;
@@ -105,7 +124,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release));
+      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackPool' in body.data) {
       const { winbackPool } = body.data;
@@ -127,7 +146,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release));
+      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackRelease' in body.data) {
       const raw = body.data.winbackRelease;
@@ -159,7 +178,7 @@ export async function PUT(req: Request) {
           previousData: { winbackRelease: releaseAnswer(before) }, newData: { winbackRelease: releaseAnswer(current.winback?.release), changes: describeChange(beforeDoc, current) },
         });
       }
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release));
+      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackRules' in body.data) {
       const { winbackRules } = body.data;
@@ -178,7 +197,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release));
+      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     const { enabled } = body.data;
 

@@ -80,6 +80,20 @@ export function setEngineSwitch(doc: EngineStoreDocument | null, enabled: boolea
 }
 
 /**
+ * THE NEW EDITOR'S SWITCH SET (RE3a) — the same way: at once, in every version, no version added; moves only `editor.enabled`. A screen switch: nothing else in the document moves. A
+ * store with nothing stored gets a document only to be turned on, and none to be turned off.
+ */
+export function setEditorSwitch(doc: EngineStoreDocument | null, enabled: boolean, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!enabled) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, editor: { enabled: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, editor: { enabled } });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
+/**
  * THE WIN-BACK PULL SWITCH SET — the same way: at once, in every version, no version added (RE2b). Independent of the engine's own `enabled`. A store with nothing
  * stored gets a document only to be turned on, and none to be turned off.
  */

@@ -468,6 +468,43 @@ describe('the payload', () => {
    */
   const CSS_BUDGET_KB = 91.99;
 
+  /**
+   * The class every selector of the editor's own stylesheet starts with (`src/components/confirmation/rules-editor/shell/rules-editor.css`) — the deterministic way a built chunk is
+   * recognised as the editor's. `the-editor-css-is-its-own-lazy-file.test.ts` pins, from the source, that nothing else in the app uses it.
+   */
+  const EDITOR_CSS_SENTINEL = /\.zre-[a-z]/;
+  /** Any class selector in a built sheet: `.name` where the name starts with a letter (so `.5s` and `1.5rem` are not classes). */
+  const CLASS_SELECTOR = /\.([A-Za-z_][\w-]*)/g;
+
+  function measureCss(dir: string): { globalBytes: number; editor: { file: string; bytes: number; foreign: string[] }[] } {
+    let globalBytes = 0;
+    const editor: { file: string; bytes: number; foreign: string[] }[] = [];
+    const walk = (d: string) => {
+      for (const name of readdirSync(d)) {
+        const p = join(d, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith('.css')) {
+          const text = readFileSync(p, 'utf8');
+          if (EDITOR_CSS_SENTINEL.test(text)) {
+            // Class names outside the prefix — in a pure editor chunk there are none. (Values such as `.875rem` are not classes: a class name starts with a letter.)
+            const foreign = [...new Set([...text.matchAll(CLASS_SELECTOR)].map((m) => m[1]).filter((c) => !c.startsWith('zre-')))];
+            editor.push({ file: name, bytes: statSync(p).size, foreign });
+          } else globalBytes += statSync(p).size;
+        }
+      }
+    };
+    walk(dir);
+    return { globalBytes, editor };
+  }
+
+  /*
+   * THE EDITOR'S OWN CAP (RE3a). Measured on a production build (Turbopack, `next build`, `NEXT_DIST_DIR=.next-verify`) of the shell as RE3a ships it: ONE chunk, 892 bytes, holding the
+   * `zre-` classes of `rules-editor.css` and nothing else; the global stylesheets in the same build were 8,731 + 83,256 = 91,987 bytes = 89.831 KB, under 91.99 as before, and the
+   * global cap was not touched. The editor's cap is the measurement plus ~15% headroom, rounded to 1.00 KB = 1,024 bytes (892 × 1.15 = 1,026). It is a cap of its own, not room taken
+   * from the global one: the editor's later pieces (RE3c/d/e) grow THIS file and its cap is raised here, on purpose, with the measurement — the global budget above never moves.
+   */
+  const EDITOR_CSS_BUDGET_KB = 1.0;
+
   it(`keeps the first-load stylesheet at or under ${CSS_BUDGET_KB} KB`, () => {
     /*
      * MEASURED WHEREVER THE BUILD WAS WRITTEN.
@@ -500,15 +537,13 @@ describe('the payload', () => {
       }
       return; // a local run with no build: nothing to measure, and that is fine
     }
-    let bytes = 0;
-    const walk = (d: string) => {
-      for (const name of readdirSync(d)) {
-        const p = join(d, name);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (p.endsWith('.css')) bytes += statSync(p).size;
-      }
-    };
-    walk(dir);
+    /*
+     * THE EDITOR'S CHUNK IS NOT PART OF THIS NUMBER (RE3a, owner's decision Q1). `rules-editor.css` is a route-scoped, lazily loaded file whose every class starts with `zre-`
+     * (`EDITOR_CSS_SENTINEL`): a chunk of the build that has such a class is the editor's and is measured by its own budget below; everything else is the global stylesheet,
+     * held by the cap that has never risen. The partition is only sound when the editor's chunk holds NOTHING but its own classes — so that is asserted too: if the bundler ever
+     * merged the editor's styles into another file the sentinel would hide global bytes from this budget, and the test fails instead of letting them through.
+     */
+    const { globalBytes: bytes } = measureCss(dir);
 
     /*
      * PRINTED, NOT ONLY ASSERTED.
@@ -529,5 +564,24 @@ describe('the payload', () => {
       `ورقةُ الأنماط كبرت — السقف ${CSS_BUDGET_KB} ك.ب وهو مقياسٌ لا رقمٌ مستدير. ` +
         'اقرأ التعليق أعلاه: الطريقُ للنزول هو فصلُ لوحاتِ الألوانِ غيرِ المختارة.'
     ).toBeLessThanOrEqual(CSS_BUDGET_KB);
+  });
+
+  it(`keeps the editor's own lazy stylesheet at or under ${EDITOR_CSS_BUDGET_KB} KB, measured on its own — and it is nothing but the editor's`, () => {
+    const dir = join(process.cwd(), process.env.NEXT_DIST_DIR || '.next', 'static');
+    const required = process.env.REQUIRE_BUILD === '1';
+    if (!existsSync(dir)) {
+      if (required) throw new Error('لا يوجد بناءٌ لقياسِه: مجلّد `.next/static` غائب و`REQUIRE_BUILD=1` مطلوبٌ هنا — ميزانية أنماط المحرر لم تُقَس.');
+      return;
+    }
+    const { editor } = measureCss(dir);
+    // The editor is a shipped feature: a build with no `zre-` chunk means the sheet was dropped, renamed or merged away, and then NOTHING is measured by either budget the way it was meant to be.
+    expect(editor.length, 'لا توجد ورقةُ أنماطٍ للمحرر في البناء (بادئة zre-)').toBeGreaterThanOrEqual(1);
+    for (const e of editor) {
+      expect(e.foreign, `ورقةُ المحرر ${e.file} فيها أصناف ليست منها — اندمجت مع غيرها فصار قياس الميزانيتين غير صادق`).toEqual([]);
+    }
+    const bytes = editor.reduce((n, e) => n + e.bytes, 0);
+    const kb = bytes / 1024;
+    console.log(`[payload] ورقةُ أنماط المحرر (lazy، على /confirmation/rules فقط): ${kb.toFixed(3)} ك.ب (${bytes} بايت) في ${editor.length} ملف — السقف ${EDITOR_CSS_BUDGET_KB} ك.ب، المتبقّي ${(EDITOR_CSS_BUDGET_KB - kb).toFixed(3)} ك.ب`);
+    expect(kb, `ورقةُ أنماط المحرر كبرت — سقفُها ${EDITOR_CSS_BUDGET_KB} ك.ب وهو سقفٌ مستقلّ: ارفعه هنا عن قصد مع القياس، ولا تَمَسّ سقفَ الأنماط العام.`).toBeLessThanOrEqual(EDITOR_CSS_BUDGET_KB);
   });
 });

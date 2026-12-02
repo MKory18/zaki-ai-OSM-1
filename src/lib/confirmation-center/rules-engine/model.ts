@@ -144,6 +144,15 @@ export interface EngineDocument {
    * `release` (RE2e) — «نزول المتراكم تلقائي بوقت وعدد»: every local day, from `time`, the old cancellations waiting on «ملغاة سابقاً» are raised oldest-first, at most `max` a day. Absent = OFF.
    */
   winback?: WinbackSwitches;
+  /**
+   * THE NEW EDITOR'S SWITCH (RE3a) — `editor.enabled`: `/confirmation/rules` shows the new editor shell instead of the old page. A screen switch only: it changes no rule and no pull.
+   * A document saved before it existed has none, and reads as OFF — the old page, byte for byte.
+   */
+  editor?: EditorSwitch;
+}
+
+export interface EditorSwitch {
+  enabled: boolean;
 }
 
 export interface WinbackSwitches {
@@ -240,6 +249,7 @@ const documentShape = z.strictObject(
     rules: z.array(z.unknown(), { error: 'القواعد لازم تكون قائمة' }).max(ENGINE_LIMITS.rulesMax, { error: 'قواعد كتير' }),
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
+    editor: z.strictObject({ enabled: bool('تشغيل المحرر الجديد لازم يكون صح أو غلط') }, { error: 'شكل مفتاح المحرر الجديد غلط' }).optional(),
     winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional(), release: releaseShape.optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
@@ -587,7 +597,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.editor ? { editor: { enabled: d.editor.enabled } } : {}), ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));
