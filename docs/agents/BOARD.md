@@ -97,7 +97,17 @@ Starts after X3. A reviewer agent that built nothing opens `docs/confirmation-ce
 | RE1b | المحلّل الواحد `resolve` + `sort` + `readEngineDesk` + جدول الـblend بـAGENTS.md | #558 | merged |
 | RE1c | فاحص التعارض + segments + guard (`applyChange`) + بوابة property-based (3000 seed + mutants) | #559 | merged |
 | RE1d | تخزين `rulesEngine` + نسخ/معلّق/رجّع + `rulesEngineOn` + 6 قوالب + بوابة golden | #560 | merged |
-| Phase 2 | سحب + جوبات + بوابة الاسترجاع (PR لحاله، وقفة مراجعة) + حذف pool + إطلاق يومي + اسم الموظفة | — | بانتظار «نفّذ» |
+| RE2g | تعديل اسم الموظفة من صفحتها (`users.edit`، 2–60، audit قبل/بعد) | #562 | merged |
+| RE2a1 | باب المحرك: قراءة/كتابة/فحص/رجّع + مفتاح التشغيل + audit | #563 | merged |
+| RE2a2 | السحب يتبع المحرك للسلال الجديد/المؤجل/لا رد + الترتيب والفلاتر والحصص (WIRED بدليل e2e) | #564 | merged |
+| RE2b | سلتا الاسترجاع جديد/قديم بدل الـstub + مفتاح `winback.pull` | #565 | merged |
+| RE2c | سلك `winbackFlowOn` = flow ON ∧ `winback.rulesOn` (مراجعة المالك) | #566 | merged (بعد موافقة المالك) |
+| RE2f | القاعدة العابرة تنتهي لحالها (job + audit + إشعار) + مدّدها/خلّصها/دايمة | #567 | merged |
+| RE2a3 | الوضع الذكي بالمحرك + خطة «لا رد» فوقها + جملة «خلّصتي حصتك» | #568 | merged |
+| RE2d | طابور الاسترجاع المشترك (`winback.sharedPool`، مطفي) | #570 | merged |
+| RE2e | إطلاق الركام اليومي بوقت وعدد (`winback.release`، مطفي) | #571 | merged |
+| Phase 3 | المحرر البسيط يحلّ مكان `/confirmation/rules` (+ Q1: CSS مفصول للمسار) | — | بانتظار «نفّذ» |
 
 **قرارات المالك 01/12:** Q1 CSS المحرر مفصول للمسار بسقف خاص · قيمة الطلب مضافة (قراءة فقط، ترتيب/فلتر فقط) · سلك `winbackFlowOn` بـPR لحاله OFF افتراضياً مع وقفة مراجعة · A0c: ولا عنصر بالمحرر للزينة — كل عنصر `WIRED` بدليل e2e أو ما بيظهر. **ملاحظة:** المرحلة 1 كلها lib غير موصولة بأي باب أو شاشة؛ كل عناصر الـregistry `PLANNED`.
 
+**تفويض الدمج (أحمد 2/12):** مكتوب بـ`AGENTS.md` «سياسة الدمج». **كل مفاتيح المرحلة 2 مطفية افتراضياً:** `rulesEngine.enabled` · `winback.pull` · `winback.rulesOn` · `winback.sharedPool` · `winback.release`. الكود المنشور بلا أثر على الإنتاج لحد ما المالك يقلب مفتاح (الأبواب: `/api/settings/confirmation-center/rules-engine[/switch]`).
