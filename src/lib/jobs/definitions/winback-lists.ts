@@ -5,6 +5,7 @@ import { bulkAgents } from '../../winback-bulk';
 import { winbackPolicy } from '../../winback-policy';
 import { winbackTakers } from '../../winback-takers';
 import { autoDropForStore } from '../../winback-auto-drop';
+import { releaseBacklogForStore } from '../../winback-backlog-release';
 import { sharedPoolOn } from '../../winback-shared-pool';
 import { activeStores } from './shared';
 
@@ -17,6 +18,9 @@ import { activeStores } from './shared';
  * (3) Only for a store acting under its NEW win-back rules (the confirmation centre, 2.7): the cancelled orders that just reached «after
  * N days» are raised and dealt evenly to whoever takes win-back (`winback-auto-drop.ts`) — and (2) then moves only among them. A store
  * with no new rules is (1) and (2), as it was. A failure of (3) never stops (1) or (2).
+ *
+ * (4) RE2e — only where the owner switched the automatic backlog release ON (a time and an amount): once a local day, from that time, the old cancellations on «ملغاة سابقاً» are
+ * raised oldest-first up to the day's amount (`winback-backlog-release.ts`). OFF by default; the job's name and interval are unchanged.
  */
 export const winbackLists: JobDefinition = {
   name: 'winback-lists',
@@ -26,18 +30,32 @@ export const winbackLists: JobDefinition = {
     let expired = 0;
     let moved = 0;
     let dropped = 0;
+    let released = 0;
+    const notes: string[] = [];
     for (const store of await activeStores()) {
       const scope = { companyId: store.companyId, storeId: store.id };
       expired += await expireLists(db, scope, now);
       let takers: Awaited<ReturnType<typeof winbackTakers>> | null = null;
+      let policy: Awaited<ReturnType<typeof winbackPolicy>> = null;
       try {
-        const policy = await winbackPolicy(db, store.companyId, store.id, now);
+        policy = await winbackPolicy(db, store.companyId, store.id, now);
         if (policy) {
           takers = await winbackTakers(scope, store.country);
           dropped += await autoDropForStore(store, policy, takers, now);
         }
       } catch (error) {
         console.error('winback-lists: the new win-back rules could not run for a store', (error as Error)?.name);
+      }
+      // RE2e: the automatic backlog release (a time and an amount, read on the store's own local clock) — its own switch, OFF by default; a failure here never stops the rest.
+      try {
+        if (policy) {
+          takers ??= await winbackTakers(scope, store.country);
+          const out = await releaseBacklogForStore(store, policy, takers, now);
+          released += out.released;
+          if (out.noteAr) notes.push(out.noteAr);
+        }
+      } catch (error) {
+        console.error('winback-lists: the backlog release could not run for a store', (error as Error)?.name);
       }
       // RE2d: with the shared pool ON, what is still on a private list keeps expiring into the pool above (the old lists drain by themselves), but nobody is moved
       // from one person to another — the pool is the way an untouched row gets to a colleague.
@@ -55,6 +73,7 @@ export const winbackLists: JobDefinition = {
     }
     const lists = expired + moved ? `رجع ${expired} — انتقل ${moved}` : null;
     const drop = dropped ? `نزل للاسترجاع ${dropped}` : null;
-    return { processed: expired + moved + dropped, detail: [lists, drop].filter(Boolean).join(' — ') || 'ما في شي' };
+    const backlog = released ? `نزل من المتراكم ${released}` : null;
+    return { processed: expired + moved + dropped + released, detail: [lists, drop, backlog, ...notes].filter(Boolean).join(' — ') || 'ما في شي' };
   },
 };

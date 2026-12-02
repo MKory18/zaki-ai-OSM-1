@@ -3,7 +3,7 @@ import type { db } from '../../db';
 import { parseVersionedDocument, versionAt, versionedAfterCancel, versionedAfterSave, type VersionedDocument } from '../../versioned-settings';
 import { mergePending } from './conflicts';
 import { applyChange, type EngineChange, type GuardContext } from './guard';
-import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type EndReason, type EngineDocument, type Rule } from './model';
+import { END_REASON_AR, EMPTY_ENGINE_DOCUMENT, validateEngineDocument, type BacklogRelease, type EndReason, type EngineDocument, type Rule } from './model';
 import type { EngineConflict } from './conflicts';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -106,7 +106,14 @@ export function setWinbackRules(doc: EngineStoreDocument | null, rulesOn: boolea
   // Turning the rules OFF takes the shared pool (which needs them) OFF with them — no dormant switch that wakes up when the rules come back.
   const set = (d: EngineDocument): EngineDocument => ({
     ...d,
-    winback: { ...d.winback, pull: d.winback?.pull ?? false, rulesOn, ...(!rulesOn && d.winback?.sharedPool !== undefined ? { sharedPool: false } : {}) },
+    winback: {
+      ...d.winback,
+      pull: d.winback?.pull ?? false,
+      rulesOn,
+      ...(!rulesOn && d.winback?.sharedPool !== undefined ? { sharedPool: false } : {}),
+      // The backlog release (RE2e) needs the rules too: no dormant switch that wakes up with them. Its time and amount stay stored.
+      ...(!rulesOn && d.winback?.release ? { release: { ...d.winback.release, enabled: false } } : {}),
+    },
   });
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
@@ -122,6 +129,20 @@ export function setWinbackSharedPool(doc: EngineStoreDocument | null, sharedPool
     return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, sharedPool: true } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
   }
   const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { ...d.winback, pull: d.winback?.pull ?? false, sharedPool } });
+  return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
+}
+
+/**
+ * THE BACKLOG-RELEASE SETTING SET (RE2e) — the same way: at once, in every version, no version added; moves only `winback.release` (the other keys are kept). OFF keeps the stored
+ * time and amount (`{ enabled: false }` flips one flag); ON brings both. A store with nothing stored gets a document only to be turned on.
+ */
+export function setWinbackRelease(doc: EngineStoreDocument | null, release: BacklogRelease, nowMs: number, byUserId: string | null): EngineStoreDocument | null {
+  if (!doc) {
+    if (!release.enabled) return null;
+    const now = new Date(nowMs).toISOString();
+    return { v: 1, current: { ...EMPTY_ENGINE_DOCUMENT, winback: { pull: false, release } }, effectiveAt: now, savedAt: now, byUserId, previous: [] };
+  }
+  const set = (d: EngineDocument): EngineDocument => ({ ...d, winback: { ...d.winback, pull: d.winback?.pull ?? false, release } });
   return { ...doc, current: set(doc.current), previous: doc.previous.map((p) => ({ ...p, rule: set(p.rule) })) };
 }
 
@@ -403,5 +424,10 @@ export function describeChange(before: EngineDocument | null, after: EngineDocum
   }
   const kept = new Set(after.plans.map((p) => p.id));
   for (const p of was.plans) if (!kept.has(p.id)) out.push(`انحذفت الخطة «${p.nameAr}»`);
+  const rel = (d: EngineDocument) => d.winback?.release;
+  if (!same(rel(was), rel(after))) {
+    const r = rel(after);
+    out.push(r ? `${r.enabled ? 'اشتغل' : 'انطفى'} نزول المتراكم تلقائي: الساعة ${r.time}، لحد ${r.max} طلب باليوم` : 'انشال نزول المتراكم تلقائي');
+  }
   return out;
 }

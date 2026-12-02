@@ -113,6 +113,8 @@ const ACTION_AR: Record<string, string> = {
   WINBACK_CALLED: 'تسجيل نتيجة اتصال استرجاع',
   WINBACK_OFFER_SELECTED: 'اختيار عرض على طلب استرجاع',
   WINBACK_AUTO_DROPPED: 'نزول طلبات ملغاة للاسترجاع تلقائياً',
+  WINBACK_BACKLOG_RELEASED: 'نزول المتراكم من الملغاة تلقائياً (حسب الوقت والعدد)',
+  WINBACK_RELEASE_CHANGED: 'تغيير إعداد نزول المتراكم تلقائي (وقت، عدد، تشغيل)',
   AGENT_COMMISSION_CHANGED: 'تعديل «حاسبة عمولة الموظفات (تقدير)»',
   CALL_PROOF_REFUSED: 'رفض تسجيل «لا يرد» لأنه ما في ضغطة «اتصال» مسجّلة (أو ما مرّت 30 ثانية)',
   WALLET_TRANSFER: 'تحويل بين محافظ', WALLET_MOVEMENT_RECORDED: 'تسجيل حركة محفظة', WALLET_MOVEMENT_REVERSED: 'عكس حركة محفظة',

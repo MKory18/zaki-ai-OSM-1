@@ -13,7 +13,7 @@ import { vi } from 'vitest';
 import type { SessionUser } from '@/types/auth';
 import { CENTER_SETTINGS_TODAY, type CenterSettings } from '../settings-model';
 import { memoryDb, type MemoryDb, type Row } from '../replay/memory-db';
-import { validateRule, type EngineDocument, type Rule } from './model';
+import { validateRule, type BacklogRelease, type EngineDocument, type Rule } from './model';
 
 const stage = vi.hoisted(() => ({ db: null as unknown as Record<string, unknown>, actor: '', ids: { companyId: '', storeId: '' }, agents: [] as string[] }));
 
@@ -90,6 +90,8 @@ export class World {
   /** The win-back rules switch and the shared-pool switch (RE2d proofs); null = the key is not in the document at all. */
   private winbackRules: boolean | null = null;
   private sharedPool: boolean | null = null;
+  /** The automatic backlog release's setting (RE2e proofs); null = the key is not in the document at all. */
+  private release: BacklogRelease | null = null;
   private customers = 0;
   private channels = new Map<string, string>();
 
@@ -119,15 +121,22 @@ export class World {
     vi.setSystemTime(this.now);
     const { storeId, companyId } = this.ids;
     const doc =
-      (this.engine || this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null) &&
+      (this.engine || this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null || this.release !== null) &&
       ({
         version: 1,
         enabled: this.engine?.enabled ?? false,
         rules: this.engine?.rules ?? [],
         plans: [],
         assignments: (this.engine?.assignments ?? []).map((a) => ({ id: `as-${a.ruleId}`, ...a })),
-        ...(this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null
-          ? { winback: { pull: this.winbackPull ?? false, ...(this.winbackRules !== null ? { rulesOn: this.winbackRules } : {}), ...(this.sharedPool !== null ? { sharedPool: this.sharedPool } : {}) } }
+        ...(this.winbackPull !== null || this.winbackRules !== null || this.sharedPool !== null || this.release !== null
+          ? {
+              winback: {
+                pull: this.winbackPull ?? false,
+                ...(this.winbackRules !== null ? { rulesOn: this.winbackRules } : {}),
+                ...(this.sharedPool !== null ? { sharedPool: this.sharedPool } : {}),
+                ...(this.release !== null ? { release: this.release } : {}),
+              },
+            }
           : {}),
       } satisfies EngineDocument);
     this.mem.row('company', companyId).settings = JSON.stringify({
@@ -165,6 +174,12 @@ export class World {
   /** The shared-pool switch (`winback.sharedPool`) alone. */
   switchSharedPool(on: boolean): void {
     this.sharedPool = on;
+    this.save();
+  }
+
+  /** The automatic backlog release (`winback.release`) alone: a time (store-local `HH:mm`) and a daily amount. */
+  switchRelease(release: BacklogRelease | null): void {
+    this.release = release;
     this.save();
   }
 
