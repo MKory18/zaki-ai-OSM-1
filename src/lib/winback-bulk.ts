@@ -197,9 +197,10 @@ export const CANDIDATE_SELECT = {
   items: { select: { productId: true, quantity: true, freeQuantity: true }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.OrderSelect;
 
-/** The candidates of a where (the pool's ready view and the filters), newest first. */
-export async function readCandidates(where: Prisma.OrderWhereInput, take: number = BULK_SCAN): Promise<BulkCandidate[]> {
-  const rows = await db.order.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take, select: CANDIDATE_SELECT });
+/** The candidates of a where (the pool's ready view and the filters), newest first — or, asked for, oldest first (the list page's own order; RE2e's backlog release). */
+export async function readCandidates(where: Prisma.OrderWhereInput, take: number = BULK_SCAN, order: 'newest' | 'oldest' = 'newest'): Promise<BulkCandidate[]> {
+  const direction = order === 'oldest' ? 'asc' : 'desc';
+  const rows = await db.order.findMany({ where, orderBy: [{ createdAt: direction }, { id: direction }], take, select: CANDIDATE_SELECT });
   return (rows as unknown as OrderRow[]).map(toCandidate);
 }
 

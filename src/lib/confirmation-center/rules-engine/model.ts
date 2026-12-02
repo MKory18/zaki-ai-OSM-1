@@ -140,7 +140,8 @@ export interface EngineDocument {
    * THE WIN-BACK SWITCHES (RE2b…): each its own, default OFF, independent of `enabled`. A document saved before they existed has none, and reads as all OFF.
    * `pull` — «لما الطابور يفضى طلبات جديدة اوتوماتيكي ينزل طلبات استرجاع».
    * `rulesOn` (RE2c) — «قواعد الاسترجاع الجديدة بتشتغل»: the store's saved win-back rules act (auto-drop, offer pricing, card, final close). Absent = OFF.
-   * `sharedPool` (RE2d) — «ما في قوايم شخصية»: the win-back orders the auto-drop raises go to the SHARED pool (the win-back pull's), not to a person's private list, and the 3-day expiry / full-shift move do not apply to them. Absent = OFF = today's private lists. RE2e adds its own key.
+   * `sharedPool` (RE2d) — «ما في قوايم شخصية»: the win-back orders the auto-drop raises go to the SHARED pool (the win-back pull's), not to a person's private list, and the 3-day expiry / full-shift move do not apply to them. Absent = OFF = today's private lists.
+   * `release` (RE2e) — «نزول المتراكم تلقائي بوقت وعدد»: every local day, from `time`, the old cancellations waiting on «ملغاة سابقاً» are raised oldest-first, at most `max` a day. Absent = OFF.
    */
   winback?: WinbackSwitches;
 }
@@ -149,7 +150,16 @@ export interface WinbackSwitches {
   pull: boolean;
   rulesOn?: boolean;
   sharedPool?: boolean;
+  release?: BacklogRelease;
 }
+
+/** The automatic backlog release's setting (RE2e): `time` is the STORE's local clock, `HH:mm`; `max` is the most orders raised in one local day. */
+export interface BacklogRelease {
+  enabled: boolean;
+  time: string;
+  max: number;
+}
+export const RELEASE_MAX_LIMIT = 500;
 
 export type Check<T> = { ok: true; value: T } | { ok: false; field: string; errorAr: string };
 
@@ -211,6 +221,18 @@ const planShape = z.strictObject(
   { id, nameAr, enabled: bool('التفعيل لازم يكون صح أو غلط'), ruleIds: ids('قائمة قواعد الخطة غلط', ENGINE_LIMITS.rulesMax) },
   { error: 'شكل الخطة غلط' }
 );
+const releaseShape = z.strictObject(
+  {
+    enabled: bool('تشغيل نزول المتراكم لازم يكون صح أو غلط'),
+    time: z.string({ error: 'وقت النزول لازم يكون نص بصيغة ساعة:دقيقة' }).regex(TIME, { error: 'وقت النزول لازم يكون بصيغة ساعة:دقيقة مثل 09:30' }),
+    max: z
+      .number({ error: 'عدد النزول اليومي لازم يكون رقم' })
+      .int({ error: 'عدد النزول اليومي لازم يكون رقم صحيح' })
+      .min(1, { error: 'عدد النزول اليومي لازم يكون 1 على الأقل' })
+      .max(RELEASE_MAX_LIMIT, { error: `عدد النزول اليومي ما بيزيد عن ${RELEASE_MAX_LIMIT}` }),
+  },
+  { error: 'شكل نزول المتراكم غلط' }
+);
 const documentShape = z.strictObject(
   {
     version: z.literal(1, { error: 'نسخة المستند مش معروفة' }),
@@ -218,7 +240,7 @@ const documentShape = z.strictObject(
     rules: z.array(z.unknown(), { error: 'القواعد لازم تكون قائمة' }).max(ENGINE_LIMITS.rulesMax, { error: 'قواعد كتير' }),
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
-    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
+    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional(), release: releaseShape.optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
 );
@@ -533,6 +555,8 @@ function wrap<T>(read: () => T): Check<T> {
   }
 }
 
+/** The backlog release's setting as the switch door receives it (Arabic refusal, same shape as the document's). */
+export const validateBacklogRelease = (input: unknown): Check<BacklogRelease> => wrap(() => structural(releaseShape, input, 'winbackRelease'));
 export const validateRule = (input: unknown): Check<Rule> => wrap(() => readRule(input, ''));
 export const validateAssignment = (input: unknown): Check<Assignment> => wrap(() => readAssignment(input, ''));
 export const validatePlan = (input: unknown): Check<Plan> => wrap(() => readPlan(input, ''));
@@ -563,7 +587,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }) } } : {}) };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));
