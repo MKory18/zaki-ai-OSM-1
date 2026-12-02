@@ -1,0 +1,148 @@
+import type { Condition, Limits, OrderingStack, Quota, Rule, Schedule, Selection, When } from '@/lib/confirmation-center/rules-engine/model';
+import { bucketByKey, eventByKey, fieldByKey, operatorByKey, sortPieceByKey, type BucketKey } from '@/lib/confirmation-center/rules-engine/registry';
+
+/**
+ * ═══════════════════════════════════════════════════════════════════════
+ * `describeRule` — a rule as ONE Arabic sentence in the page's Jordanian voice (RE3b; pure). Used by the library cards and «القاعدة بالمختصر».
+ *
+ *   «{متى}: {مين} {شو}  · {الشروط} · {العدد} · {الترتيب} · مرة وحدة»
+ *
+ * Names are INJECTED (`Names`): a rule holds no person, so the sentence only knows who when the caller says — and nothing here knows a real name.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
+
+export interface Names {
+  /** Display names of the employees who take the rule. */
+  users?: readonly string[];
+  /** Display names of the roles who take it. */
+  roles?: readonly string[];
+}
+
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
+/** The short noun of each bucket inside a sentence. */
+const NOUN: Record<BucketKey, string> = { NEW: 'جديد', DEFERRED_DUE: 'مؤجّل', NO_ANSWER_DUE: 'لا رد', WINBACK_NEW: 'استرجاع جديد', WINBACK_OLD: 'استرجاع قديم', RETURNS: 'مرتجع', ISSUES: 'مشاكل' };
+
+/** «16:00» → «4», «14:30» → «2:30». */
+export function clockOf(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}${m === 0 ? '' : `:${String(m).padStart(2, '0')}`}`;
+}
+const join = (xs: readonly string[]): string => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join('، ')} و${xs[xs.length - 1]}`);
+const range = (from: string, to: string): string => `من ${clockOf(from)} لـ${clockOf(to)}`;
+
+function minutesOf(m: number): string {
+  if (m > 0 && m % 1440 === 0) return m === 1440 ? 'يوم' : m === 2880 ? 'يومين' : `${m / 1440} أيام`;
+  if (m > 0 && m % 60 === 0) return m === 60 ? 'ساعة' : m === 120 ? 'ساعتين' : `${m / 60} ساعات`;
+  return `${m} دقيقة`;
+}
+
+function schedulePhrase(s: Schedule): string {
+  const at = (t?: string) => (t ? [`الساعة ${clockOf(t)}`] : []);
+  const days = (w?: number[]) => (w && w.length > 0 ? [`كل ${join(w.map((d) => DAYS[d]))}`] : []);
+  switch (s.kind) {
+    case 'RECURRING':
+      return [...(s.weekdays.length > 0 ? days(s.weekdays) : ['كل يوم']), ...(s.window ? [range(s.window.from, s.window.to)] : [])].join(' ');
+    case 'ONCE':
+      return [s.date, ...at(s.at)].join(' ');
+    case 'RANGE':
+      return [`من ${s.from} لـ${s.to}`, ...days(s.weekdays), ...(s.window ? [range(s.window.from, s.window.to)] : [])].join(' ');
+    case 'RELATIVE': {
+      const day = s.unit === 'DAY' ? (s.offset === 0 ? 'اليوم' : s.offset === 1 ? 'بكرا' : s.offset === 2 ? 'بعد بكرا' : `بعد ${s.offset} أيام`) : s.offset === 0 ? 'هالأسبوع' : s.offset === 1 ? 'الأسبوع الجاي' : `بعد ${s.offset} أسابيع`;
+      return [day, ...at(s.at), ...(s.window ? [range(s.window.from, s.window.to)] : [])].join(' ');
+    }
+  }
+}
+
+function whenPhrase(w: When): string {
+  if (w.kind === 'SCHEDULE') return schedulePhrase(w.schedule);
+  const event = eventByKey(w.event);
+  return `${event?.labelAr ?? w.event}${w.threshold === undefined ? '' : ` ${w.threshold}`}`;
+}
+
+function conditionPhrase(c: Condition): string {
+  const field = fieldByKey(c.field);
+  const op = operatorByKey(c.operator);
+  const list = Array.isArray(c.value) ? c.value : [c.value];
+  const shown = list.map((v) => String(field?.values?.find((o) => o.value === v)?.labelAr ?? v));
+  if (c.field === 'order.age' && typeof c.value === 'number') {
+    if (c.operator === 'gte' || c.operator === 'gt' || c.operator === 'olderThan') return `أقدم من ${minutesOf(c.value)}`;
+    if (c.operator === 'lte' || c.operator === 'lt' || c.operator === 'newerThan') return `أحدث من ${minutesOf(c.value)}`;
+  }
+  return `${field?.labelAr ?? c.field} ${op?.labelAr ?? c.operator} ${c.operator === 'between' ? shown.join(' و') : join(shown)}`;
+}
+
+const filterPhrases = (s: Selection): string[] => s.items.map((i) => ('op' in i ? `(${i.items.map((x) => ('op' in x ? '…' : conditionPhrase(x))).join(i.op === 'AND' ? ' و' : ' أو ')})` : conditionPhrase(i)));
+
+const quotaText = (q: Quota): string => (q === 'UNLIMITED' ? 'بلا حد' : String(q));
+
+/** «100 جديد و20 استرجاع، والباقي بلا حد»: the numbers per bucket; two buckets with the same number read as one. */
+function perBucketPhrase(perBucket: NonNullable<Limits['perBucket']>, pulled: readonly BucketKey[]): string {
+  const keys = pulled.length > 0 ? pulled : (Object.keys(perBucket) as BucketKey[]);
+  const numbers = keys.flatMap((k) => (typeof perBucket[k] === 'number' ? [{ key: k, n: perBucket[k] as number }] : []));
+  const winbackSame = numbers.filter((x) => x.key === 'WINBACK_NEW' || x.key === 'WINBACK_OLD');
+  const merged = winbackSame.length === 2 && winbackSame[0].n === winbackSame[1].n;
+  const parts: string[] = [];
+  for (const { key, n } of numbers) {
+    if (merged && key === 'WINBACK_OLD') continue;
+    parts.push(`${n} ${merged && key === 'WINBACK_NEW' ? 'استرجاع' : NOUN[key]}`);
+  }
+  const rest = keys.length > numbers.length && numbers.length > 0;
+  return `${join(parts)}${rest ? '، والباقي بلا حد' : ''}`;
+}
+
+const LIMIT_AR: Record<'perRun' | 'perHour' | 'perDay' | 'perAgent' | 'handAtOnce', string> = { perRun: 'بالتشغيلة', perHour: 'بالساعة', perDay: 'باليوم', perAgent: 'للموظفة', handAtOnce: 'بإيدها' };
+
+function limitPhrases(l: Limits): string[] {
+  const out: string[] = [];
+  if (l.count !== undefined) out.push(`${l.count} طلب`);
+  for (const k of ['perRun', 'perHour', 'perDay', 'perAgent', 'handAtOnce'] as const) if (l[k] !== undefined) out.push(`${quotaText(l[k] as Quota)} ${LIMIT_AR[k]}`);
+  return out;
+}
+
+function stackPhrase(stack: OrderingStack | undefined): string | null {
+  if (!stack) return null;
+  if (stack.none) return 'بلا ترتيب';
+  const on = stack.pieces.filter((p) => p.on).map((p) => {
+    const get = (k: string) => String(p.params[k] ?? '');
+    switch (p.piece) {
+      case 'TIME_WINDOW':
+        return `طلبات ${range(get('from'), get('to'))} أول`;
+      case 'FRESH_UNDER':
+        return `الطازج (أقل من ${get('minutes')} دقيقة) أول`;
+      case 'LATE_RETRY_SHARE':
+        return `${get('percent')}% للإعادات المتأخرة`;
+      case 'PROMISED_TIME':
+        return 'الموعد الموعود أول';
+      default:
+        return sortPieceByKey(p.piece)?.labelAr ?? p.piece;
+    }
+  });
+  return on.length > 0 ? on.join(' ثم ') : null;
+}
+
+function whoPhrase(names?: Names): { text: string; plural: boolean } {
+  const users = (names?.users ?? []).map((n) => `موظفة ${n}`);
+  const roles = (names?.roles ?? []).map((n) => `الدور ${n}`);
+  const all = [...users, ...roles];
+  return { text: all.join(' و'), plural: all.length > 1 };
+}
+
+export function describeRule(rule: Rule, names?: Names): string {
+  const pull = rule.then.find((a) => a.action === 'PULL');
+  const buckets = ((pull?.buckets as BucketKey[] | undefined) ?? []).filter((b) => bucketByKey(b));
+  const who = whoPhrase(names);
+  const perBucket = rule.limits.perBucket ? perBucketPhrase(rule.limits.perBucket, buckets) : '';
+  const [one, many] = rule.blend === 'ORDER' ? ['ترتّب', 'يرتّبوا'] : rule.blend === 'ADD' ? ['تسحب كمان', 'يسحبوا كمان'] : rule.blend === 'RESTRICT' ? ['تسحب بس', 'يسحبوا بس'] : ['تسحب', 'يسحبوا'];
+  const verb = who.plural ? many : one;
+  const what = rule.blend === 'ORDER' ? '' : perBucket !== '' ? perBucket : join(buckets.map((b) => NOUN[b]));
+  const head = [who.text, perBucket !== '' || (rule.blend === 'ORDER' && who.text === '') ? '' : verb, what].filter((x) => x !== '').join(' ');
+  const rest = [
+    ...(rule.filters ? filterPhrases(rule.filters) : []),
+    ...limitPhrases(rule.limits),
+    ...(stackPhrase(pull?.stack as OrderingStack | undefined) ? [stackPhrase(pull?.stack as OrderingStack | undefined) as string] : []),
+    ...(rule.when.kind === 'SCHEDULE' && (rule.when.schedule.kind === 'ONCE' || rule.when.schedule.kind === 'RELATIVE') ? ['مرة وحدة'] : []),
+    ...(rule.oneOff ? ['عابرة'] : []),
+  ];
+  const body = [head, ...rest].filter((x) => x !== '').join(' · ');
+  return `${whenPhrase(rule.when)}: ${body === '' ? 'ترتيب' : body}`;
+}
