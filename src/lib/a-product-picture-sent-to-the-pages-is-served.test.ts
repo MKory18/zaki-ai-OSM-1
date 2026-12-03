@@ -28,10 +28,11 @@ const { rows, db, readStoredFile } = vi.hoisted(() => {
       if (['in', 'not', 'equals', 'some'].some((k) => k in op)) throw new Error(`unjudged condition on ${field}`);
       return matches(have as Record<string, unknown>, op);
     });
+  const all = (list: () => unknown[]) => vi.fn(async (args: { where: Record<string, unknown> }) => list().filter((r) => matches(r as Record<string, unknown>, args.where)));
   const first = (list: () => unknown[]) => vi.fn(async (args: { where: Record<string, unknown> }) => list().find((r) => matches(r as Record<string, unknown>, args.where)) ?? null);
   return {
     rows,
-    db: { landingPage: { findFirst: vi.fn(async () => null) }, product: { findFirst: first(() => rows.products) }, systemToken: { findFirst: first(() => rows.keys) } },
+    db: { landingPage: { findFirst: vi.fn(async () => null) }, product: { findFirst: first(() => rows.products) }, systemToken: { findMany: all(() => rows.keys) } },
     readStoredFile: vi.fn(),
   };
 });
@@ -104,6 +105,7 @@ describe('and nothing else is opened', () => {
     ['a key of another country', () => { rows.keys = [key({ countryId: 'sy' })]; }],
     ['a key of another store', () => { rows.keys = [key({ countryId: 'jo', storeId: 's2' })]; }],
     ['a key that reads no products', () => { rows.keys = [key({ scopes: '["orders.read"]' })]; }],
+    ['a key whose scopes cannot be read', () => { rows.keys = [key({ scopes: 'products.read' })]; }],
     ['another company’s key', () => { rows.keys = [key({ companyId: 'other' })]; }],
     ['a product that is not on sale', () => { rows.products = [product({ status: 'INACTIVE' })]; }],
     ['a store that is closed', () => { rows.products = [product({}, { status: 'CLOSED' })]; }],

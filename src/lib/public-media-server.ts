@@ -1,5 +1,6 @@
 import { db } from './db';
 import { publicMediaStrict } from './auth-switches';
+import { parseScopes } from './v1/system-token';
 
 /**
  * WHOSE IMAGES ARE PUBLIC, AND WHEN.
@@ -140,10 +141,9 @@ async function handedToAnotherSystem({ owner, file }: MediaRequest): Promise<str
   // The folder must be this company's own: the storage key is built from the product's row.
   if (!product?.store || !product.image?.endsWith(`/api/media/companies/${product.companyId}/products/${owner}/${file}`)) return null;
 
-  const key = await db.systemToken.findFirst({
+  const keys = await db.systemToken.findMany({
     where: {
       companyId: product.companyId,
-      scopes: { contains: '"products.read"' },
       revokedAt: null,
       AND: [
         { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
@@ -151,9 +151,10 @@ async function handedToAnotherSystem({ owner, file }: MediaRequest): Promise<str
         { OR: [{ storeId: null }, { storeId: product.storeId }] },
       ],
     },
-    select: { id: true },
+    select: { scopes: true },
   });
-  return key ? product.companyId : null;
+  // The scopes are read the way the door itself reads them: a list it cannot parse grants nothing.
+  return keys.some((k) => parseScopes(k.scopes).includes('products.read')) ? product.companyId : null;
 }
 
 /** For tests: forget every remembered answer. */

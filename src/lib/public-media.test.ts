@@ -16,7 +16,7 @@ const { db, readStoredFile, verifyPreviewToken } = vi.hoisted(() => ({
     landingPage: { findFirst: vi.fn() },
     product: { findFirst: vi.fn(), findMany: vi.fn() },
     // No key of another system in this world: nothing is handed out beyond the pages and the storefront.
-    systemToken: { findFirst: vi.fn(async () => null) },
+    systemToken: { findMany: vi.fn(async () => []) },
   },
   readStoredFile: vi.fn(),
   verifyPreviewToken: vi.fn(),
