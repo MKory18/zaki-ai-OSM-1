@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const { db } = vi.hoisted(() => ({
-  db: { landingPage: { findFirst: vi.fn() }, product: { findFirst: vi.fn() } },
+  db: { landingPage: { findFirst: vi.fn() }, product: { findFirst: vi.fn() }, systemToken: { findFirst: vi.fn() } },
 }));
 vi.mock('./db', () => ({ db }));
 

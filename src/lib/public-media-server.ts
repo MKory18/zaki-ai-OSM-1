@@ -16,8 +16,12 @@ import { publicMediaStrict } from './auth-switches';
  *    The product's own status does not matter here: the page is public, and
  *    it is showing it.
  *  - on its own (a storefront's catalogue): an ACTIVE product whose store's
- *    storefront is open. Nothing else — a page's images are always asked
- *    for through the page.
+ *    storefront is open. A page's images are always asked for through the
+ *    page.
+ *  - handed to another system (the landing door sends each product's main
+ *    picture to pages on another domain): that one file, while the product
+ *    is ACTIVE, its store ACTIVE and real, and a live key that reads
+ *    products sees the store — whether or not this storefront is open.
  *
  * Anything else — a draft, an image no public page shows, a closed shop, a
  * store's folder of logos past and present — stays private, with no
@@ -45,7 +49,7 @@ export async function publicMediaCompany(req: MediaRequest): Promise<string | nu
   const hit = key ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < TTL_MS) return hit.company;
 
-  const company = req.via ? await shownByPage(req) : await publicOnItsOwn(req);
+  const company = req.via ? await shownByPage(req) : ((await publicOnItsOwn(req)) ?? (await handedToAnotherSystem(req)));
 
   if (key) {
     if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
@@ -117,6 +121,39 @@ async function publicOnItsOwn({ owner, file }: MediaRequest): Promise<string | n
     if (!refs.some((t) => typeof t === 'string' && t.includes(file))) return null;
   }
   return product.companyId;
+}
+
+/**
+ * THE PICTURE ANOTHER SYSTEM WAS HANDED. `/api/v1/landing/products` sends a product's main picture as
+ * `/api/public/media/<folder>/<file>` for pages on another domain. A store that sells through those pages alone has this
+ * system's storefront shut, so the rule above answered 404 to every one of their visitors.
+ *
+ * Only that file: the one `product.image` names now — never the rest of the folder. Found by the picture and not by the
+ * folder's id, because a copied product shows the original's. And only while a key that is neither stopped nor expired,
+ * reads products and sees this store exists: with no such key nobody was handed it.
+ */
+async function handedToAnotherSystem({ owner, file }: MediaRequest): Promise<string | null> {
+  const product = await db.product.findFirst({
+    where: { status: 'ACTIVE', image: { endsWith: `/products/${owner}/${file}` }, store: { status: 'ACTIVE', isTest: false } },
+    select: { companyId: true, image: true, storeId: true, store: { select: { countryId: true } } },
+  });
+  // The folder must be this company's own: the storage key is built from the product's row.
+  if (!product?.store || !product.image?.endsWith(`/api/media/companies/${product.companyId}/products/${owner}/${file}`)) return null;
+
+  const key = await db.systemToken.findFirst({
+    where: {
+      companyId: product.companyId,
+      scopes: { contains: '"products.read"' },
+      revokedAt: null,
+      AND: [
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+        { OR: [{ countryId: null }, { countryId: product.store.countryId }] },
+        { OR: [{ storeId: null }, { storeId: product.storeId }] },
+      ],
+    },
+    select: { id: true },
+  });
+  return key ? product.companyId : null;
 }
 
 /** For tests: forget every remembered answer. */
