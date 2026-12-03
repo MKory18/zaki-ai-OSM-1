@@ -30,7 +30,7 @@ import { logDeskRefusal } from '@/lib/desk-refusals';
 import {
   TwinConfirmedRefusal, guardConfirmAgainstTwins, recordTwinAcknowledged, twinConfirmedBody, type ConfirmedTwin,
 } from '@/lib/confirmed-twin';
-import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor, WINBACK_NO_ANSWER_ATTEMPT_AR } from '@/lib/winback-confirm-guard';
+import { answerWinbackPriceRefusal, assertWinbackConfirmPrice, winbackRulesFor } from '@/lib/winback-confirm-guard';
 
 /**
  * With «جدول المحاولات» on, the two no-answer close codes (`NO_ANSWER_CLOSE_REASONS`) are reasons only the system writes (the contact door closes at the fifth COUNTED attempt over two days, in its own transaction):
@@ -317,23 +317,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         return NextResponse.json({ error: 'إجراء غير معروف' }, { status: 400 });
     }
 
-    /*
-     * ── A WIN-BACK UNDER ITS STORE'S NEW RULES (the confirmation centre, 2.5-D) ──
-     *
-     * Three ways it ends for her: «تأكيد» (only on an offer the server priced — asked inside the confirming transaction below), an
-     * appointment (this door, as any date), or «لا يرد», which is FINAL and is the contact door's alone: it writes the attempt and ends
-     * the order in one transaction. So no side door here — not a status move to «لا يرد», not a date whose reason is «لا يرد».
-     * Null for every other order (nothing is read) and while the rules are not acting.
-     */
+    // A win-back under its store's new rules: «تأكيد» is only on an offer the server priced — asked inside the confirming transaction below. Null for every other order.
     const winbackRules = await winbackRulesFor(db, companyId, order, now);
-    if (winbackRules && !TERMINAL_CONFIRMATION_STATUSES.includes(from)) {
-      if (action === 'contact_result' && target === 'NO_ANSWER') {
-        return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
-      }
-      if (nextFollowUpAt && followUpReason === 'NO_ANSWER') {
-        return NextResponse.json({ error: WINBACK_NO_ANSWER_ATTEMPT_AR, errorAr: WINBACK_NO_ANSWER_ATTEMPT_AR, code: 'WINBACK_NO_ANSWER_IS_FINAL' }, { status: 409 });
-      }
-    }
 
     // Follow-up scheduling validation (POSTPONED / FOLLOW_UP_REQUIRED / future contact)
     const followUpDate: Date | null = null;

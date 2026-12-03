@@ -8,6 +8,7 @@ import { CLAIM_CAPS, capLoad, ownedCounts, returnsLimits, returnsModeOn } from '
 import { db } from '@/lib/db';
 import { dayRange, localDay, systemNumbers } from '@/lib/eod-report';
 import { requireContext } from '@/lib/geo-context';
+import { sharedWinbackWaiting } from '@/lib/winback-waiting';
 import { buildStrip } from './build';
 import type { StripResponse } from '@/components/confirmation/distribution/strip/types';
 
@@ -77,10 +78,13 @@ export async function GET() {
     }
 
     const local = zonedParts(now, tz);
+    // The store's queue, not a person's figure: how many win-backs wait in the shared bucket (the owner, 2/12). Absent when unreadable.
+    const winbackWaiting = await sharedWinbackWaiting({ companyId, storeId }, country, now);
     const body: StripResponse = {
       agents: buildStrip({ settings, desk, onDutyIds, minute: local.hour * 60 + local.minute, pairedIds, numbers }),
       numbersShown,
       day,
+      ...(winbackWaiting === undefined ? {} : { winbackWaiting }),
     };
     return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

@@ -75,7 +75,7 @@ function pickedThree() {
   state.order = {
     id: 'w1', companyId: 'c1', storeId: 's1', orderNumber: 'ORD-9', version: 4, confirmationStatus: 'NEW', shippingStatus: 'NOT_READY',
     claimedById: 'u1', claimedAt: new Date('2026-11-30T08:00:00Z'), lockedById: null, lockExpiresAt: null, regionId: 'r1', customerId: 'cu1',
-    productId: 'p1', replacesOrderId: 'old1', shippingBatchId: null, nextFollowUpAt: null, followUpStatus: null, confirmedAt: null,
+    productId: 'p1', replacesOrderId: 'old1', winbackListAt: new Date('2026-11-30T07:00:00Z'), shippingBatchId: null, nextFollowUpAt: null, followUpStatus: null, confirmedAt: null,
     winbackListUserId: 'u1', moderatorId: null, currency: 'USD', discountAmount: 0, totalAmount: 25, deliveryFee: null, shippingCost: 0,
     priceIncludesDelivery: true,
     winbackTerms: { v: 1, reason: 'PRICE_TOO_HIGH', returned: false, productId: 'p1', selected: { offerId: 'o3', price: 25, at: '2026-11-30T09:00:00Z', byId: 'u1' } },
@@ -176,19 +176,15 @@ describe('a win-back is confirmed only on the offer she picked, at the server’
   });
 });
 
-describe('«لا يرد» on a win-back has one door: the attempt that ends it', () => {
-  it('NEGATIVE: not a status move to «لا يرد»', async () => {
-    const res = await press({ action: 'contact_result', result: 'NO_ANSWER', expectedVersion: 4 });
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('WINBACK_NO_ANSWER_IS_FINAL');
-    expect(state.writes).toEqual([]);
-  });
-
-  it('NEGATIVE: not an appointment whose reason is «لا يرد»', async () => {
-    const res = await press({ action: 'schedule_follow_up', nextFollowUpAt: new Date(Date.now() + 86_400_000).toISOString(), followUpReason: 'NO_ANSWER', expectedVersion: 4 });
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('WINBACK_NO_ANSWER_IS_FINAL');
-    expect(state.writes).toEqual([]);
+describe('«لا يرد» on a win-back is every order’s (the owner, 3/12): no door of its own', () => {
+  it('a status move to «لا يرد» is taken, as on any order — with the store’s win-back rules acting or not', async () => {
+    for (const acting of [RULES, null]) {
+      state.writes = [];
+      policy.winbackPolicy.mockResolvedValue(acting);
+      const res = await press({ action: 'contact_result', result: 'NO_ANSWER', expectedVersion: 4 });
+      expect(res.status).toBe(200);
+      expect(state.writes[0]).toMatchObject({ confirmationStatus: 'NO_ANSWER' });
+    }
   });
 
   it('an appointment the customer asked for waits as «مؤجل»', async () => {

@@ -250,6 +250,8 @@ describe('the desk answers exactly what osm/main answered', () => {
     for (const name of Object.keys(SCENARIOS)) {
       arrange(name);
       const d = await desk(name);
+      // The type badge on every held card (the owner, 2/12) is newer than the recorded main: left out of the comparison, held by its own tests.
+      for (const row of [...((d.work as Rec[] | undefined) ?? []), ...((d.noAnswer as Rec[] | undefined) ?? [])]) delete row.typeBadge;
       if (!SCENARIOS[name].big) out[name] = d;
       else {
         const { work, noAnswer, closedToday, confirmed, serverNow, ...rest } = d as { work: Rec[]; noAnswer: Rec[]; closedToday: Rec[]; confirmed: unknown; serverNow: string };

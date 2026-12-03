@@ -41,6 +41,10 @@ function tri(row: Row, where: Row): Tri {
     Object.entries(where).map(([key, cond]): Tri => {
       if (key === 'AND') return all((cond as Row[]).map((w) => tri(row, w)));
       if (key === 'OR') return any((cond as Row[]).map((w) => tri(row, w)));
+      if (key === 'NOT') {
+        const inner = tri(row, cond as Row);
+        return inner === null ? null : !inner;
+      }
       const value = row[key] ?? null;
       if (cond === null) return value === null;
       if (cond instanceof Date) return value === null ? null : (value as Date).getTime() === cond.getTime();

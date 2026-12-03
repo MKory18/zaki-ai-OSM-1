@@ -20,6 +20,8 @@ interface Relation {
   many: boolean;
   /** many: the child's column holding the parent's id · one: the parent's column holding the child's id. */
   key: string;
+  /** A one-to-one read from the other side: the CHILD's column holds the parent's id, and at most one row answers. */
+  inverse?: boolean;
 }
 
 interface Model {
@@ -30,12 +32,13 @@ interface Model {
 
 const many = (table: string, key: string): Relation => ({ table, many: true, key });
 const one = (table: string, key: string): Relation => ({ table, many: false, key });
+const soleChild = (table: string, key: string): Relation => ({ table, many: false, key, inverse: true });
 const cols = (names: string, defaults: Row = {}): Row => ({ ...Object.fromEntries(names.split(' ').map((n) => [n, null])), ...defaults });
 
 const MODELS: Record<string, Model> = {
   order: {
     columns: cols(
-      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId',
+      'id companyId storeId orderNumber merchantRef customerId createdAt productId channelId regionId totalAmount currency deliveryAddress claimedById claimedAt currentOwnerId assignedToId assignedAt postponedUntil nextFollowUpAt postponePreferredTime followUpReason followUpStatus rejectionReason confirmedById moderatorId createdById replacesOrderId shippedAt shippingBatchId trackingNumber labelPrintedAt winbackListAt winbackListUserId winbackListSince source offerId quantity freeQuantity sellingPrice discountAmount deliveryFee shippingCost priceIncludesDelivery estimatedCostOfGoods winbackTerms productNameSnapshot deliveryFailureReason returnReason confirmedAt postponeCount customerNotes updatedAt',
       { signatureStatus: 'UNSIGNED', version: 1, status: 'NEW', confirmationStatus: 'NEW', shippingStatus: 'NOT_READY' }
     ),
     relations: {
@@ -48,6 +51,14 @@ const MODELS: Record<string, Model> = {
       channel: one('orderChannel', 'channelId'),
       assignee: one('user', 'assignedToId'),
       customer: one('customer', 'customerId'),
+      replaces: one('order', 'replacesOrderId'),
+      // «طلباتي» prints these on every card.
+      notes: many('orderNote', 'orderId'),
+      moderator: one('user', 'moderatorId'),
+      createdBy: one('user', 'createdById'),
+      region: one('region', 'regionId'),
+      store: one('store', 'storeId'),
+      returnReceipt: soleChild('returnReceipt', 'orderId'),
     },
   },
   orderContactAttempt: {
@@ -58,18 +69,22 @@ const MODELS: Record<string, Model> = {
   orderStatusLog: { columns: cols('id companyId orderId statusType previousValue newValue changedById changedByRole note createdAt'), relations: { order: one('order', 'orderId') } },
   orderActivity: { columns: cols('id companyId orderId userId action previousStatus newStatus metadata createdAt'), relations: { order: one('order', 'orderId') } },
   orderIssue: { columns: cols('id companyId orderId status createdAt'), relations: { order: one('order', 'orderId') } },
-  orderItem: { columns: cols('id orderId productId productName quantity freeQuantity lineTotal variantSummary') },
+  orderItem: { columns: cols('id companyId orderId productId productName quantity freeQuantity unitPrice discountShare lineTotal addedById addedStage variantSummary createdAt reservedQty') },
+  orderNote: { columns: cols('id companyId orderId authorId kind body createdAt') },
+  /** The win-back price at the pick asks which products are live. */
+  product: { columns: cols('id companyId storeId status') },
   orderAddOn: { columns: cols('id orderId productId productName quantity total') },
-  orderChannel: { columns: cols('id kind') },
+  orderChannel: { columns: cols('id kind name') },
   returnReceipt: { columns: cols('id companyId orderId inspectedAt') },
-  customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt') },
+  region: { columns: cols('id name') },
+  customer: { columns: cols('id fullName phone rawPhone city address winbackNeverAt totalOrders') },
   /** The auto-drop reads only the order prefix of the store's country (RE2d proof). */
   country: { columns: cols('id orderPrefix') },
   /** The backlog release's day ledger reads its own audit lines (RE2e proof). */
   auditLog: { columns: cols('id companyId userId action entity entityId previousData newData createdAt') },
   notification: { columns: cols('id companyId storeId userId type title message titleAr messageAr link entity entityId severity data metadata isRead createdAt priority dedupeKey') },
   company: { columns: cols('id settings') },
-  store: { columns: cols('id countryId') },
+  store: { columns: cols('id countryId isTest') },
   user: { columns: cols('id companyId name role status shiftStart shiftEnd restDays') },
   attendanceMark: { columns: cols('id companyId userId kind at createdAt') },
   confirmationRule: {
@@ -127,6 +142,7 @@ export function memoryDb(options: MemoryOptions = {}) {
 
   function related(row: Row, rel: Relation): Row[] {
     if (rel.many) return childRows(rel.table, rel.key, row.id);
+    if (rel.inverse) return childRows(rel.table, rel.key, row.id).slice(0, 1);
     const hit = row[rel.key] === null ? undefined : byId.get(rel.table)!.get(row[rel.key]);
     return hit ? [hit] : [];
   }
@@ -380,6 +396,22 @@ export function memoryDb(options: MemoryOptions = {}) {
       return hit ? projected(table, hit, ask) : null;
     },
     count: async (ask: Ask = {}) => search(table, ask).length,
+    /** «طلباتي» groups the call lines per order: how many (`_count._all`) and the first (`_min`). Nothing else is asked. */
+    groupBy: async (ask: { by: string[]; where?: Row; _count?: { _all: true }; _min?: Row }) => {
+      for (const key of Object.keys(ask)) if (!['by', 'where', '_count', '_min'].includes(key)) fault(`unknown query argument ${table}.${key}`);
+      const mins = Object.keys(ask._min ?? {});
+      for (const field of [...ask.by, ...mins]) if (!(field in modelOf(table).columns)) fault(`group by unknown column ${table}.${field}`);
+      const groups = new Map<string, Row[]>();
+      for (const row of search(table, { where: ask.where })) {
+        const key = JSON.stringify(ask.by.map((f) => row[f]));
+        groups.set(key, [...(groups.get(key) ?? []), row]);
+      }
+      return [...groups.values()].map((rows) => ({
+        ...Object.fromEntries(ask.by.map((f) => [f, rows[0][f]])),
+        ...(ask._count ? { _count: { _all: rows.length } } : {}),
+        ...(ask._min ? { _min: Object.fromEntries(mins.map((f) => [f, rows.map((r) => r[f]).filter((v) => v !== null).sort((a, b) => (comparable(a) as number) - (comparable(b) as number))[0] ?? null])) } : {}),
+      }));
+    },
     create: async (ask: { data: Row; include?: Row; select?: Row }) => projected(table, insert(table, ask.data), ask),
     createMany: async (ask: { data: Row | Row[] }) => {
       const rows = ([] as Row[]).concat(ask.data);
@@ -390,6 +422,15 @@ export function memoryDb(options: MemoryOptions = {}) {
       const hit = search(table, { where: ask.where })[0] ?? fault(`update of a missing ${table}`);
       write(table, hit, ask.data);
       return projected(table, hit, ask);
+    },
+    deleteMany: async (ask: { where?: Row }) => {
+      const hits = search(table, { where: ask.where });
+      for (const hit of hits) {
+        tables.get(table)!.splice(tables.get(table)!.indexOf(hit), 1);
+        byId.get(table)!.delete(hit.id);
+      }
+      if (hits.length) children.clear();
+      return { count: hits.length };
     },
     updateMany: async (ask: { where?: Row; data: Row }) => {
       const hits = search(table, { where: ask.where });

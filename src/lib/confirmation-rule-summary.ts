@@ -13,6 +13,9 @@ import { returnsSwitch } from './no-answer-returns-switch';
 import { QUEUE_PRIORITY } from './queue-priority';
 import { QUEUE_MODES_DEFAULTS, readQueueModes, type QueueModesConfig } from './queue-modes-settings';
 import { queuePrioritySwitch } from './queue-priority-switch';
+import type { WinbackPause } from './confirmation-center/rules-engine/model';
+import { readWinbackDesk } from './confirmation-center/winback-desk-settings';
+import { engineAt, readEngineDocument } from './confirmation-center/rules-engine/storage';
 
 type Client = Prisma.TransactionClient | typeof db;
 
@@ -49,6 +52,8 @@ export interface RuleFacts {
    * edit. Absent = the default rule (main's numbers).
    */
   rule?: ConfirmationRuleNumbers;
+  /** The CURRENT STORE's win-back bucket — present only where it says something: its switch is on, or one of its own settings was saved. Absent = the box as before. */
+  winback?: { pull: boolean; deskOn?: boolean; pause: WinbackPause | null };
 }
 
 /** Hours in the way a person says them: «ساعة» · «ساعتين» · «5 ساعات». */
@@ -75,7 +80,22 @@ function stepsWords(steps: readonly RuleStep[], window: { start: string; end: st
   return parts.map((p, i) => (i === 0 ? p : i === parts.length - 1 ? `، وبعدين ${p}` : `، بعدين ${p}`)).join('');
 }
 
+/** What the box says of the win-back bucket (the owner, 2/12). */
+function winbackLines(w: NonNullable<RuleFacts['winback']>): string[] {
+  const off = w.deskOn === false;
+  return [
+    `الاسترجاع ${w.pull ? 'شغّال: بينزل من نفس زر السحب' : 'موقّف'}. «لا يرد» والتأجيل على طلب استرجاع متل أي طلب، وبيرجع ينزل من خانة الاسترجاع.`,
+    ...(off ? ['ميزة «الاسترجاع بنفس الكرت» موقّفة: القايمة الخاصة بتنشتغل من «قايمة الاسترجاع» وكرت «طلباتي» ما بيعرض الطلب القديم، وما في تسعير وقت السحب ولا إيقاف تلقائي.'] : []),
+    ...(!off && w.pause?.enabled ? [`الاسترجاع بيوقف لحاله لما الجديد المستني فوق ${w.pause.newWaiting}، وبيرجع لما ينزل.`] : []),
+  ];
+}
+
 export function ruleSummaryLines(f: RuleFacts): string[] {
+  const lines = queueLines(f);
+  return f.winback ? [...lines, ...winbackLines(f.winback)] : lines;
+}
+
+function queueLines(f: RuleFacts): string[] {
   const priority = f.priorityOn ? 'أولوية الطابور شغّالة' : 'أولوية الطابور مطفية';
   const hours = (minutes: number) => hoursWords(minutes / 60);
   if (!f.proofOn) {
@@ -131,11 +151,12 @@ export function ruleSummaryLines(f: RuleFacts): string[] {
 export async function readRuleFacts(
   client: Client,
   companyId: string,
-  country: { workHoursStart?: string | null; workHoursEnd?: string | null }
+  country: { workHoursStart?: string | null; workHoursEnd?: string | null },
+  storeId?: string
 ): Promise<RuleFacts> {
   // Request Q3b: the rule in force, read ONCE for the box — its numbers and the hand / idle limits below come from the same reading.
   const ruleNow = confirmationRuleOnce(client, companyId);
-  const [since, priority, limits, modes, rounds, returns, rule] = await Promise.all([
+  const [since, priority, limits, modes, rounds, returns, rule, winback] = await Promise.all([
     cadenceSince(client, companyId),
     queuePrioritySwitch(client, companyId),
     returnsLimits(client, companyId, Date.now(), ruleNow),
@@ -143,6 +164,7 @@ export async function readRuleFacts(
     roundsSwitch(client, companyId).catch(() => null),
     returnsSwitch(client, companyId).catch(() => null),
     ruleNow(),
+    storeId ? readWinbackFacts(client, companyId, storeId) : undefined,
   ]);
   return {
     proofOn: !!since,
@@ -155,6 +177,18 @@ export async function readRuleFacts(
     workEnd: country.workHoursEnd,
     modes,
     rule,
+    ...(winback ? { winback } : {}),
   };
 }
 
+/** The store's bucket as stored and in force: the engine's pull switch, and the settings of «the win-back on the same card». Unreadable, or nothing to say = nothing. */
+async function readWinbackFacts(client: Client, companyId: string, storeId: string): Promise<RuleFacts['winback']> {
+  try {
+    const [{ doc, unreadable }, desk] = await Promise.all([readEngineDocument(client, companyId, storeId), readWinbackDesk(client, companyId, storeId)]);
+    const pull = !unreadable && engineAt(doc, Date.now()).inForce.winback?.pull === true;
+    if (unreadable || desk.unreadable || !(pull || desk.saved)) return undefined;
+    return { pull, deskOn: desk.enabled, pause: desk.pause };
+  } catch {
+    return undefined;
+  }
+}

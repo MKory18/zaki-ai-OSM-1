@@ -60,7 +60,7 @@ export async function POST() {
     // The store's own pull order and forced hours (the centre). null — nothing saved for this store, or a read failed — and the pull is today's.
     // `told`: the engine's note to this door — «your quotas are used» when that, and not an empty queue, is what stopped her (RE2a3).
     const told: PullTold = {};
-    const center = await centerPickFor({ companyId, storeId, userId: user.id, country: cal, now }, told);
+    const center = await centerPickFor({ companyId, storeId, userId: user.id, country: { ...cal, minorUnit: country.minorUnit, currencyCode: country.currencyCode }, now }, told);
     const result = await pullNextOrder({ companyId, storeId }, { id: user.id, role: user.role }, cal, now, { ...(routing ? { routing } : {}), ...(center ? { center } : {}) });
 
     if (!result.ok) {

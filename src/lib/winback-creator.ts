@@ -53,6 +53,47 @@ const refusal = (status: number, code: string, errorAr: string, extra: Record<st
   body: { error: errorAr, errorAr, code, ...extra },
 });
 
+export const WINBACK_ALREADY_OPEN_AR = 'الزبون عنده طلب استرجاع مفتوح — ما بينعمل إله تاني.';
+
+/** The note every win-back is born with — and how a second chance raised without the mark (the single press under the old rules) is still known as one. */
+export const WINBACK_NOTE_LEAD = 'محاولةُ استرجاع لـ';
+
+class WinbackAlreadyOpen extends Error {}
+
+/**
+ * ONE OPEN WIN-BACK PER CUSTOMER — SAME PHONE, SAME STORE — ASKED INSIDE THE TRANSACTION THAT WOULD CREATE THE NEXT ONE (the owner, 3/12).
+ *
+ * The lock comes first: one per phone of his (an advisory lock Postgres releases at commit or rollback), in a fixed order. So two offers made in the same instant — two
+ * presses, a press and the automatic drop, two records of one phone — queue, and the second one reads what the first has written. Open = a win-back not lost, delivered,
+ * returned or cancelled. It throws, so the transaction writes nothing. No phone reaches a log or an error.
+ */
+async function refuseASecondWinback(
+  tx: Prisma.TransactionClient,
+  ask: { companyId: string; storeId: string | null; customerId: string | null; phones: readonly (string | null | undefined)[] }
+): Promise<void> {
+  const phones = [...new Set(ask.phones.filter((p): p is string => !!p))].sort();
+  const keys = phones.length ? phones : ask.customerId ? [ask.customerId] : [];
+  if (keys.length === 0) return;
+  for (const key of keys) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`winback-open:${ask.storeId ?? ask.companyId}:${key}`}::text, 0))`;
+  const sameCustomer: Prisma.OrderWhereInput[] = [
+    ...(ask.customerId ? [{ customerId: ask.customerId }] : []),
+    ...(phones.length ? [{ customer: { is: { OR: [{ phone: { in: phones } }, { altPhone: { in: phones } }] } } }] : []),
+  ];
+  const open = await tx.order.findMany({
+    where: {
+      companyId: ask.companyId,
+      ...(ask.storeId ? { storeId: ask.storeId } : {}),
+      replacesOrderId: { not: null },
+      confirmationStatus: { notIn: [...LOST_STATUSES] },
+      shippingStatus: { notIn: ['DELIVERED', 'PARTIALLY_DELIVERED', 'RETURNED', 'CANCELLED'] },
+      AND: [{ OR: sameCustomer }, { OR: [{ winbackListAt: { not: null } }, { internalNotes: { startsWith: WINBACK_NOTE_LEAD } }] }],
+    },
+    select: { id: true },
+    take: 1,
+  });
+  if (open.length > 0) throw new WinbackAlreadyOpen();
+}
+
 /**
  * ONE OFFER — the win-back creator. The single press («اعرضه من جديد») hands it the discount a person typed; the bulk run hands it
  * `priced`: the owner's win-back price for this order (`winback-prices.ts`), computed by the server. With `priced` the discount is
@@ -78,7 +119,7 @@ export async function offerOne(
         // A parcel that came back is offered only once the desk has received it — and cools from that day.
         returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
         // Whether somebody closed this customer for good («إلغاء نهائي»).
-        customer: { select: { winbackNeverAt: true } },
+        customer: { select: { winbackNeverAt: true, phone: true, altPhone: true } },
       },
     });
     if (!order) return { ok: false, status: 404, body: { error: 'الطلب غير موجود' } };
@@ -362,6 +403,8 @@ export async function offerOne(
      */
     const now = new Date();
     const created = await db.$transaction(async (tx) => {
+      // The first thing the transaction does: one open win-back per customer, or nothing is written.
+      await refuseASecondWinback(tx, { companyId, storeId: order.storeId, customerId: order.customerId, phones: [order.customer?.phone, order.customer?.altPhone] });
       let fresh: { id: string; orderNumber: string } | null = null;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
@@ -407,7 +450,7 @@ export async function offerOne(
           settlementStatus: 'NOT_APPLICABLE',
           source: order.source,
           customerNotes: order.customerNotes,
-          internalNotes: `محاولةُ استرجاع لـ${order.orderNumber} (${lostAs}) ${offeredAs}${note ? ` — ${note}` : ''}`,
+          internalNotes: `${WINBACK_NOTE_LEAD}${order.orderNumber} (${lostAs}) ${offeredAs}${note ? ` — ${note}` : ''}`,
           version: 1,
         },
         select: { id: true, orderNumber: true },
@@ -456,7 +499,11 @@ export async function offerOne(
       });
 
       return fresh;
+    }).catch((error: unknown) => {
+      if (error instanceof WinbackAlreadyOpen) return null;
+      throw error;
     });
+    if (!created) return refusal(409, 'WINBACK_ALREADY_OPEN', WINBACK_ALREADY_OPEN_AR);
 
     await db.orderNote.create({
       data: {

@@ -9,6 +9,7 @@ import { useIsPhone } from '@/hooks/useIsPhone';
 import { AdvancedGroup } from '@/components/ui/AdvancedGroup';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { WINBACK_PART } from '@/lib/winback-part';
 
 /**
  * «اسحب الطلب التالي» — THE PULL, WHERE THE AGENT WORKS.
@@ -36,6 +37,8 @@ export interface QueueResponse {
   waitingNew?: number;
   waitingReturned?: number;
   waitingDue?: number;
+  /** The win-backs the same button could hand her, already inside `waiting`. Absent when none, or when the store does not deal them. */
+  waitingWinback?: number;
   /**
    * WITH THE PLAN ON (ruling 24): the counter in the server's own words — جديد / وعد وصل / إعادة حان موعدها / الباقي, in the pull's order — and the sentence that says
    * the same order. Absent with the plan off: the three parts above and the old sentence are drawn.
@@ -318,13 +321,14 @@ export function PullPanel({
             { label: 'جديد', hint: 'ما حدا اتصل فيه', value: data.waitingNew },
             { label: 'راجع', hint: 'اتّصلوا فيه ورجع للطابور', value: data.waitingReturned },
             ...(due > 0 ? [{ label: 'مؤجَّل حان موعده', hint: 'موعده وصل', value: due }] : []),
+            ...(data.waitingWinback ? [{ ...WINBACK_PART, value: data.waitingWinback }] : []),
           ]
         : null);
   const parts = shown && (
     <div
       role="group"
       aria-label="تفصيل الطلبات الجاهزة للسحب"
-      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'][shown.length - 1]}`}
+      className={`${compact ? 'mt-3' : 'mt-4'} grid gap-3 text-center ${['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-3'][shown.length - 1]}`}
     >
       {shown.map((p, i) => (
         <Part key={p.label} strong={i === 0} label={p.label} hint={p.hint} value={p.value} />

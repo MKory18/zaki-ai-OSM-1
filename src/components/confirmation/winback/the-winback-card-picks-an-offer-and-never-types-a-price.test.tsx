@@ -5,7 +5,7 @@ import React from 'react';
 
 /**
  * «كرت طلب الاسترجاع» (2.5-D): the server's offers and prices, no box a price could be typed into, «تأكيد» only after a call and a
- * pick, her pick sent as an id and the version and nothing else, «ما ردّ» told it is final before it is sent, and the ordinary card
+ * pick, her pick sent as an id and the version and nothing else, «ما ردّ» told what it does before it is sent, and the ordinary card
  * drawn for any other order.
  */
 const { api, yes } = vi.hoisted(() => ({ api: vi.fn(), yes: vi.fn(async () => true) }));
@@ -104,14 +104,15 @@ describe('the offers are the server’s, and nothing is typed', () => {
   });
 });
 
-describe('«ما ردّ» is final, and says so', () => {
+describe('«ما ردّ» is an attempt as on every order, and says so (the owner, 3/12 — the first press ends nothing)', () => {
   it('asks first; only her yes sends the attempt', async () => {
     yes.mockResolvedValueOnce(false);
     render(<WinbackOrderCard orderId="w1" onDone={() => {}} />);
     await screen.findByText('تلات قطع');
     fireEvent.click(button('لا يرد'));
     await waitFor(() => expect(yes).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(yes.mock.calls[0])).toContain('نهائي');
+    expect(JSON.stringify(yes.mock.calls[0])).toContain('متل أي طلب');
+    expect(JSON.stringify(yes.mock.calls[0])).toContain('بعد آخر محاولة');
     expect(posts()).toEqual([]);
     fireEvent.click(button('مشغول'));
     await waitFor(() => expect(posts()).toEqual([['/api/orders/w1/contact-attempts', { contactMethod: 'PHONE', result: 'BUSY' }]]));

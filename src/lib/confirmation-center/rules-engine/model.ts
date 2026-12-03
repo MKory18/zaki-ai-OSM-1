@@ -162,6 +162,18 @@ export interface WinbackSwitches {
   release?: BacklogRelease;
 }
 
+/*
+ * THE SHAPE BELOW IS NOT PART OF THE ENGINE'S DOCUMENT: it is saved in a key of its own (`../winback-desk-settings.ts`), so an older build reads this document as it
+ * knows it. Only its validator sits here, with the others.
+ */
+
+/** While MORE than `newWaiting` truly-new orders wait, the win-back bucket deals nothing; it comes back by itself. */
+export interface WinbackPause {
+  enabled: boolean;
+  newWaiting: number;
+}
+export const WINBACK_PAUSE_MAX = 500;
+
 /** The automatic backlog release's setting (RE2e): `time` is the STORE's local clock, `HH:mm`; `max` is the most orders raised in one local day. */
 export interface BacklogRelease {
   enabled: boolean;
@@ -241,6 +253,16 @@ const releaseShape = z.strictObject(
       .max(RELEASE_MAX_LIMIT, { error: `عدد النزول اليومي ما بيزيد عن ${RELEASE_MAX_LIMIT}` }),
   },
   { error: 'شكل نزول المتراكم غلط' }
+);
+const whole = (what: string, max: number) =>
+  z
+    .number({ error: `${what} لازم يكون رقم` })
+    .int({ error: `${what} لازم يكون رقم صحيح` })
+    .min(1, { error: `${what} لازم يكون 1 على الأقل` })
+    .max(max, { error: `${what} ما بيزيد عن ${max}` });
+const pauseShape = z.strictObject(
+  { enabled: bool('تشغيل إيقاف الاسترجاع التلقائي لازم يكون صح أو غلط'), newWaiting: whole('عدد الجديد المستني', WINBACK_PAUSE_MAX) },
+  { error: 'شكل إيقاف الاسترجاع التلقائي غلط' }
 );
 const documentShape = z.strictObject(
   {
@@ -567,6 +589,7 @@ function wrap<T>(read: () => T): Check<T> {
 
 /** The backlog release's setting as the switch door receives it (Arabic refusal, same shape as the document's). */
 export const validateBacklogRelease = (input: unknown): Check<BacklogRelease> => wrap(() => structural(releaseShape, input, 'winbackRelease'));
+export const validateWinbackPause = (input: unknown): Check<WinbackPause> => wrap(() => structural(pauseShape, input, 'winbackPause'));
 export const validateRule = (input: unknown): Check<Rule> => wrap(() => readRule(input, ''));
 export const validateAssignment = (input: unknown): Check<Assignment> => wrap(() => readAssignment(input, ''));
 export const validatePlan = (input: unknown): Check<Plan> => wrap(() => readPlan(input, ''));

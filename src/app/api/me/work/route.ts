@@ -10,6 +10,7 @@ import { kindsFor, type WorkItem, type WorkKey } from '@/lib/my-work';
 import { transitOf } from '@/lib/transit';
 import { stuckTransfersWhere } from '@/lib/stock-transfer-watch';
 import { ownIssuesFilter } from '@/lib/issue-ownership';
+import { herWinbackWaiting } from '@/lib/winback-waiting';
 
 /**
  * GET /api/me/work — what is waiting for THIS person. Counts, never lists.
@@ -71,7 +72,13 @@ export async function GET() {
           now,
           calendar: () => ({ workHoursStart: country.workHoursStart, workHoursEnd: country.workHoursEnd, weekendDays: country.weekendDays, timezone: country.timezone }),
         });
-        return waitingCount(db, scope, now, can(user, 'confirmation.pull') ? user.id : undefined, returns);
+        const mayPull = can(user, 'confirmation.pull');
+        const [ordinary, winbacks] = await Promise.all([
+          waitingCount(db, scope, now, mayPull ? user.id : undefined, returns),
+          // The win-backs the same button hands her.
+          mayPull ? herWinbackWaiting(companyId, storeId, user.id, country, now) : 0,
+        ]);
+        return ordinary + winbacks;
       })());
     }
     if (wanted.has('MY_UNCONFIRMED')) count('MY_UNCONFIRMED', awaitingConfirmationCount(db, scope, user.id));

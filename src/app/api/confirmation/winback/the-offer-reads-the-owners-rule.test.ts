@@ -28,6 +28,8 @@ const { db, requireContext, requirePermission, logAudit, orderRefFields, stored 
     // The fixed costs an admin set (`ProductFixedCost`): none here — the cost of the copy is the one these claims were written under.
     productFixedCost: { findMany: async () => [] },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    // The creator's «one open win-back per customer» lock.
+    $executeRaw: vi.fn(async () => 1),
   };
   return {
     db,
@@ -409,7 +411,8 @@ describe('a parcel that came back', () => {
       // (and the three counts: a receipt that says nothing came back is not a return received)
       returnReceipt: { select: { inspectedAt: true, receivedQty: true, damagedQty: true, missingQty: true } },
       // 28/11: and whether the customer was closed for good — the offer door refuses him («إلغاء نهائي»).
-      customer: { select: { winbackNeverAt: true } },
+      // 3/12: and his phones — one open win-back per phone, asked inside the transaction that makes the next one. They reach no response and no log.
+      customer: { select: { winbackNeverAt: true, phone: true, altPhone: true } },
     });
   });
 });

@@ -136,6 +136,8 @@ async function runScenarios(GET: (r: Request) => Promise<Response>) {
     vi.setSystemTime(now);
     const body = JSON.parse(JSON.stringify(await (await GET(new Request('http://localhost/api/confirmation/mine'))).json()));
     delete body.serverNow;
+    // «type badge» on every held card (the owner, 2/12) is newer than the recorded main: left out here, held by `winback-comes-from-the-same-pull.test.ts` and its own.
+    for (const row of [...(body.work ?? []), ...(body.noAnswer ?? [])]) delete row.typeBadge;
     records.push(body);
   }
   return records;

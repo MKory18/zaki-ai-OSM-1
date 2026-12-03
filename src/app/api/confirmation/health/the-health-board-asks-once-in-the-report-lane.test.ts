@@ -26,6 +26,7 @@ vi.mock('@/lib/authorization', () => ({ requirePermission: async () => undefined
 vi.mock('@/lib/queue-priority-switch', () => ({ queuePrioritySwitch: async () => ({ enabled: state.on }) }));
 vi.mock('@/lib/queue-health', () => ({ readQueueHealth: (...a: unknown[]) => readQueueHealth(...a) }));
 vi.mock('@/lib/queue-recalibration', () => ({ readRecalibration: (...a: unknown[]) => readRecalibration(...a) }));
+vi.mock('@/lib/winback-waiting', () => ({ sharedWinbackWaiting: async () => 4 }));
 
 import { inHeavyLane, laneAnswers } from '@/lib/heavy-lane';
 import { GET } from './route';
@@ -55,7 +56,8 @@ describe('the health board', () => {
     expect(readRecalibration).toHaveBeenCalledTimes(1);
     expect(state.lanes).toEqual([true, true]);
     expect(b).toEqual(a);
-    expect(a).toMatchObject({ enabled: true, health: HEALTH, weekly: 'ملاحظة' });
+    // The win-backs waiting ride beside «الجديد», their own figure.
+    expect(a).toMatchObject({ enabled: true, health: { ...HEALTH, winbackWaiting: 4 }, weekly: 'ملاحظة' });
   });
 
   it('another store of the company is another question', async () => {

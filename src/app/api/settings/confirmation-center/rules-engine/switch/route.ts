@@ -12,7 +12,8 @@ import { requireModeSwitch, requireRulesView } from '@/lib/confirmation-center/r
 import { winbackRulesRefusal } from '@/lib/confirmation-center/rules-engine/winback-rules-check';
 import { conflictsOfStored, readDoorContext } from '@/lib/confirmation-center/rules-engine/door-context';
 import { EngineUnreadable, changeStoreEngine, describeChange, engineAt, readEngineDocument, setEngineSwitch, setEditorSwitch, setWinbackPull, setWinbackRelease, setWinbackRules, setWinbackSharedPool } from '@/lib/confirmation-center/rules-engine/storage';
-import { validateBacklogRelease, type BacklogRelease, type EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
+import { validateBacklogRelease, validateWinbackPause, type BacklogRelease, type EngineDocument } from '@/lib/confirmation-center/rules-engine/model';
+import { WinbackDeskUnreadable, changeWinbackDesk, readWinbackDesk, type WinbackDeskPatch, type WinbackDeskSettings } from '@/lib/confirmation-center/winback-desk-settings';
 
 /**
  * GET/PUT /api/settings/confirmation-center/rules-engine/switch — THE ENGINE'S ONE SWITCH, FOR THE CURRENT STORE (RE2a1). Same shape and same key as the girls'
@@ -38,6 +39,9 @@ import { validateBacklogRelease, type BacklogRelease, type EngineDocument } from
  *    nothing written) unless the store's win-back rules are in force — no switch that does nothing — and a time or amount that is not valid is 400 in Arabic. TURNING IT OFF is one press with
  *    no check and touches no order; turning `winbackRules` OFF turns it off with it. Audit `WINBACK_RELEASE_CHANGED`: who, before and after (time, amount, on/off) and the sentence of the change.
  *    One audit row per change (`RULES_ENGINE_SWITCHED`): who, the store, from and to. Only `enabled` moves; no rule and no version is added.
+ *  · THE WIN-BACK ON THE SAME CARD (the owner, 2–3/12), saved in a key of its own (`winback-desk-settings.ts`) — never in the engine's document. Same two permissions, audit
+ *    `RULES_ENGINE_SWITCHED`: PUT { winbackDesk } → the feature's one switch, default ON; OFF is the pull and the card as before it, with no rollback. PUT { winbackPause: { enabled, newWaiting: 1..500 } } or
+ *    { enabled: false } → «وقّف الاسترجاع لما الجديد المستني فوق N», default OFF. A bad number is 400 in Arabic.
  */
 
 const PRESSES_PER_WINDOW = 30;
@@ -45,12 +49,13 @@ const WINDOW_MS = 60_000;
 const TOO_MANY = 'طلبات كتير ورا بعض — استنّى دقيقة وجرّب';
 const BAD_BODY_AR = 'الاختيار لازم يكون تشغيل أو إطفاء بس.';
 const UNREADABLE_AR = 'قواعد المحرك الجديد المحفوظة لهالمتجر مش مفهومة لهالنسخة من النظام، فالمحرك مطفي وما بنكتب فوقها. راجع المبرمج.';
+const DESK_UNREADABLE_AR = 'إعدادات «الاسترجاع بنفس الكرت» المحفوظة لهالمتجر مش مفهومة لهالنسخة من النظام، فالميزة موقّفة وما بنكتب فوقها. راجع المبرمج.';
 const CONFLICTS_AR = 'ما انشغّل المحرك: في تعارض بالقواعد المحفوظة. صلّح كل تعارض وجرّب.';
 const POOL_NEEDS_RULES_AR = 'ما انشغّل المخزن المشترك: قواعد الاسترجاع الجديدة مش شغّالة لهالمتجر. شغّلها أول (وتأكد إن تدفّق الموظفات الجديد شغّال).';
 const RELEASE_NEEDS_RULES_AR = 'ما انشغّل نزول المتراكم: قواعد الاسترجاع الجديدة مش شغّالة لهالمتجر. شغّلها أول (وتأكد إن تدفّق الموظفات الجديد شغّال).';
 const POOL_WAITS_AR = 'المخزن المشترك شغّال بس نزول الاسترجاع للموظفات مطفي، فالطلبات بتستنى بالمخزن لحد ما تشغّله.';
 const SWITCH_KEY = 'confirmation.mode_switch';
-const Body = z.union([z.strictObject({ enabled: z.boolean() }), z.strictObject({ winbackPull: z.boolean() }), z.strictObject({ editor: z.boolean() }), z.strictObject({ winbackRules: z.boolean() }), z.strictObject({ winbackPool: z.boolean() }), z.strictObject({ winbackRelease: z.unknown() })]);
+const Body = z.union([z.strictObject({ enabled: z.boolean() }), z.strictObject({ winbackPull: z.boolean() }), z.strictObject({ editor: z.boolean() }), z.strictObject({ winbackRules: z.boolean() }), z.strictObject({ winbackPool: z.boolean() }), z.strictObject({ winbackRelease: z.unknown() }), z.strictObject({ winbackPause: z.unknown() }), z.strictObject({ winbackDesk: z.boolean() })]);
 
 const refuse = (status: number, code: string, errorAr: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error: errorAr, errorAr, code, ...extra }, { status });
 
@@ -61,11 +66,37 @@ function limited(key: string) {
 
 const releaseAnswer = (r: BacklogRelease | undefined) => ({ enabled: r?.enabled === true, time: r?.time ?? null, max: r?.max ?? null });
 
-const answer = (storeId: string, enabled: boolean, canSwitch: boolean, unreadable: boolean, winbackPull = false, winbackRules = false, winbackPool = false, winbackRelease: BacklogRelease | undefined = undefined, editor = false) => ({
+const bucketAnswer = (d: WinbackDeskSettings) => ({
+  winbackDesk: d.enabled,
+  winbackPause: { enabled: d.pause?.enabled === true, newWaiting: d.pause?.newWaiting ?? null },
+  winbackDeskUnreadable: d.unreadable,
+});
+
+const answer = (storeId: string, desk: WinbackDeskSettings, enabled: boolean, canSwitch: boolean, unreadable: boolean, winbackPull = false, winbackRules = false, winbackPool = false, winbackRelease: BacklogRelease | undefined = undefined, editor = false) => ({
   rulesEngineSwitch: {
-    storeId, enabled, editor, winbackPull, winbackRules, winbackPool, winbackRelease: releaseAnswer(winbackRelease), winbackPoolNoteAr: winbackPool && !winbackPull ? POOL_WAITS_AR : null, canSwitch, unreadable, switchKeyLabel: catalogItem(SWITCH_KEY)?.ar ?? SWITCH_KEY,
+    storeId, enabled, editor, winbackPull, winbackRules, winbackPool, winbackRelease: releaseAnswer(winbackRelease), ...bucketAnswer(desk), winbackPoolNoteAr: winbackPool && !winbackPull ? POOL_WAITS_AR : null, canSwitch, unreadable, switchKeyLabel: catalogItem(SWITCH_KEY)?.ar ?? SWITCH_KEY,
   },
 });
+
+const DESK_AUDIT = { enabled: 'winbackDesk', pause: 'winbackPause' } as const;
+
+/** One setting of «the win-back on the same card», saved in its own key under the row lock, with its one audit row. `next` answering null writes nothing; so does saying what is stored. */
+async function saveDeskSetting<K extends keyof typeof DESK_AUDIT>(
+  ask: { companyId: string; storeId: string; userId: string },
+  slot: K,
+  next: (stored: WinbackDeskSettings) => WinbackDeskPatch | null
+) {
+  const { written, before, after } = await changeWinbackDesk(db, ask.companyId, ask.storeId, next);
+  if (written) {
+    await logAudit({
+      companyId: ask.companyId, userId: ask.userId, action: 'RULES_ENGINE_SWITCHED', entity: 'Store', entityId: ask.storeId,
+      previousData: { [DESK_AUDIT[slot]]: before[slot] }, newData: { [DESK_AUDIT[slot]]: after[slot] },
+    });
+  }
+  const { doc, unreadable } = await readEngineDocument(db, ask.companyId, ask.storeId);
+  const current = unreadable ? undefined : doc?.current;
+  return NextResponse.json(answer(ask.storeId, after, current?.enabled ?? false, true, unreadable, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+}
 
 export async function GET() {
   try {
@@ -76,7 +107,7 @@ export async function GET() {
 
     const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
     const inForce = engineAt(doc, Date.now()).inForce;
-    return NextResponse.json(answer(storeId, !unreadable && inForce.enabled, can(viewer, SWITCH_KEY), unreadable, !unreadable && inForce.winback?.pull === true, !unreadable && inForce.winback?.rulesOn === true, !unreadable && inForce.winback?.sharedPool === true, unreadable ? undefined : inForce.winback?.release, !unreadable && inForce.editor?.enabled === true));
+    return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), !unreadable && inForce.enabled, can(viewer, SWITCH_KEY), unreadable, !unreadable && inForce.winback?.pull === true, !unreadable && inForce.winback?.rulesOn === true, !unreadable && inForce.winback?.sharedPool === true, unreadable ? undefined : inForce.winback?.release, !unreadable && inForce.editor?.enabled === true));
   } catch (error) {
     return apiErrorResponse(error);
   }
@@ -108,7 +139,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackPull' in body.data) {
       const { winbackPull } = body.data;
@@ -124,7 +155,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackPool' in body.data) {
       const { winbackPool } = body.data;
@@ -146,7 +177,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     if ('winbackRelease' in body.data) {
       const raw = body.data.winbackRelease;
@@ -178,7 +209,22 @@ export async function PUT(req: Request) {
           previousData: { winbackRelease: releaseAnswer(before) }, newData: { winbackRelease: releaseAnswer(current.winback?.release), changes: describeChange(beforeDoc, current) },
         });
       }
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+    }
+    if ('winbackDesk' in body.data) {
+      const { winbackDesk } = body.data;
+      return await saveDeskSetting({ companyId, storeId, userId: user.id }, 'enabled', (stored) => (stored.enabled === winbackDesk ? null : { enabled: winbackDesk }));
+    }
+    if ('winbackPause' in body.data) {
+      const raw = body.data.winbackPause;
+      // «إطفاء» is one press with the flag alone; the stored number is kept.
+      if (typeof raw === 'object' && raw !== null && Object.keys(raw).length === 1 && (raw as { enabled?: unknown }).enabled === false) {
+        return await saveDeskSetting({ companyId, storeId, userId: user.id }, 'pause', (stored) => (stored.pause ? { pause: { ...stored.pause, enabled: false } } : null));
+      }
+      const checked = validateWinbackPause(raw);
+      if (!checked.ok) return refuse(400, 'INVALID_WINBACK_PAUSE', checked.errorAr, { field: checked.field });
+      const wanted = checked.value;
+      return await saveDeskSetting({ companyId, storeId, userId: user.id }, 'pause', () => ({ pause: wanted }));
     }
     if ('winbackRules' in body.data) {
       const { winbackRules } = body.data;
@@ -197,7 +243,7 @@ export async function PUT(req: Request) {
         });
       }
       const current = (await readEngineDocument(db, companyId, storeId)).doc?.current;
-      return NextResponse.json(answer(storeId, current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
+      return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), current?.enabled ?? false, true, false, current?.winback?.pull === true, current?.winback?.rulesOn === true, current?.winback?.sharedPool === true, current?.winback?.release, current?.editor?.enabled === true));
     }
     const { enabled } = body.data;
 
@@ -226,9 +272,10 @@ export async function PUT(req: Request) {
         previousData: { rulesEngine: from }, newData: { rulesEngine: enabled },
       });
     }
-    return NextResponse.json(answer(storeId, enabled, true, false));
+    return NextResponse.json(answer(storeId, await readWinbackDesk(db, companyId, storeId), enabled, true, false));
   } catch (error) {
     if (error instanceof EngineUnreadable) return refuse(409, 'CENTER_UNREADABLE', UNREADABLE_AR);
+    if (error instanceof WinbackDeskUnreadable) return refuse(409, 'WINBACK_DESK_UNREADABLE', DESK_UNREADABLE_AR);
     return apiErrorResponse(error);
   }
 }

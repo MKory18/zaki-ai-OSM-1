@@ -13,8 +13,9 @@ type Client = Prisma.TransactionClient | typeof Db;
  *     order carries `winbackListUserId` = her. That mark puts the row OUTSIDE her hand: the cap (`ownedCounts`), the contact-first
  *     gate, the 90-minute release, the idle / rounds releases, the returns of «لا يرد» and the manager's «رجّع كومة لا يرد» never
  *     read a row that carries it (`notOnAPrivateList`), and «طلباتي» does not list it — she opens her list herself.
- *   · It is never pulled. «اسحب التالي» reads only the pool, and no list order — live or let go — is in the pool
- *     (`notAWinbackListOrder` in `claimableWhere`): NEW orders always come first, the list is worked in idle time.
+ *   · It is pulled ONLY BY THE WIN-BACK BUCKET (the owner, 2/12: one screen, one button): «اسحبي الطلب التالي» deals her own list
+ *     rows first inside that bucket, and the order then leaves the list into her hand. No ordinary bucket ever deals a win-back
+ *     order (`notAWinbackOrder`), whatever its status.
  *   · Three days from the hand-out (`winbackListAt`, never reset by an auto-move), what is still UNTOUCHED leaves her list for the
  *     win-back pool: unclaimed, unlisted, still marked «انعرض من قبل» (`winbackListAt` kept). Never the general pull, never a second
  *     order for its source (the source's `replacedBy` is set). A manager may hand it out again.
@@ -43,6 +44,21 @@ const DAY_MS = 86_400_000;
  * never NEW — so the mark is inert there anyway.
  */
 export const notAWinbackListOrder = { OR: [{ winbackListAt: null }, { confirmationStatus: { not: 'NEW' } }] } satisfies Prisma.OrderWhereInput;
+
+/**
+ * A WIN-BACK ORDER — the new order that replaces a lost one and carries the win-back mark. It stays a win-back all its life (the owner,
+ * 2/12): it is dealt by the win-back bucket alone, whatever its status; its «لا يرد», its appointments and its return are every order's.
+ */
+export const isWinbackOrder = (o: { replacesOrderId?: string | null; winbackListAt?: Date | string | null } | null | undefined): boolean => !!o?.replacesOrderId && !!o.winbackListAt;
+export const winbackOrderWhere = { replacesOrderId: { not: null }, winbackListAt: { not: null } } satisfies Prisma.OrderWhereInput;
+/** Every ordinary bucket («جديد», «مؤجّل», «لا رد», held for her, the usual pull) spreads this. Both columns are asked «is not null», so no row falls to a NULL under the NOT. */
+export const notAWinbackOrder = { NOT: { AND: [{ replacesOrderId: { not: null } }, { winbackListAt: { not: null } }] } } satisfies Prisma.OrderWhereInput;
+
+/** HERS TO WORK: she holds it, and it is on her list — or it is a win-back she pulled off the bucket (it left the list into her hand). */
+export function holdsAWinback(o: { claimedById?: string | null; winbackListUserId?: string | null; replacesOrderId?: string | null; winbackListAt?: Date | string | null }, userId: string): boolean {
+  if (o.claimedById !== userId) return false;
+  return o.winbackListUserId === userId || (!o.winbackListUserId && isWinbackOrder(o));
+}
 
 /**
  * The customer was not closed for good («إلغاء نهائي», `Customer.winbackNeverAt`) — for the let-go pool and the hand-out below. It is
@@ -89,6 +105,25 @@ export function offeredBeforeWhere(scope: { companyId: string; storeId: string }
  */
 export function winbackPoolWhere(scope: { companyId: string; storeId: string }): Prisma.OrderWhereInput {
   return { ...offeredBeforeWhere(scope), replacesOrderId: { not: null } };
+}
+
+/** The win-backs somebody already worked that came back to the bucket (a «لا يرد», an appointment, a release): nobody's, on no list. */
+export function winbackReturnedWhere(scope: { companyId: string; storeId: string }): Prisma.OrderWhereInput {
+  return {
+    ...scope,
+    ...winbackOrderWhere,
+    winbackListUserId: null,
+    claimedById: null,
+    confirmationStatus: { in: OPEN.filter((s) => s !== 'NEW') },
+    shippingStatus: 'NOT_READY',
+    issues: { none: { status: 'OPEN' } },
+    ...customerNotClosedForGood,
+  };
+}
+
+/** The win-backs on HER list — the bucket deals them to her first. */
+export function winbackOnHerListWhere(scope: { companyId: string; storeId: string }, userId: string): Prisma.OrderWhereInput {
+  return { ...listRowsWhere(scope, userId), ...winbackOrderWhere, issues: { none: { status: 'OPEN' } }, ...customerNotClosedForGood };
 }
 
 /**

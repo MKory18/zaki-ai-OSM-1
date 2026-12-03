@@ -119,6 +119,7 @@ const { db, world, writes, mocks } = vi.hoisted(() => {
     }
   }
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$executeRaw = vi.fn(async () => 1);
 
   const mocks = {
     requireContext: vi.fn(),

@@ -11,6 +11,9 @@ import { CallHelperCard } from '@/components/confirmation/CallHelperCard';
 import { CustomerOnTheLine } from '@/components/confirmation/CustomerOnTheLine';
 import type { useQueue } from '@/components/confirmation/PullPanel';
 import { arDateTime } from '@/lib/format';
+import { WINBACK_PART } from '@/lib/winback-part';
+import { WinbackContext } from '@/components/confirmation/winback/WinbackContext';
+import { TypeBadge } from '../TypeBadge';
 import { onAndroid } from '@/lib/call-helper/android';
 import { RATE_FORMULA_AR, type MyDay } from '@/lib/shughli/my-day-words';
 import type { CardDesk, CardOrder } from '../OrderCard';
@@ -147,9 +150,12 @@ export function ShughliDesk<O extends DeskOrder>({
   const found = searching ? [...data.work, ...data.noAnswer, ...data.closedToday].filter((o) => matches(o, find)) : [];
   const android = typeof window !== 'undefined' && onAndroid();
 
+  // A win-back's lost order, offer and presses — the same block on the ordinary card and on the offers card.
+  const winbackBlock = (o: O) => (o.winback && !active?.closed ? <WinbackContext key={o.id} order={o} onChanged={onReload} /> : undefined);
   const ordinaryCard = (o: O) => (
     <ActiveOrderCard
       order={o}
+      winbackBlock={winbackBlock(o)}
       closed={active!.closed}
       domId={domId(o.id)}
       flash={flashId === o.id}
@@ -185,6 +191,7 @@ export function ShughliDesk<O extends DeskOrder>({
         className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-[var(--sys-border)] bg-[var(--sys-card)] px-2 py-1 text-start"
       >
         <OrderStateBadge state={o.state} testStore={o.testStore} />
+        <TypeBadge badge={o.typeBadge} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-[var(--sys-heading)]">
             <bdi dir="ltr" className="font-semibold">{o.orderNumber}</bdi> · <span dir="auto">{o.customer.fullName}</span>
@@ -206,6 +213,7 @@ export function ShughliDesk<O extends DeskOrder>({
         { label: 'جديد', value: waiting.waitingNew },
         { label: 'راجع', value: waiting.waitingReturned },
         ...(waiting.waitingDue ? [{ label: 'مؤجَّل حان موعده', value: waiting.waitingDue }] : []),
+        ...(waiting.waitingWinback ? [{ label: WINBACK_PART.label, value: waiting.waitingWinback }] : []),
       ]
     : []);
 
@@ -247,9 +255,10 @@ export function ShughliDesk<O extends DeskOrder>({
       )}
 
       {order ? (
-        // A win-back order's card goes through the win-back slot, which is handed the ordinary card as its fallback.
-        myDay?.winbackOrderIds?.includes(order.id) && !active!.closed ? (
-          <WinbackSlot key={order.id} orderId={order.id} onDone={onReload} fallback={ordinaryCard(order)} />
+        // A win-back order's card goes through the win-back slot, which is handed the ordinary card as its fallback. The row itself says which are priced on offers; an
+        // order it says nothing about is asked of «يومي», as before.
+        (order.winback ? order.winback.offersCard : myDay?.winbackOrderIds?.includes(order.id)) && !active!.closed ? (
+          <WinbackSlot key={order.id} orderId={order.id} onDone={onReload} context={winbackBlock(order)} fallback={ordinaryCard(order)} />
         ) : (
           ordinaryCard(order)
         )

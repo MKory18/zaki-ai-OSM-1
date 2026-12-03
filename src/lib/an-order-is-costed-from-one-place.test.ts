@@ -159,6 +159,7 @@ const WRITES_A_ROW = /\.(create|update|updateMany|upsert|createMany)\(/;
 /** The files that name the cost and write a row but do not write an ORDER's cost from the shelf or from the figure. */
 const NOT_A_COSTING: Record<string, string> = {
   'src/lib/winback-card.ts': 'the win-back card’s offer pick writes the cost as the piece cost × the offer’s units, the piece cost from `winbackPieceCost` (the owner’s fixed figure, via `fixedCostsOf`)',
+  'src/lib/winback-price-at-pick.ts': 'a win-back priced by the store’s rules before it is dealt writes that same offer row (`offerOrderWrite`), the piece cost from `winbackPieceCost` — the same figure the card’s pick writes',
   // `src/app/api/finance/route.ts` was here until 13/11: the cost of the delivered orders it reported is read by
   // `src/lib/profit-to-date.ts` now (it writes no row, so it is not in this sweep), and the route names no cost any more.
   'src/app/api/orders/[id]/finance/route.ts': 'writes the HAND-TYPED finance columns (`productCost`, packaging…); `estimatedCostOfGoods` is only read to show the profit',

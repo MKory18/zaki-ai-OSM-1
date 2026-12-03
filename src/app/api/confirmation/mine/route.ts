@@ -1,4 +1,3 @@
-import { notOnAPrivateList } from '@/lib/winback-private-list';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
@@ -47,6 +46,9 @@ import { waNumber } from '@/lib/message-templates';
 import { deskCallKey } from '@/lib/call-helper/desk';
 import { deskCallIntent } from '@/lib/call-helper/core';
 import { RETURN_PILE_KEY, countReturnable, pressPlan } from '@/lib/return-no-answer-pile';
+import { typeBadgeOf } from '@/lib/type-badge';
+import { winbackDeskFacts } from '@/lib/winback-desk';
+import { isWinbackOrder, notOnAPrivateList } from '@/lib/winback-private-list';
 
 /**
  * GET /api/confirmation/mine — the agent's own desk, in THREE groups.
@@ -365,7 +367,8 @@ export async function GET(request: Request) {
          */
         orderBy: [{ nextFollowUpAt: { sort: 'asc', nulls: 'first' } }, { claimedAt: 'asc' }],
         take: CLAIM_CAPS.total,
-        select: ORDER_SELECT,
+        // …and the two marks that say «this one is a win-back» (`isWinbackOrder`); they are not part of the answer.
+        select: { ...ORDER_SELECT, replacesOrderId: true, winbackListAt: true },
       }),
       db.order.findMany({
         where: closedScope,
@@ -538,7 +541,7 @@ export async function GET(request: Request) {
      * which tab an order belongs in eventually disagree, and the tab
      * headings would then count differently from the lists under them.
      */
-    const decorate = (o: (typeof inConfirmation)[number]) => ({
+    const decorate = (o: (typeof closedToday)[number]) => ({
       ...o,
       state: deriveCoreState(o as unknown as StateSource),
       testStore: o.store?.isTest === true,
@@ -547,11 +550,16 @@ export async function GET(request: Request) {
       noAnswerCount: noAnswer.get(o.id) ?? 0,
       firstActionAt: firstAction.get(o.id) ?? null,
     });
+    // Which of the held ones are win-backs, and everything their cards say (`winback-desk.ts`): read here so no other screen is needed.
+    const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id));
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
-    const held = inConfirmation.map((o) => {
+    // The two marks are read to know a win-back; the card is told by its type, so they stay here.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const held = inConfirmation.map(({ replacesOrderId: _replaces, winbackListAt: _listed, ...o }) => {
       const verdict = verdictOf.get(o.id)!;
       const row = decorate(o);
-      return {
+      const winback = winbacks.get(o.id);
+      const card = {
         ...row,
         ...helperLink(o),
         ...(proofAttempts ? { callProof: callProofState({ attempts: proofAttempts.get(o.id) ?? [], employeeId: user.id, claimedAt: o.claimedAt, now, proofSeconds: ruleOf(o.id)?.proofSeconds }) } : {}),
@@ -573,6 +581,19 @@ export async function GET(request: Request) {
         ...((h) => (h ? { noAnswerHint: h } : {}))(
           noAnswerHint({ planned: !!desks, rounds: !!rounds && !desks, closesOnNext: desks?.get(o.id)!.closesOnNext, count: row.noAnswerCount, limit: desks ? limitOf(o.id) : NO_ANSWER_LIMIT })
         ),
+      };
+      // THE TYPE OF THE CARD, told here for every one (`type-badge.ts`).
+      const typeBadge = typeBadgeOf(o, { winback: !!winback, noAnswers: row.noAnswerCount, attemptWords: nextAttemptWords(row.noAnswerCount, desks ? limitOf(o.id) : NO_ANSWER_LIMIT), timeZone: country.timezone });
+      if (!winback) return { ...card, typeBadge };
+      /*
+       * IT SAYS IT IS A WIN-BACK, AND IS OTHERWISE EVERY ORDER'S (the owner, 3/12): when it is owed, its date, its «لا رد» count, the warning beside «لا يرد» and its tab
+       * are the lines above. Only a call owed now is named «استرجاع», so she is never told «جديد» about one.
+       */
+      return {
+        ...card,
+        typeBadge,
+        ...(card.dueNow ? { dueReason: 'WINBACK' as const, dueWords: 'طلب استرجاع — اتصلي هلّق' } : {}),
+        ...(winback.card ? { winback: winback.card } : {}),
       };
     });
     const owedSummary = summariseDue(held.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: o.dueNow })));

@@ -4,8 +4,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
-import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS, WINBACK_NO_ANSWER_CLOSE } from '@/lib/confirmation-workflow';
-import { winbackRulesFor } from '@/lib/winback-confirm-guard';
+import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS } from '@/lib/confirmation-workflow';
 import { logAudit } from '@/lib/audit';
 import { NO_ANSWER_LIMIT } from '@/lib/confirmation-workflow';
 import { endOrder } from '@/lib/order-cancel';
@@ -247,11 +246,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       enteredDuration = durationSeconds;
     }
-    // A win-back under its store's new rules: its first «لا يرد» is final. Asked only for a «didn't answer»; null (nothing read) for
-    // every order without win-back terms, and while those rules are not acting.
-    const winbackRules = guardedClass ? await winbackRulesFor(db, companyId, order) : null;
     // «خطة لا رد» (X6): with the agents' flow ON and a plan saved, the order closes at the PLAN's attempt count instead of the cadence rule's limit. Null = today, line for line.
-    const savedPlan = guardedClass && !winbackRules ? await savedPlanFor(companyId, storeId) : null;
+    const savedPlan = guardedClass ? await savedPlanFor(companyId, storeId) : null;
 
     // ── The 1/2/3 no-answer rule ──
     // The third no-answer closes the order under its OWN reason, in the same
@@ -297,8 +293,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           result: result!,
           note: note?.trim() || null,
           // With the plan on, the date of a no-answer-class line is the PLAN's: the due when the press counted, nothing when it was early (a date the client sent is still validated above).
-          // A «لا يرد» that ends a win-back brings nothing back: no date on it.
-          nextFollowUpAt: winbackRules ? null : cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
+          nextFollowUpAt: cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
         },
         include: { employee: { select: { id: true, name: true } } },
       });
@@ -367,37 +362,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         !order.trackingNumber &&
         !order.labelPrintedAt &&
         order.shippingStatus === 'NOT_READY';
-      /*
-       * A WIN-BACK UNDER ITS STORE'S NEW RULES ENDS ON ITS FIRST «لا يرد» (the confirmation centre, 2.5-D) — no plan, no rounds, no
-       * three: one counted by the proof above, and the order is closed in this transaction under its own code. It never drops into
-       * win-back again: it is itself a second chance (`replacesOrderId`), which every win-back reader refuses.
-       */
-      if (winbackRules && !terminal && neverShipped) {
-        const closed = await endOrder({
-          orderId: id,
-          companyId,
-          storeId,
-          by: { id: user.id, name: user.name, role: user.role },
-          door: 'CONTACT_AUTO_CLOSE',
-          kind: 'CANCEL',
-          endAs: 'CANCELLED',
-          reason: WINBACK_NO_ANSWER_CLOSE.reason,
-          rejectionNote: 'طلب استرجاع بلا ردّ — إلغاء نهائي',
-          data: { followUpStatus: order.nextFollowUpAt ? 'CANCELLED' : order.followUpStatus },
-          logNote: WINBACK_NO_ANSWER_CLOSE.note,
-          noteBody: 'أُلغي طلب الاسترجاع نهائياً: ما ردّ الزبون.',
-          tx,
-        });
-        return {
-          attempt: created,
-          autoClosed: closed.ok,
-          noAnswerCount: noAnswers,
-          announce: closed.ok ? closed.afterCommit : undefined,
-          returned: false,
-          cad,
-          pressedAt,
-        };
-      }
       /*
        * ANY of the three, not `NO_ANSWER` alone.
        *
@@ -493,8 +457,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       noAnswerCount,
       noAnswerLimit: cal ? cadenceLimit(cal.rule) : NO_ANSWER_LIMIT,
       autoClosed,
-      // Said only for a win-back that this «لا يرد» ended for good.
-      ...(winbackRules && autoClosed ? { winbackClosed: true } : {}),
       // Said only when it happened (the mode is off otherwise, and the answer is what it always was): the order is out of her hand.
       ...(returned ? { returnedToQueue: true } : {}),
       // The plan's own answer, only for a no-answer-class line with the switch on: where she stands, whether it counted, when the next counts, and the words the desk prints.

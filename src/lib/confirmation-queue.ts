@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from './db';
 import { CONTACT_FIRST_MESSAGE, REGION_REQUIRED_MESSAGE } from './confirmation-queue-messages';
-import { notAWinbackListOrder, notOnAPrivateList } from './winback-private-list';
+import { OFF_THE_LIST, notAWinbackListOrder, notAWinbackOrder, notOnAPrivateList, winbackOrderWhere } from './winback-private-list';
 export { CONTACT_FIRST_MESSAGE, REGION_REQUIRED_MESSAGE };
 import { businessMinutesBetween, zonedParts, type BusinessCalendar } from './business-calendar';
 import { rejectionNeedsConversation } from './confirmation-workflow';
@@ -1658,6 +1658,9 @@ function claimableWhere(scope: QueueScope) {
     shippingStatus: 'NOT_READY',
     // F12: a win-back list order is never in the general pull — NEW orders always come first; the list is opened by its holder.
     ...notAWinbackListOrder,
+    // A WIN-BACK ORDER, WORKED OR NOT, IS IN NO ORDINARY BUCKET (the owner, 2/12): «جديد», «مؤجّل», «لا رد», held for her and the usual pull never deal one.
+    // The win-back bucket of the same button does (`winback-pool-pull.ts`).
+    ...notAWinbackOrder,
     // An order with an OPEN entry issue waits for the correction: the door that raises one puts it back to NEW with no holder,
     // so without this line the next pull handed it out with the same wrong data (the same line as `offeredBeforeWhere`).
     issues: { none: { status: 'OPEN' } },
@@ -1712,6 +1715,21 @@ export function readyToPullWhere(scope: QueueScope, forUserId?: string, now: Dat
     // For an agent: not what is held for a colleague — the POSITIVE form (`notHeldForOthersWhere`), because `NOT (…)` over nullable
     // columns drops a released order that kept its name. Without `forUserId` it is the whole pool, as the supervisor reads it.
     ...(and.length > 0 ? { AND: and } : {}),
+  };
+}
+
+/**
+ * «READY NOW» FOR A WIN-BACK, TAKEN FROM THE SAME TWO PREDICATES AS EVERY ORDER (the owner, 3/12: no logic of its own): a postponed one by `duePostponedWhere`'s dates, every
+ * other by `readyToPullWhere`'s. Only the WHEN is taken from them — which rows are win-backs is the win-back bucket's own question.
+ */
+export function winbackReadyWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null): Prisma.OrderWhereInput {
+  const postponed: Prisma.OrderWhereInput = duePostponedWhere(scope, now, returns);
+  const ready: Prisma.OrderWhereInput = readyToPullWhere(scope, undefined, now, returns);
+  return {
+    OR: [
+      { confirmationStatus: 'POSTPONED', OR: postponed.OR, ...(postponed.AND ? { AND: postponed.AND } : {}) },
+      { confirmationStatus: { in: READY_CONFIRMATION }, ...(ready.AND ? { AND: ready.AND } : {}) },
+    ],
   };
 }
 
@@ -1978,7 +1996,8 @@ export type CenterPick = (
   tx: Tx,
   ask: { scope: QueueScope; now: Date; forUserId?: string; returns?: ReturnsMode; only?: Prisma.OrderWhereInput; boost?: PriorityBoost }
   // `meta` is OPTIONAL and only the rules engine fills it (RE2a2): it is written to the history line under `engine`, so the line of any other pick is what it always was.
-) => Promise<{ id: string; step: PullStep; forced: boolean; meta?: Record<string, unknown> } | null>;
+  // `list`: the win-back bucket dealt it from HER OWN win-back list — the claim takes it off the list into her hand.
+) => Promise<{ id: string; step: PullStep; forced: boolean; meta?: Record<string, unknown>; list?: boolean } | null>;
 
 /**
  * The next order to work on, in this order (the owner, 7/11: «الأولوية دائما للطلبات الجديدة لما يسحبو الطلبات»):
@@ -2015,7 +2034,7 @@ export async function pickNextCandidate(
      */
     routing?: Prisma.OrderWhereInput | null;
     /** Filled with the step that dealt the order. It is only written to: no query asks it anything. */
-    told?: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown> };
+    told?: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown>; list?: boolean };
     /** The store's own order (`CenterPick`). Absent or null = the order below, statement for statement. */
     center?: CenterPick | null;
   } = {}
@@ -2038,6 +2057,7 @@ export async function pickNextCandidate(
     if (!dealt) return null;
     if (dealt.forced && opts.told) opts.told.forced = true;
     if (dealt.meta && opts.told) opts.told.meta = dealt.meta;
+    if (dealt.list && opts.told) opts.told.list = true;
     return says(dealt.step, dealt.id);
   }
 
@@ -2119,6 +2139,18 @@ export interface PullResult {
   waiting?: number;
 }
 
+/** Is another open win-back of this customer in a colleague's hand or on a colleague's list? */
+async function colleagueHoldsAWinbackOf(tx: Tx, scope: QueueScope, customerId: string, except: string, userId: string): Promise<boolean> {
+  const other = await tx.order.findFirst({
+    where: {
+      ...scope, ...winbackOrderWhere, customerId, id: { not: except }, confirmationStatus: { in: OPEN_CONFIRMATION }, shippingStatus: 'NOT_READY',
+      AND: [{ claimedById: { not: null } }, { claimedById: { not: userId } }],
+    },
+    select: { id: true },
+  });
+  return other !== null;
+}
+
 /**
  * Pull the next order for this agent. The claim is taken with a conditional
  * update, so two agents pulling at the same instant can never get the same
@@ -2179,7 +2211,7 @@ export async function pullNextOrder(
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const hers = await pickHeldForHer(tx, scope, user.id, now);
-      const told: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown> } = {};
+      const told: { step?: PullStep; forced?: boolean; meta?: Record<string, unknown>; list?: boolean } = {};
       const candidate = hers ?? (atCap ? null : await pickNextCandidate(tx, scope, now, user.id, { heldForHerAsked: true, returns, priority, told, center: opts.center, ...(routing ? { routing } : {}) }));
       if (!candidate) {
         // At the cap and nothing held for her is left to take (a hold let go between the count and here): the cap's sentence.
@@ -2199,6 +2231,10 @@ export async function pullNextOrder(
       // ONE CUSTOMER, ONE AGENT (`twins-follow-the-pull.ts`): wait here while a colleague is taking one of his orders, so that
       // when the claim below runs, his other orders are already held for her and this pull moves on to somebody else's.
       if (picked?.customerId) await lockCustomerForPull(tx, picked.customerId);
+      // ONE CUSTOMER, ONE WIN-BACK, asked again under his lock: a colleague who took another of his between the pick and here keeps him.
+      if (!hers && told.step?.startsWith('WINBACK_') && picked?.customerId && (await colleagueHoldsAWinbackOf(tx, scope, picked.customerId, candidate, user.id))) continue;
+      // From her own win-back list: it is claimed by her already, and this claim moves it off the list into her hand.
+      const fromList = !hers && told.list === true;
 
       const taken = await tx.order.updateMany({
         // «Not held for somebody else» is asked again at the write: the hold may have been made between the pick and here.
@@ -2206,12 +2242,12 @@ export async function pullNextOrder(
         // cancel) is not turned back into IN_PROGRESS by this write.
         where: {
           id: candidate,
-          claimedById: null,
+          ...(fromList ? { claimedById: user.id, winbackListUserId: user.id } : { claimedById: null, AND: [notHeldForOthersWhere(user.id, now)] }),
           confirmationStatus: { in: OPEN_CONFIRMATION },
           shippingStatus: 'NOT_READY',
-          AND: [notHeldForOthersWhere(user.id, now)],
         },
         data: {
+          ...(fromList ? OFF_THE_LIST : {}),
           claimedById: user.id,
           claimedAt: now,
           currentOwnerId: user.id,

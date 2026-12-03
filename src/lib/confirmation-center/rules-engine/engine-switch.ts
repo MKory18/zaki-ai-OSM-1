@@ -1,4 +1,6 @@
 import { db } from '../../db';
+import { readWinbackDesk } from '../winback-desk-settings';
+import type { WinbackPause } from './model';
 import { engineAt, readEngineDocument } from './storage';
 
 /**
@@ -50,6 +52,20 @@ export async function winbackRulesOn(companyId: string, storeId: string): Promis
     console.warn('[confirmation/winback-rules] unreadable — the win-back stays on the old rules:', error instanceof Error ? error.name : 'unknown');
     return false;
   }
+}
+
+export interface WinbackBucketSettings {
+  /** The one switch of «the win-back on the same card»; off = the pull and the card as before it. */
+  deskOn: boolean;
+  pause: WinbackPause | null;
+  /** The stored value could not be read: the feature stands down, the defaults stand, and nothing destructive is done on them. */
+  unreadable: boolean;
+}
+
+/** The settings of «the win-back on the same card», from their own key (`../winback-desk-settings.ts`). Not cached, like the switches; a database failure throws. */
+export async function winbackBucketSettings(companyId: string, storeId: string): Promise<WinbackBucketSettings> {
+  const { enabled, pause, unreadable } = await readWinbackDesk(db, companyId, storeId);
+  return { deskOn: enabled, pause, unreadable };
 }
 
 /**

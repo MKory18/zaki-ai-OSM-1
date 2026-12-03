@@ -13,6 +13,9 @@ import { readSeats, seatAgents } from './turn-seats';
  */
 
 export interface DeskCountry {
+  /** The store's money — what a win-back priced at the pick is rounded and checked in. */
+  minorUnit?: number;
+  currencyCode?: string;
   timezone: string;
   workHoursStart?: string | null;
   workHoursEnd?: string | null;

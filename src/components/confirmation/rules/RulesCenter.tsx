@@ -12,6 +12,7 @@ import { LeadsV2Card } from '@/components/settings/LeadsV2Card';
 import { RulesEditorSwitchCard } from '@/components/settings/RulesEditorSwitchCard';
 import { QueueModesCard } from '@/components/settings/QueueModesCard';
 import { ConfirmationRuleEditor } from '@/components/settings/ConfirmationRuleEditor';
+import { WinbackBucketControls } from '@/components/confirmation/winback/WinbackBucketControls';
 import { WinbackRulesSection } from '@/components/confirmation/winback/WinbackRulesSection';
 import { DeskPeopleTable } from '@/components/confirmation/DeskPeopleTable';
 import { OwnRulesCard } from '@/components/confirmation/OwnRulesCard';
@@ -129,6 +130,7 @@ export function RulesCenter({ onRulesChanged, rulesRound }: { onRulesChanged: ()
                 <DeferredEditor settings={draft.settings} canEdit={editable} onChange={(deferred) => set({ deferred })} />
               </Section>
               <Section {...section('winback')} title="الاسترجاع" summary={winbackSummary(draft.settings)} conflicts={countOf('winback')}>
+                <WinbackBucketControls onSaved={onRulesChanged} />
                 <WinbackRulesSection value={draft.settings.winback} canEdit={editable} onChange={(winback) => set({ winback })} />
               </Section>
               <Section {...section('issues')} title="الإشكالات" summary={issuesSummary(draft.settings)}>
