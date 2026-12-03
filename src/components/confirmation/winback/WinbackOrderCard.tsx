@@ -25,7 +25,7 @@ import { TypeBadge } from '@/components/screens/confirmation/TypeBadge';
  *   · «تأكيد الطلب» — her pick is written (the card's door), then the confirmation door confirms; the server refuses any price that is
  *     not its own;
  *   · «طلب موعد» — the confirmation door's date: the order waits («مؤجل») and stays on her list;
- *   · «ما ردّ» — the contact door's attempt, in the win-back's own cycle: it waits and comes back, and after the last attempt it closes; she is told so before it is sent.
+ *   · «ما ردّ» — the contact door's attempt, counted, returned and closed as on every order; she is told so before it is sent.
  * Every gate is the server's (the call first, the proof's seconds, the governorate); what is greyed here only mirrors it.
  *
  * `fallback` is what is drawn instead when the order is not a win-back under acting new rules (the ordinary card).
@@ -140,9 +140,8 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
     setBusy(true);
     setProblem(null);
     try {
-      // «ما ردّ» answers with the server's own words about the attempt; they are what she is told.
-      const answer = (await work()) as { winbackAttempt?: { words?: string } } | undefined;
-      toast.done(answer?.winbackAttempt?.words ?? done);
+      await work();
+      toast.done(done);
       onDone();
       // The parent may have taken the card away: nothing is read for a card that is gone.
       if (live.current) await load();
@@ -185,8 +184,8 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
 
   const noAnswer = async (result: (typeof NO_ANSWERS)[number]['result']) => {
     const yes = await confirm({
-      title: 'تسجيل «ما ردّ» على طلب الاسترجاع؟',
-      body: 'بتنسجّل محاولة استرجاع: الطلب بيرجع للاسترجاع وبيستنى موعده، وبعد آخر محاولة بيتسكّر «استرجاع بلا ردّ». إذا طلب موعد، اختاري «طلب موعد».',
+      title: 'تسجيل «ما ردّ»؟',
+      body: 'بتنسجّل محاولة متل أي طلب، والطلب ما بيتسكّر إلا بعد آخر محاولة. إذا طلب موعد، اختاري «طلب موعد».',
       confirmLabel: 'سجّلي المحاولة',
     });
     if (!yes) return;
@@ -295,7 +294,7 @@ export function WinbackOrderCard({ orderId, onDone, fallback, context }: Winback
               </div>
 
               <div className="space-y-2">
-                <p className="text-sm font-semibold text-[var(--sys-heading)]">ما ردّ — محاولة استرجاع</p>
+                <p className="text-sm font-semibold text-[var(--sys-heading)]">ما ردّ</p>
                 <div className="grid grid-cols-3 gap-2">
                   {NO_ANSWERS.map((n) => (
                     <Button key={n.result} type="button" variant="secondary" className="min-h-11" disabled={busy || noAnswerShut} onClick={() => noAnswer(n.result)}>

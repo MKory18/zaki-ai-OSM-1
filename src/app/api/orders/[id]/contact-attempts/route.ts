@@ -4,10 +4,7 @@ import { db } from '@/lib/db';
 import { requireContext } from '@/lib/geo-context';
 import { ORDER_ACCESS_STATUS, assertOrderAccess, assertOrderReadable } from '@/lib/rbac';
 import { ORDER_WORK_DOOR } from '@/lib/order-work-door';
-import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS, WINBACK_NO_ANSWER_CLOSE } from '@/lib/confirmation-workflow';
-import { winbackBucketSettings } from '@/lib/confirmation-center/rules-engine/engine-switch';
-import { sendWinbackBack, winbackPressOf, winbackPressWords } from '@/lib/winback-no-answer';
-import { isWinbackOrder } from '@/lib/winback-private-list';
+import { CONTACT_METHODS, CONTACT_RESULTS, NO_ANSWER_CLOSE, NO_ANSWER_RESULTS } from '@/lib/confirmation-workflow';
 import { logAudit } from '@/lib/audit';
 import { NO_ANSWER_LIMIT } from '@/lib/confirmation-workflow';
 import { endOrder } from '@/lib/order-cancel';
@@ -205,12 +202,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     const attemptNumber = (lastAttempt?.attemptNumber ?? 0) + 1;
 
-    /*
-     * A WIN-BACK HAS ITS OWN «لا يرد» (`winback-no-answer.ts`): no rounds, no cadence, no saved plan, no three — the store's own «بعد X ساعة، M محاولات».
-     * Asked only for a «didn't answer» on a win-back order; every other press reads nothing new.
-     */
-    const winbackCycle = (NO_ANSWER_RESULTS as readonly string[]).includes(result) && isWinbackOrder(order) ? await winbackBucketSettings(companyId, order.storeId ?? storeId) : null;
-
     // «نظام الجولات» — the owner's switch, read once (cached) before the transaction. OFF: the rule below is today's, line for line.
     const rounds = await roundsSwitch(db, companyId);
     // «الطلب يرجع للطابور فوراً» — on only with the rounds on as well (their counting is what closes), cached, and OFF on any failure.
@@ -238,7 +229,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
      * «جدول المحاولات» (step B) — the SAME switch as the proof above (one switch: proof off means cadence off, and then it is not even asked). `cadenceAt` is the moment the switch
      * went on — the floor of every count — or null; `cal` is what the pure plan needs of the world (the country's timezone, rest days and work hours — the SAME builder the desk uses). Null, and every line below is today's, key for key.
      */
-    const cadenceAt = proofOn && !winbackCycle ? await cadenceSince(db, companyId) : null;
+    const cadenceAt = proofOn ? await cadenceSince(db, companyId) : null;
     /*
      * REQUEST Q3b (19/11): THE RULE IN FORCE, read ONCE for this press (cached thirty seconds) and only with the switch on — off, nothing new is read and every line below is
      * today's. Its proof seconds go to the guard, its steps, days and clocks into the plan's calendar, its attempts into the answer. The due a line STORED is never rewritten:
@@ -256,13 +247,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       enteredDuration = durationSeconds;
     }
     // «خطة لا رد» (X6): with the agents' flow ON and a plan saved, the order closes at the PLAN's attempt count instead of the cadence rule's limit. Null = today, line for line.
-    const savedPlan = guardedClass && !winbackCycle ? await savedPlanFor(companyId, storeId) : null;
+    const savedPlan = guardedClass ? await savedPlanFor(companyId, storeId) : null;
 
     // ── The 1/2/3 no-answer rule ──
     // The third no-answer closes the order under its OWN reason, in the same
     // transaction as the attempt, and releases the reservation. It is not a
     // customer rejection and must never be reported as one.
-    const { attempt, autoClosed, noAnswerCount, announce, returned, cad, pressedAt, winbackPress } = await db.$transaction(async (tx) => {
+    const { attempt, autoClosed, noAnswerCount, announce, returned, cad, pressedAt } = await db.$transaction(async (tx) => {
       // The proof comes BEFORE the first write of this transaction (a refusal is a sentinel answered in the `catch`).
       let measured: number | null = null;
       if (proofOn) {
@@ -287,7 +278,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             cal
           )
         : null;
-      const winbackPress = winbackCycle ? await winbackPressOf(tx, { companyId, orderId: id, at: pressedAt, settings: winbackCycle }) : null;
       const created = await tx.orderContactAttempt.create({
         data: {
           // With the switch off the data object carries no new key at all.
@@ -303,8 +293,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           result: result!,
           note: note?.trim() || null,
           // With the plan on, the date of a no-answer-class line is the PLAN's: the due when the press counted, nothing when it was early (a date the client sent is still validated above).
-          // A win-back's line carries the date of its own cycle: when it comes back, or nothing when this press closes it.
-          nextFollowUpAt: winbackPress ? winbackPress.dueAt : cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
+          nextFollowUpAt: cad && guardedClass ? (cad.counted ? cad.dueAt : null) : fu.date,
         },
         include: { employee: { select: { id: true, name: true } } },
       });
@@ -374,33 +363,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         !order.labelPrintedAt &&
         order.shippingStatus === 'NOT_READY';
       /*
-       * A WIN-BACK'S OWN CYCLE (`winback-no-answer.ts`), and nothing below it: before its last attempt it waits and goes back to the win-back bucket; its last one closes it
-       * in this transaction under its own code. It never drops into win-back again: it is itself a second chance (`replacesOrderId`), which every win-back reader refuses.
-       */
-      if (winbackPress) {
-        const done = { attempt: created, autoClosed: false, noAnswerCount: winbackPress.made, announce: undefined, returned: false, cad, pressedAt, winbackPress };
-        if (terminal || !neverShipped) return done;
-        if (!winbackPress.closes) {
-          return { ...done, returned: await sendWinbackBack(tx, { companyId, orderId: id, userId: user.id, holderId: order.claimedById ?? null, dueAt: winbackPress.dueAt! }) };
-        }
-        const closed = await endOrder({
-          orderId: id,
-          companyId,
-          storeId,
-          by: { id: user.id, name: user.name, role: user.role },
-          door: 'CONTACT_AUTO_CLOSE',
-          kind: 'CANCEL',
-          endAs: 'CANCELLED',
-          reason: WINBACK_NO_ANSWER_CLOSE.reason,
-          rejectionNote: `طلب استرجاع بلا ردّ بعد ${winbackPress.made} محاولات — إلغاء نهائي`,
-          data: { followUpStatus: order.nextFollowUpAt ? 'CANCELLED' : order.followUpStatus },
-          logNote: WINBACK_NO_ANSWER_CLOSE.note,
-          noteBody: `أُلغي طلب الاسترجاع نهائياً: ما ردّ الزبون (${winbackPress.made} محاولات).`,
-          tx,
-        });
-        return { ...done, autoClosed: closed.ok, announce: closed.ok ? closed.afterCommit : undefined };
-      }
-      /*
        * ANY of the three, not `NO_ANSWER` alone.
        *
        * The counter above has always counted BUSY too, and the close fired
@@ -447,7 +409,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           returned: false,
           cad,
           pressedAt,
-          winbackPress,
         };
       }
       /*
@@ -471,7 +432,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
        * `{ "rule": "plan" }` in its metadata, in this same transaction; the older doors (`cad` null) write nothing new, so their line reads the older word forever.
        */
       if (returned && cad) await markPlanReturnLine(tx, { companyId, orderId: id, holderId: user.id });
-      return { attempt: created, autoClosed: false, noAnswerCount: noAnswers, announce: undefined, returned, cad, pressedAt, winbackPress };
+      return { attempt: created, autoClosed: false, noAnswerCount: noAnswers, announce: undefined, returned, cad, pressedAt };
     });
     // The transaction has committed: only now does anybody hear the order closed.
     await announce?.();
@@ -494,12 +455,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       success: true,
       attempt,
       noAnswerCount,
-      noAnswerLimit: winbackPress ? winbackPress.of : cal ? cadenceLimit(cal.rule) : NO_ANSWER_LIMIT,
+      noAnswerLimit: cal ? cadenceLimit(cal.rule) : NO_ANSWER_LIMIT,
       autoClosed,
-      // Said only for a win-back that this «لا يرد» ended for good.
-      ...(winbackPress && autoClosed ? { winbackClosed: true } : {}),
-      // A win-back's «didn't answer» is whole at this door (its own cycle moved it): no status step follows, and these are its words.
-      ...(winbackPress ? { winbackAttempt: { made: winbackPress.made, of: winbackPress.of, words: winbackPressWords(winbackPress, autoClosed) } } : {}),
       // Said only when it happened (the mode is off otherwise, and the answer is what it always was): the order is out of her hand.
       ...(returned ? { returnedToQueue: true } : {}),
       // The plan's own answer, only for a no-answer-class line with the switch on: where she stands, whether it counted, when the next counts, and the words the desk prints.

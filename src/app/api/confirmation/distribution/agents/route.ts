@@ -79,7 +79,7 @@ export async function GET() {
 
     const local = zonedParts(now, tz);
     // The store's queue, not a person's figure: how many win-backs wait in the shared bucket (the owner, 2/12). Absent when unreadable.
-    const winbackWaiting = await sharedWinbackWaiting({ companyId, storeId }, now);
+    const winbackWaiting = await sharedWinbackWaiting({ companyId, storeId }, country, now);
     const body: StripResponse = {
       agents: buildStrip({ settings, desk, onDutyIds, minute: local.hour * 60 + local.minute, pairedIds, numbers }),
       numbersShown,

@@ -551,7 +551,7 @@ export async function GET(request: Request) {
       firstActionAt: firstAction.get(o.id) ?? null,
     });
     // Which of the held ones are win-backs, and everything their cards say (`winback-desk.ts`): read here so no other screen is needed.
-    const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id), noAnswerCounts);
+    const winbacks = await winbackDeskFacts({ companyId, storeId }, inConfirmation.filter(isWinbackOrder).map((o) => o.id));
     // Only the rows she rings from carry the helper's link; «أكّدتها» and today's closed ones are not called from here.
     // The two marks are read to know a win-back; the card is told by its type, so they stay here.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -586,25 +586,18 @@ export async function GET(request: Request) {
       const typeBadge = typeBadgeOf(o, { winback: !!winback, noAnswers: row.noAnswerCount, attemptWords: nextAttemptWords(row.noAnswerCount, desks ? limitOf(o.id) : NO_ANSWER_LIMIT), timeZone: country.timezone });
       if (!winback) return { ...card, typeBadge };
       /*
-       * A WIN-BACK SHE HOLDS IS A CALL OWED NOW, and it is never «لا رد»: no ordinary count, plan or round speaks on it. Its attempt counter, the warning beside «لا يرد»
-       * and «a press now closes it» are its own cycle's.
+       * IT SAYS IT IS A WIN-BACK, AND IS OTHERWISE EVERY ORDER'S (the owner, 3/12): when it is owed, its date, its «لا رد» count, the warning beside «لا يرد» and its tab
+       * are the lines above. Only a call owed now is named «استرجاع», so she is never told «جديد» about one.
        */
       return {
         ...card,
         typeBadge,
-        noAnswerCount: 0,
-        dueNow: true,
-        dueReason: 'WINBACK' as const,
-        dueAt: null,
-        dueWords: 'طلب استرجاع — اتصلي هلّق',
-        attemptWords: winback.attemptWords,
-        noAnswerHint: winback.noAnswerHint,
-        closesOnNext: winback.closesOnNext,
-        winback: winback.card,
+        ...(card.dueNow ? { dueReason: 'WINBACK' as const, dueWords: 'طلب استرجاع — اتصلي هلّق' } : {}),
+        ...(winback.card ? { winback: winback.card } : {}),
       };
     });
     const owedSummary = summariseDue(held.map((o) => ({ id: o.id, orderNumber: o.orderNumber, claimedAt: o.claimedAt, due: o.dueNow })));
-    const tabOf = (o: (typeof held)[number]) => (o.typeBadge.key === 'WINBACK' ? 'work' : deskTab(verdictOf.get(o.id)!, o.noAnswerCount));
+    const tabOf = (o: (typeof held)[number]) => deskTab(verdictOf.get(o.id)!, o.noAnswerCount);
     /** The calls she owes first, the one that has waited longest at the top — what the pull button opens. With the switch off the query's own order stays. */
     const dueFirst = (a: (typeof held)[number], b: (typeof held)[number]) => Number(b.dueNow) - Number(a.dueNow) || oldestFirst(a, b);
 

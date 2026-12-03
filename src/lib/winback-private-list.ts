@@ -47,7 +47,7 @@ export const notAWinbackListOrder = { OR: [{ winbackListAt: null }, { confirmati
 
 /**
  * A WIN-BACK ORDER — the new order that replaces a lost one and carries the win-back mark. It stays a win-back all its life (the owner,
- * 2/12): it is dealt by the win-back bucket alone, whatever its status, and its «لا يرد» has its own cycle.
+ * 2/12): it is dealt by the win-back bucket alone, whatever its status; its «لا يرد», its appointments and its return are every order's.
  */
 export const isWinbackOrder = (o: { replacesOrderId?: string | null; winbackListAt?: Date | string | null } | null | undefined): boolean => !!o?.replacesOrderId && !!o.winbackListAt;
 export const winbackOrderWhere = { replacesOrderId: { not: null }, winbackListAt: { not: null } } satisfies Prisma.OrderWhereInput;
@@ -58,11 +58,6 @@ export const notAWinbackOrder = { NOT: { AND: [{ replacesOrderId: { not: null } 
 export function holdsAWinback(o: { claimedById?: string | null; winbackListUserId?: string | null; replacesOrderId?: string | null; winbackListAt?: Date | string | null }, userId: string): boolean {
   if (o.claimedById !== userId) return false;
   return o.winbackListUserId === userId || (!o.winbackListUserId && isWinbackOrder(o));
-}
-
-/** A win-back that is waiting for no date: none set, or the one set has come (the appointment's, or the next try after «لا يرد»). */
-export function winbackDueWhere(now: Date): Prisma.OrderWhereInput {
-  return { OR: [{ postponedUntil: null, nextFollowUpAt: null }, { postponedUntil: { lte: now } }, { postponedUntil: null, nextFollowUpAt: { lte: now } }] };
 }
 
 /**

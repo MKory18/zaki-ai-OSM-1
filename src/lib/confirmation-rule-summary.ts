@@ -13,7 +13,8 @@ import { returnsSwitch } from './no-answer-returns-switch';
 import { QUEUE_PRIORITY } from './queue-priority';
 import { QUEUE_MODES_DEFAULTS, readQueueModes, type QueueModesConfig } from './queue-modes-settings';
 import { queuePrioritySwitch } from './queue-priority-switch';
-import { WINBACK_NO_ANSWER_DEFAULT, type WinbackNoAnswer, type WinbackPause } from './confirmation-center/rules-engine/model';
+import type { WinbackPause } from './confirmation-center/rules-engine/model';
+import { readWinbackDesk } from './confirmation-center/winback-desk-settings';
 import { engineAt, readEngineDocument } from './confirmation-center/rules-engine/storage';
 
 type Client = Prisma.TransactionClient | typeof db;
@@ -51,8 +52,8 @@ export interface RuleFacts {
    * edit. Absent = the default rule (main's numbers).
    */
   rule?: ConfirmationRuleNumbers;
-  /** The CURRENT STORE's win-back bucket — present only where it says something: its switch is on, or one of its two settings was saved. Absent = the box as before. */
-  winback?: { pull: boolean; noAnswer: WinbackNoAnswer; pause: WinbackPause | null };
+  /** The CURRENT STORE's win-back bucket — present only where it says something: its switch is on, or one of its own settings was saved. Absent = the box as before. */
+  winback?: { pull: boolean; deskOn?: boolean; pause: WinbackPause | null };
 }
 
 /** Hours in the way a person says them: «ساعة» · «ساعتين» · «5 ساعات». */
@@ -81,10 +82,11 @@ function stepsWords(steps: readonly RuleStep[], window: { start: string; end: st
 
 /** What the box says of the win-back bucket (the owner, 2/12). */
 function winbackLines(w: NonNullable<RuleFacts['winback']>): string[] {
-  const { afterHours, maxAttempts } = w.noAnswer;
+  const off = w.deskOn === false;
   return [
-    `الاسترجاع ${w.pull ? 'شغّال: بينزل من نفس زر السحب' : 'موقّف'}. «لا يرد» على طلب استرجاع بيرجّعه للاسترجاع بعد ${hoursWords(afterHours)}، وبعد المحاولة ${maxAttempts} بيتسكّر «استرجاع بلا ردّ» — وما بيرجع للطابور العادي.`,
-    ...(w.pause?.enabled ? [`الاسترجاع بيوقف لحاله لما الجديد المستني فوق ${w.pause.newWaiting}، وبيرجع لما ينزل.`] : []),
+    `الاسترجاع ${w.pull ? 'شغّال: بينزل من نفس زر السحب' : 'موقّف'}. «لا يرد» والتأجيل على طلب استرجاع متل أي طلب، وبيرجع ينزل من خانة الاسترجاع.`,
+    ...(off ? ['ميزة «الاسترجاع بنفس الكرت» موقّفة: القايمة الخاصة بتنشتغل من «قايمة الاسترجاع» وكرت «طلباتي» ما بيعرض الطلب القديم، وما في تسعير وقت السحب ولا إيقاف تلقائي.'] : []),
+    ...(!off && w.pause?.enabled ? [`الاسترجاع بيوقف لحاله لما الجديد المستني فوق ${w.pause.newWaiting}، وبيرجع لما ينزل.`] : []),
   ];
 }
 
@@ -179,15 +181,14 @@ export async function readRuleFacts(
   };
 }
 
-/** The store's bucket as stored and in force. Unreadable, or nothing to say = nothing. */
+/** The store's bucket as stored and in force: the engine's pull switch, and the settings of «the win-back on the same card». Unreadable, or nothing to say = nothing. */
 async function readWinbackFacts(client: Client, companyId: string, storeId: string): Promise<RuleFacts['winback']> {
   try {
-    const { doc, unreadable } = await readEngineDocument(client, companyId, storeId);
-    const w = unreadable ? undefined : engineAt(doc, Date.now()).inForce.winback;
-    if (!w || !(w.pull || w.noAnswer || w.pause)) return undefined;
-    return { pull: w.pull === true, noAnswer: w.noAnswer ?? WINBACK_NO_ANSWER_DEFAULT, pause: w.pause ?? null };
+    const [{ doc, unreadable }, desk] = await Promise.all([readEngineDocument(client, companyId, storeId), readWinbackDesk(client, companyId, storeId)]);
+    const pull = !unreadable && engineAt(doc, Date.now()).inForce.winback?.pull === true;
+    if (unreadable || desk.unreadable || !(pull || desk.saved)) return undefined;
+    return { pull, deskOn: desk.enabled, pause: desk.pause };
   } catch {
     return undefined;
   }
 }
-

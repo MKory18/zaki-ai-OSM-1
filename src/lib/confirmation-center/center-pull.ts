@@ -6,6 +6,7 @@ import { readDeskAgents, type DeskCountry } from './desk-context';
 import { agentFlowOn } from './agent-flow';
 import { rulesEngineOn, winbackPullOn } from './rules-engine/engine-switch';
 import { pickWinback, winbackReadingOf, type WinbackReading } from '../winback-pool-pull';
+import { winbackBucketSettings } from './rules-engine/engine-switch';
 import { winbackPaused } from '../winback-waiting';
 import { enginePickFor, type PullTold } from './rules-engine/pull';
 import { RULES_ENGINE_SETTINGS_KEY, engineAt, engineStoreOf } from './rules-engine/storage';
@@ -108,19 +109,23 @@ export async function centerPickFor(ask: CenterAsk, told?: PullTold): Promise<Ce
     // THE WIN-BACK PULL (RE2b): its own switch, uncached and fail-closed like the two above. ON, a store that saved no pull order deals the default four — NEW, DEFERRED_DUE,
     // NO_ANSWER_DUE, then WINBACK — so «the new queue is empty» reaches the pool; a saved order is the store's own and stays. OFF is the lines as they were.
     const winbackOn = stored.winbackHint && (await winbackPullOn(ask.companyId, ask.storeId));
-    // AUTO-PAUSE: while truly-new orders waiting are above the store's number, the bucket deals nothing; it comes back by itself.
-    const winback: WinbackReading | null = winbackOn && !(await winbackPaused(ask.companyId, ask.storeId, ask.now))
-      ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now, { userId: ask.userId, minorUnit: ask.country.minorUnit, currencyCode: ask.country.currencyCode })
+    // «THE WIN-BACK ON THE SAME CARD» has its own switch and settings (`winback-desk-settings.ts`). AUTO-PAUSE: while truly-new orders waiting are above the store's number,
+    // the bucket deals nothing; it comes back by itself. Switched off: no list of hers, no price made here, no pause — the bucket as it was before.
+    const bucket = winbackOn ? await winbackBucketSettings(ask.companyId, ask.storeId) : null;
+    const winback: WinbackReading | null = bucket && !(await winbackPaused(ask.companyId, ask.storeId, ask.now, undefined, bucket))
+      ? await winbackReadingOf(ask.companyId, ask.storeId, ask.now, { userId: ask.userId, minorUnit: ask.country.minorUnit, currencyCode: ask.country.currencyCode }, bucket.deskOn)
       : null;
     const settings = winbackOn && saved.pullOrder === null ? { ...saved, pullOrder: [...PULL_BUCKETS] } : saved;
-    const byWinback = winback ? winbackBucket(winback) : undefined;
     const local = zonedParts(ask.now, ask.country.timezone);
+    // The saved «لا رد» plan speaks on a win-back already rung exactly as on any rung order.
+    const winbackNow = winback && plan ? { ...winback, planned: plannedGate(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) } : winback;
+    const byWinback = winbackNow ? winbackBucket(winbackNow) : undefined;
     const byPlan = plan ? planBucket(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined;
     // ON: the engine deals when a rule of it reaches her (the rules mode and the AI mode alike; never the manual one, which returned above); null (no layer, no rule for her) is today's pull below, unchanged.
     if (engineOn) {
       const dealt = await enginePickFor({
         companyId: ask.companyId, storeId: ask.storeId, userId: ask.userId, country: ask.country, now: ask.now, settings, onDuty, puller,
-        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, planDue: plan ? planDueIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, winback, told,
+        today: (bucket) => (bucket === 'NO_ANSWER_DUE' && byPlan ? byPlan : BUCKET[bucket]), planned: byPlan !== undefined, planDue: plan ? planDueIds(plan, { desk, onDuty, puller, timezone: ask.country.timezone }) : undefined, winback: winbackNow, told,
       });
       if (dealt) return dealt;
     }
@@ -168,7 +173,7 @@ const BUCKET: Record<PullBucket, (tx: Parameters<CenterPick>[0], ask: Ask) => Pr
 /** «الاسترجاع» WITH THE SWITCH ON: her own list, then a win-back that came back, then the oldest of the pool (new and old alike, oldest loss first), under the routing filter. */
 function winbackBucket(reading: WinbackReading): Bucket {
   return async (tx, ask) => {
-    const row = await pickWinback(tx, { scope: ask.scope, now: ask.now, forUserId: ask.forUserId, only: ask.only }, reading, 'ANY');
+    const row = await pickWinback(tx, { scope: ask.scope, now: ask.now, forUserId: ask.forUserId, only: ask.only, returns: ask.returns }, reading, 'ANY');
     return row ? { id: row.id, step: row.kind === 'NEW' ? 'WINBACK_NEW' : 'WINBACK_OLD', ...(row.lane === 'LIST' ? { list: true } : {}) } : null;
   };
 }
@@ -241,6 +246,19 @@ function planDueIds(plan: NoAnswerPlan, ctx: PlanCtx): (extra?: object) => (tx: 
   const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
   const deskOf = deskLookup(ctx);
   return (extra) => async (tx, ask) => allDueFor(await planWindow(tx, ask, extra), plan, world, ctx.puller.id, ask.now, deskOf).map((o) => o.id);
+}
+
+/** Of these win-backs, those the saved plan does not hold back: one never rung, or one whose next attempt it says is due and is this puller's. */
+function plannedGate(plan: NoAnswerPlan, ctx: PlanCtx): NonNullable<WinbackReading['planned']> {
+  const world = { timezone: ctx.timezone, desk: ctx.desk, onDuty: ctx.onDuty };
+  const deskOf = deskLookup(ctx);
+  return async (tx, ids, now) => {
+    const rows = await tx.order.findMany({ where: { id: { in: [...ids] } }, select: { id: true, contactAttempts: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, result: true, employeeId: true } } } });
+    const rung = rows.filter((r) => r.contactAttempts.length > 0).map((r) => ({ id: r.id, lines: r.contactAttempts }));
+    const due = new Set(allDueFor(rung, plan, world, ctx.puller.id, now, deskOf).map((o) => o.id));
+    const held = new Set(rung.filter((o) => !due.has(o.id)).map((o) => o.id));
+    return ids.filter((id) => !held.has(id));
+  };
 }
 
 /** The buckets asked in the decision's order; the first that answers deals. `byPlan` replaces the no-answer bucket when the saved plan runs. */

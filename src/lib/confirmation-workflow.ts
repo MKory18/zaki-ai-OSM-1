@@ -192,9 +192,8 @@ export const REJECTION_REASON_AR: Record<string, string> = {
 };
 
 /**
- * A WIN-BACK ORDER CLOSES ON THE LAST «لا يرد» OF ITS OWN CYCLE (the store's number, default two — `winback-no-answer.ts`): final, and it never
- * drops into win-back again (it is itself a second chance). Its own code, so no report reads it as the ordinary three. Not a
- * member of REJECTION_REASONS: no picker offers it and every door that checks a typed reason refuses it.
+ * THE CODE OF THE FORMER WIN-BACK RULE (the confirmation centre, 2.5-D: its first «لا يرد» ended it). Nothing writes it any more — a win-back's «لا يرد» is every order's
+ * (the owner, 3/12) — and the orders it closed are still read by it. Not a member of REJECTION_REASONS: no picker offers it.
  */
 export const WINBACK_NO_ANSWER_CLOSE = { reason: 'WINBACK_NO_ANSWER', note: 'AUTO_CLOSE_WINBACK_NO_ANSWER' } as const;
 

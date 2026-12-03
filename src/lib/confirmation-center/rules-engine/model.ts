@@ -160,19 +160,12 @@ export interface WinbackSwitches {
   rulesOn?: boolean;
   sharedPool?: boolean;
   release?: BacklogRelease;
-  /** «لما ما يرد» on a win-back order. Absent = `WINBACK_NO_ANSWER_DEFAULT`. */
-  noAnswer?: WinbackNoAnswer;
-  /** «وقّف الاسترجاع لما الجديد المستني فوق N». Absent = OFF. */
-  pause?: WinbackPause;
 }
 
-/** A win-back's «لا يرد»: it comes back to the win-back bucket after `afterHours`; the `maxAttempts`-th one closes it. Never the ordinary no-answer cycle. */
-export interface WinbackNoAnswer {
-  afterHours: number;
-  maxAttempts: number;
-}
-export const WINBACK_NO_ANSWER_DEFAULT: WinbackNoAnswer = { afterHours: 24, maxAttempts: 2 };
-export const WINBACK_NO_ANSWER_LIMITS = { hoursMax: 720, attemptsMax: 10 } as const;
+/*
+ * THE SHAPE BELOW IS NOT PART OF THE ENGINE'S DOCUMENT: it is saved in a key of its own (`../winback-desk-settings.ts`), so an older build reads this document as it
+ * knows it. Only its validator sits here, with the others.
+ */
 
 /** While MORE than `newWaiting` truly-new orders wait, the win-back bucket deals nothing; it comes back by itself. */
 export interface WinbackPause {
@@ -267,10 +260,6 @@ const whole = (what: string, max: number) =>
     .int({ error: `${what} لازم يكون رقم صحيح` })
     .min(1, { error: `${what} لازم يكون 1 على الأقل` })
     .max(max, { error: `${what} ما بيزيد عن ${max}` });
-const noAnswerShape = z.strictObject(
-  { afterHours: whole('ساعات الرجوع بعد «ما رد»', WINBACK_NO_ANSWER_LIMITS.hoursMax), maxAttempts: whole('أقصى عدد محاولات الاسترجاع', WINBACK_NO_ANSWER_LIMITS.attemptsMax) },
-  { error: 'شكل إعداد «لما ما يرد» بالاسترجاع غلط' }
-);
 const pauseShape = z.strictObject(
   { enabled: bool('تشغيل إيقاف الاسترجاع التلقائي لازم يكون صح أو غلط'), newWaiting: whole('عدد الجديد المستني', WINBACK_PAUSE_MAX) },
   { error: 'شكل إيقاف الاسترجاع التلقائي غلط' }
@@ -283,7 +272,7 @@ const documentShape = z.strictObject(
     plans: z.array(z.unknown(), { error: 'الخطط لازم تكون قائمة' }).max(ENGINE_LIMITS.plansMax, { error: 'خطط كتير' }),
     assignments: z.array(z.unknown(), { error: 'التعيينات لازم تكون قائمة' }).max(ENGINE_LIMITS.assignmentsMax, { error: 'تعيينات كتير' }),
     editor: z.strictObject({ enabled: bool('تشغيل المحرر الجديد لازم يكون صح أو غلط') }, { error: 'شكل مفتاح المحرر الجديد غلط' }).optional(),
-    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional(), release: releaseShape.optional(), noAnswer: noAnswerShape.optional(), pause: pauseShape.optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
+    winback: z.strictObject({ pull: bool('تشغيل نزول الاسترجاع لازم يكون صح أو غلط'), rulesOn: bool('تشغيل قواعد الاسترجاع لازم يكون صح أو غلط').optional(), sharedPool: bool('تشغيل المخزن المشترك للاسترجاع لازم يكون صح أو غلط').optional(), release: releaseShape.optional() }, { error: 'شكل مفاتيح الاسترجاع غلط' }).optional(),
   },
   { error: 'شكل مستند المحرك غلط' }
 );
@@ -600,7 +589,6 @@ function wrap<T>(read: () => T): Check<T> {
 
 /** The backlog release's setting as the switch door receives it (Arabic refusal, same shape as the document's). */
 export const validateBacklogRelease = (input: unknown): Check<BacklogRelease> => wrap(() => structural(releaseShape, input, 'winbackRelease'));
-export const validateWinbackNoAnswer = (input: unknown): Check<WinbackNoAnswer> => wrap(() => structural(noAnswerShape, input, 'winbackNoAnswer'));
 export const validateWinbackPause = (input: unknown): Check<WinbackPause> => wrap(() => structural(pauseShape, input, 'winbackPause'));
 export const validateRule = (input: unknown): Check<Rule> => wrap(() => readRule(input, ''));
 export const validateAssignment = (input: unknown): Check<Assignment> => wrap(() => readAssignment(input, ''));
@@ -632,7 +620,7 @@ function readDocument(input: unknown): EngineDocument {
       if (a.action === 'SWITCH_PLAN' && !planIds.has(String(a.planId))) refuse(`rules.${i}.then.${j}.planId`, 'الفعل بيبدّل لخطة مش موجودة');
     }
   }
-  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.editor ? { editor: { enabled: d.editor.enabled } } : {}), ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }), ...(d.winback.noAnswer === undefined ? {} : { noAnswer: d.winback.noAnswer }), ...(d.winback.pause === undefined ? {} : { pause: d.winback.pause }) } } : {}) };
+  return { version: 1, enabled: d.enabled, rules, plans, assignments, ...(d.editor ? { editor: { enabled: d.editor.enabled } } : {}), ...(d.winback ? { winback: { pull: d.winback.pull, ...(d.winback.rulesOn === undefined ? {} : { rulesOn: d.winback.rulesOn }), ...(d.winback.sharedPool === undefined ? {} : { sharedPool: d.winback.sharedPool }), ...(d.winback.release === undefined ? {} : { release: d.winback.release }) } } : {}) };
 }
 
 export const validateEngineDocument = (input: unknown): Check<EngineDocument> => wrap(() => readDocument(input));

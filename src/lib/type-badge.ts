@@ -23,11 +23,8 @@ export interface WinbackCardData {
 }
 
 export interface WinbackDeskFacts {
-  attemptWords: string;
-  attemptsOf: number;
-  closesOnNext: boolean;
-  noAnswerHint: string;
-  card: WinbackCardData;
+  /** Null while «the win-back on the same card» is switched off: the card keeps its type, and says nothing more, as before. */
+  card: WinbackCardData | null;
 }
 
 export function typeBadgeOf(

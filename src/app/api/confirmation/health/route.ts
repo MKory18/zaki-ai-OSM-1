@@ -36,7 +36,7 @@ export async function GET() {
         // «طلبات بلا موظفة» (request Q5b, 21/11): only when a routing rule is in force for the store — otherwise the key is absent and the board is as before.
         readUnstaffedOrders(db, { companyId, storeId }, cal, now),
         // The win-backs waiting, apart from «الجديد» (the owner, 2/12).
-        sharedWinbackWaiting({ companyId, storeId }, now),
+        sharedWinbackWaiting({ companyId, storeId }, country, now),
       ]);
       return [{ ...(unstaffed === undefined ? h : { ...h, unstaffed }), ...(winbackWaiting === undefined ? {} : { winbackWaiting }) }, w] as const;
     });

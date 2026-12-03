@@ -237,45 +237,98 @@ describe('counts', () => {
   });
 });
 
-describe('«لا يرد» on a win-back', () => {
-  it('the first one records an attempt, sends it back to the win-back bucket for 24 hours, and never into «لا رد»; the price does not move', async () => {
-    const w = world();
+/** «الطلب يرجع للطابور فوراً» on, by its own two switches — set after the world's rules, which rewrite the settings. */
+const returnsOn = (w: World) => {
+  const company = w.mem.row('company', w.ids.companyId) as { settings: string };
+  const on = { enabled: true, enabledAt: '2026-11-01T00:00:00Z' };
+  company.settings = JSON.stringify({ ...(JSON.parse(company.settings) as object), noAnswerRounds: on, noAnswerReturns: on });
+};
+/** What the contact door says of a press, the part that decides the order's life. */
+const verdictOf = (body: Record<string, unknown>) => ({ autoClosed: body.autoClosed, noAnswerCount: body.noAnswerCount, noAnswerLimit: body.noAnswerLimit, returned: body.returnedToQueue ?? false });
+/** An ordinary order already in her hand, beside the win-back: whatever the door says of one, it says of the other. */
+const hers = (w: World, id: string) => w.order({ id, createdAt: minutesBefore(w.now, 90), claimedById: 'a1', confirmationStatus: 'IN_PROGRESS' });
+
+describe('«لا يرد» and an appointment on a win-back are every order’s (the owner, 3/12): one mechanism, none of its own', () => {
+  it.each([['the store’s win-back rules off', false], ['the store’s win-back rules on', true]])('%s: the first «لا يرد» closes nothing, the limit is the order’s three, and the price does not move', async (_what, rulesOn) => {
+    const w = world({ rulesOn });
     winback(w, 'wb');
     expect((await pull(w, 'a1')).id).toBe('wb');
-    const first = await press(w, 'a1', 'wb');
-    expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ autoClosed: false, noAnswerCount: 1, noAnswerLimit: 2, returnedToQueue: true });
-    expect(row(w, 'wb')).toMatchObject({ claimedById: null, winbackListUserId: null, totalAmount: 20, quantity: 3 });
-    expect(row(w, 'wb').confirmationStatus).not.toBe('NO_ANSWER');
-    w.advance(23 * 60);
-    expect((await pull(w, 'a2')).id).toBeNull();
-    w.advance(2 * 60);
-    expect((await pull(w, 'a2')).id).toBe('wb');
-    expect(w.line('wb')?.why).toMatch(/^WINBACK_/);
-    expect(row(w, 'wb')).toMatchObject({ totalAmount: 20, quantity: 3 });
+    const price = row(w, 'wb').totalAmount;
+    hers(w, 'plain');
+    const [mine, plain] = [await press(w, 'a1', 'wb'), await press(w, 'a1', 'plain')];
+    expect(verdictOf(mine.body)).toEqual(verdictOf(plain.body));
+    expect(mine.body).toMatchObject({ autoClosed: false, noAnswerCount: 1, noAnswerLimit: 3 });
+    expect(mine.body).not.toHaveProperty('winbackAttempt');
+    expect(row(w, 'wb')).toMatchObject({ claimedById: 'a1', totalAmount: price });
+    expect(seam.closed).toEqual([]);
   });
 
-  it('the last one closes it as «استرجاع بلا ردّ», and it is never dealt again', async () => {
+  it('the third closes it, under the ordinary code, exactly as the third on any order', async () => {
     const w = world();
     winback(w, 'wb');
     await pull(w, 'a1');
-    await press(w, 'a1', 'wb');
-    w.advance(25 * 60);
-    expect((await pull(w, 'a1')).id).toBe('wb');
-    const last = await press(w, 'a1', 'wb');
-    expect(last.body).toMatchObject({ autoClosed: true, winbackClosed: true, noAnswerCount: 2 });
-    expect(seam.closed).toEqual([{ orderId: 'wb', reason: 'WINBACK_NO_ANSWER' }]);
+    const said: unknown[] = [];
+    for (let i = 0; i < 3; i++) {
+      w.advance(4 * 60);
+      said.push(verdictOf((await press(w, 'a1', 'wb')).body));
+    }
+    expect(said.map((s) => (s as { autoClosed: boolean }).autoClosed)).toEqual([false, false, true]);
+    expect(seam.closed).toEqual([{ orderId: 'wb', reason: 'NO_ANSWER_3_ATTEMPTS' }]);
     w.goto(new Date(w.now.getTime() + 3 * DAY));
     expect((await pull(w, 'a2')).id).toBeNull();
   });
 
-  it('the store’s own numbers are obeyed: 2 hours and 1 attempt', async () => {
-    const w = world();
-    expect((await w.door(switchPut, 'PUT', { winbackNoAnswer: { afterHours: 2, maxAttempts: 1 } })).status).toBe(200);
-    w.advance(1);
+  it('with «يرجع للطابور فوراً» on: it leaves her hand as any order does, waits the same three working hours, and comes back by the win-back bucket alone', async () => {
+    const w = world({ pullOrder: true });
     winback(w, 'wb');
-    await pull(w, 'a1');
-    expect((await press(w, 'a1', 'wb')).body).toMatchObject({ autoClosed: true, noAnswerLimit: 1 });
+    returnsOn(w);
+    expect((await pull(w, 'a1')).id).toBe('wb');
+    const first = await press(w, 'a1', 'wb');
+    expect(first.body).toMatchObject({ autoClosed: false, returnedToQueue: true });
+    expect(row(w, 'wb')).toMatchObject({ claimedById: null, totalAmount: 20, quantity: 3 });
+    w.advance(60);
+    expect((await pull(w, 'a2')).id).toBeNull();
+    w.advance(3 * 60);
+    expect((await pull(w, 'a2')).id).toBe('wb');
+    expect(w.line('wb')?.why).toMatch(/^WINBACK_/);
+    expect(w.faults).toEqual([]);
+  });
+
+  it('a row on her private list stays on it, and outside «يرجع للطابور فوراً» the button never takes it again', async () => {
+    const w = world();
+    winback(w, 'mine', { winbackListUserId: 'a1', claimedById: 'a1' });
+    expect((await press(w, 'a1', 'mine')).body).toMatchObject({ autoClosed: false });
+    expect(row(w, 'mine')).toMatchObject({ claimedById: 'a1', winbackListUserId: 'a1' });
+    w.advance(4 * 60);
+    expect((await pull(w, 'a1')).id).toBeNull();
+  });
+
+  it('a postponed win-back is due when a postponed order is: two lead days ahead of its date', async () => {
+    const w = world({ pullOrder: true });
+    winback(w, 'wb', { confirmationStatus: 'POSTPONED', postponedUntil: new Date(w.now.getTime() + 3 * DAY) });
+    expect((await pull(w, 'a1')).id).toBeNull();
+    w.advance(36 * 60);
+    expect((await pull(w, 'a1')).id).toBe('wb');
+  });
+
+  it('…and with «يرجع للطابور فوراً» on, at its date, with no lead — as a postponed order', async () => {
+    const w = world({ pullOrder: true });
+    winback(w, 'wb', { confirmationStatus: 'POSTPONED', postponedUntil: new Date(w.now.getTime() + DAY) });
+    returnsOn(w);
+    expect((await pull(w, 'a1')).id).toBeNull();
+    w.advance(25 * 60);
+    expect((await pull(w, 'a1')).id).toBe('wb');
+  });
+
+  it('under a saved «لا رد» plan a rung win-back waits for the plan, as any rung order', async () => {
+    const w = world();
+    w.setCenter({ pullOrder: [...ORDER] as never, noAnswerPlan: { minGapMinutes: 0, attempts: [{ day: 1, when: { kind: 'AFTER' as const, minutes: 60 }, who: 'ANY' as const }] } });
+    winback(w, 'wb', { confirmationStatus: 'NO_ANSWER' });
+    w.call('wb', 'a2', minutesBefore(w.now, 20));
+    expect((await pull(w, 'a1')).id).toBeNull();
+    w.advance(60);
+    expect((await pull(w, 'a1')).id).toBe('wb');
+    expect(w.faults).toEqual([]);
   });
 });
 
@@ -304,13 +357,14 @@ describe('«طلباتي» says what the card is', () => {
     return { work: body.work, noAnswer: body.noAnswer, card: (id: string) => [...body.work, ...body.noAnswer].find((c) => c.id === id)! };
   };
 
-  it('a pulled win-back comes with its badge, the lost order, the new offer, the 1 / 3 options, an opener and its own counter', async () => {
+  it('a pulled win-back comes with its badge, the lost order, the new offer, the 1 / 3 options and an opener — and is counted as every order', async () => {
     const w = world();
     winback(w, 'wb');
     await pull(w, 'a1');
     const card = (await desk(w)).card('wb');
     expect(card.typeBadge).toEqual({ key: 'WINBACK', label: 'استرجاع' });
-    expect(card).toMatchObject({ dueReason: 'WINBACK', dueNow: true, attemptWords: 'استرجاع — محاولة 1 من 2', noAnswerCount: 0 });
+    expect(card).toMatchObject({ dueReason: 'WINBACK', dueNow: true, dueWords: 'طلب استرجاع — اتصلي هلّق', noAnswerCount: 0 });
+    expect(card).not.toHaveProperty('attemptWords');
     expect(card.winback).toMatchObject({
       old: { number: 'N-src-wb', total: 10, currency: 'JOD', how: 'ملغي قبل الشحن', reasonAr: 'السعر مرتفع' },
       offer: { pieces: 3, total: 20, currency: 'JOD' },
@@ -332,7 +386,7 @@ describe('«طلباتي» says what the card is', () => {
     expect(old.reasonAr).not.toContain('CUSTOMER_REFUSED');
   });
 
-  it('every other card says its own type: «جديد», «لا رد» with the attempt, «متابعة», «مؤجل» with the date — and a win-back is never «لا رد»', async () => {
+  it('every other card says its own type: «جديد», «لا رد» with the attempt, «متابعة», «مؤجل» with the date — and a win-back’s badge is never «لا رد», its count and its tab are every order’s', async () => {
     const w = world();
     const held = { claimedById: 'a1' };
     w.order({ id: 'fresh', createdAt: minutesBefore(w.now, 50), ...held, confirmationStatus: 'IN_PROGRESS' });
@@ -354,8 +408,8 @@ describe('«طلباتي» says what the card is', () => {
     expect(d.card('nobody').typeBadge).toMatchObject({ key: 'NO_ANSWER', label: 'لا رد', detail: expect.stringMatching(/^محاولة 2 من \d/) });
     expect(d.card('chase').typeBadge).toEqual({ key: 'FOLLOW_UP', label: 'متابعة' });
     expect(d.card('later').typeBadge).toMatchObject({ key: 'POSTPONED', label: 'مؤجل', detail: expect.stringMatching(/^\d{1,2}\/\d{1,2}$/) });
-    expect(d.card('wb')).toMatchObject({ typeBadge: { key: 'WINBACK' }, attemptWords: 'استرجاع — محاولة 2 من 2', closesOnNext: true });
-    expect(d.noAnswer.map((c) => c.id)).not.toContain('wb');
+    expect(d.card('wb')).toMatchObject({ typeBadge: { key: 'WINBACK', label: 'استرجاع' }, noAnswerCount: 1 });
+    expect(d.noAnswer.map((c) => c.id).includes('wb')).toBe(d.noAnswer.map((c) => c.id).includes('nobody'));
     expect(d.card('fresh')).not.toHaveProperty('winback');
   });
 });
@@ -367,7 +421,8 @@ describe('the counts', () => {
     winback(w, 'wb');
     touched(w, 'wb-called');
     winback(w, 'listed', { winbackListUserId: 'a1', claimedById: 'a1' });
-    winback(w, 'tomorrow', { nextFollowUpAt: new Date(w.now.getTime() + DAY) });
+    // A date holds it as it holds any order: a postponement beyond the lead days is not waiting yet.
+    winback(w, 'later', { confirmationStatus: 'POSTPONED', postponedUntil: new Date(w.now.getTime() + 3 * DAY) });
     const scope = { companyId: w.ids.companyId, storeId: w.ids.storeId };
     const cal = { workHoursStart: '00:00', workHoursEnd: '23:59', weekendDays: [], timezone: 'Asia/Amman' };
     expect((await readQueueHealth(w.mem.client as never, scope, cal, w.now)).newWaiting).toBe(1);
@@ -385,5 +440,118 @@ describe('the rules engine deals a win-back the same way', () => {
     w.setEngine([rule('e1', { when: always, then: [pullFrom(['WINBACK_NEW', 'WINBACK_OLD', 'NO_ANSWER_DUE'] as never) as never] })]);
     w.goto(at(12));
     expect((await pull(w, 'a1')).id).toBe('wb');
+  });
+});
+
+/** A win-back as an older pull left it: taken once, worked by nobody, let go — «قيد المتابعة», unclaimed. */
+const pulledAndLetGo = (w: World, id: string) => {
+  winback(w, id, { confirmationStatus: 'IN_PROGRESS' });
+  for (const action of ['CLAIMED', 'RELEASED']) w.mem.insert('orderClaimHistory', { companyId: w.ids.companyId, orderId: id, userId: 'a2', action, createdAt: minutesBefore(w.now, 3 * 24 * 60) });
+};
+
+describe('every source of a win-back: «جديد», «مؤجّل», «لا رد» and one an older pull let go', () => {
+  // The last column: is a call owed the moment it lands. One that did not answer reads «بانتظار» on the «لا رد» tab, exactly as an ordinary order with the same facts does.
+  const SOURCES: [string, (w: World) => void, boolean][] = [
+    ['new in the pool', (w) => void winback(w, 'wb'), true],
+    ['postponed, its date come', (w) => void winback(w, 'wb', { confirmationStatus: 'POSTPONED', postponedUntil: minutesBefore(w.now, 60) }), true],
+    ['didn’t answer', (w) => void touched(w, 'wb'), false],
+    ['pulled before and let go', (w) => pulledAndLetGo(w, 'wb'), true],
+  ];
+
+  it.each(SOURCES)('%s: no ordinary bucket and no usual pull deals it — the win-back bucket does, and its card says it is a win-back', async (_name, make, owed) => {
+    const off = world({ pull: false });
+    make(off);
+    expect((await pull(off, 'a1')).id).toBeNull();
+    const ordered = world({ pull: false, pullOrder: true });
+    make(ordered);
+    expect((await pull(ordered, 'a1')).id).toBeNull();
+
+    const w = world({ pullOrder: true });
+    make(w);
+    expect((await pull(w, 'a1')).id).toBe('wb');
+    expect(w.line('wb')?.why).toMatch(/^WINBACK_/);
+    expect(w.faults).toEqual([]);
+    const body = (await w.door(mineRoute, 'GET', undefined)).body as unknown as Record<'work' | 'noAnswer', { id: string; typeBadge: { key: string }; dueWords?: string | null; dueNow: boolean }[] | undefined>;
+    const card = [...(body.work ?? []), ...(body.noAnswer ?? [])].find((c) => c.id === 'wb');
+    expect(card).toMatchObject({ typeBadge: { key: 'WINBACK' }, dueNow: owed });
+    expect(card?.dueWords ?? null).toBe(owed ? 'طلب استرجاع — اتصلي هلّق' : null);
+  });
+});
+
+describe('«ميزة الاسترجاع بنفس الكرت»: turned off from settings, with no rollback', () => {
+  const settings = (w: World) => JSON.parse(String((w.mem.row('company', w.ids.companyId) as { settings: string }).settings)) as Record<string, unknown>;
+  const set = (w: World, body: unknown) => w.door(switchPut, 'PUT', body);
+  const off = async (w: World) => {
+    expect((await set(w, { winbackDesk: false })).status).toBe(200);
+    w.advance(1);
+  };
+  const listed = (w: World, id: string) => winback(w, id, { winbackListUserId: 'a1', claimedById: 'a1' });
+
+  it('is on when nothing is saved', async () => {
+    const w = world();
+    listed(w, 'mine');
+    expect((await pull(w, 'a1')).id).toBe('mine');
+  });
+
+  it('OFF: the button does not take from her list, nothing is priced at the pick, and the card keeps its type and says nothing more', async () => {
+    const w = world({ rulesOn: true });
+    listed(w, 'mine');
+    winback(w, 'pooled');
+    await off(w);
+    expect((await pull(w, 'a1')).id).toBe('pooled');
+    expect(row(w, 'mine')).toMatchObject({ claimedById: 'a1', winbackListUserId: 'a1' });
+    expect(row(w, 'pooled')).toMatchObject({ totalAmount: 20, quantity: 3 });
+    expect(row(w, 'pooled').winbackTerms ?? null).toBeNull();
+    expect(w.faults).toEqual([]);
+    const body = (await w.door(mineRoute, 'GET', undefined)).body as unknown as { work: { id: string; typeBadge: { key: string }; winback?: unknown }[] };
+    const card = body.work.find((c) => c.id === 'pooled')!;
+    expect(card.typeBadge.key).toBe('WINBACK');
+    expect(card).not.toHaveProperty('winback');
+  });
+
+  it('OFF keeps what protects the customer: never dealt as ordinary, and a list row she tried stays on her list', async () => {
+    const w = world({ pull: false });
+    touched(w, 'wb');
+    listed(w, 'mine');
+    await off(w);
+    expect((await pull(w, 'a1')).id).toBeNull();
+    const first = await press(w, 'a1', 'mine');
+    expect(first.body).toMatchObject({ autoClosed: false, noAnswerLimit: 3 });
+    expect(first.body).not.toHaveProperty('returnedToQueue');
+    expect(row(w, 'mine')).toMatchObject({ claimedById: 'a1', winbackListUserId: 'a1' });
+    expect(seam.closed).toEqual([]);
+  });
+
+  it('OFF and ON again: every setting is found as it was left', async () => {
+    const w = world();
+    await set(w, { winbackPause: { enabled: true, newWaiting: 1 } });
+    await off(w);
+    const on = await set(w, { winbackDesk: true });
+    expect(on.body).toMatchObject({ rulesEngineSwitch: { winbackDesk: true, winbackPause: { enabled: true, newWaiting: 1 } } });
+  });
+
+  it('ROLLBACK: the settings live in a key of their own; no older key is renamed, reshaped or written, and an older switch keeps the new one', async () => {
+    const w = world({ pullOrder: true });
+    const before = settings(w);
+    expect(before.confirmationWinbackDesk).toBeUndefined();
+    for (const body of [{ winbackPause: { enabled: true, newWaiting: 7 } }, { winbackDesk: false }]) expect((await set(w, body)).status).toBe(200);
+    const { confirmationWinbackDesk: own, ...older } = settings(w);
+    expect(older).toEqual(before);
+    expect(own).toEqual({ v: 1, stores: { [w.ids.storeId]: { pause: { enabled: true, newWaiting: 7 }, enabled: false } } });
+    // The engine's document is the one an older build reads — an older switch moves it, and the new key comes back as it was left.
+    expect((await set(w, { winbackPull: false })).status).toBe(200);
+    expect(settings(w).confirmationWinbackDesk).toEqual(own);
+  });
+
+  it('NEGATIVE: a stored value nobody can read stands the feature down, closes nothing, and is never written over', async () => {
+    const w = world();
+    listed(w, 'mine');
+    const company = w.mem.row('company', w.ids.companyId) as { settings: string };
+    company.settings = JSON.stringify({ ...settings(w), confirmationWinbackDesk: 'broken' });
+    expect((await pull(w, 'a1')).id).toBeNull();
+    expect((await press(w, 'a1', 'mine')).body).toMatchObject({ autoClosed: false });
+    const refused = await set(w, { winbackDesk: true });
+    expect(refused.status).toBe(409);
+    expect(settings(w).confirmationWinbackDesk).toBe('broken');
   });
 });

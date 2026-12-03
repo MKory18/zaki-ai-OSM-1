@@ -130,6 +130,8 @@ const { state, db, logAudit } = vi.hoisted(() => {
     productFixedCost: { findMany: vi.fn(async () => []) },
     productionBatch: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    // The creator's «one open win-back per customer» lock.
+    $executeRaw: vi.fn(async () => 1),
   };
   return { state, db, logAudit: vi.fn() };
 });

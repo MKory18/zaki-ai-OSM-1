@@ -1719,6 +1719,21 @@ export function readyToPullWhere(scope: QueueScope, forUserId?: string, now: Dat
 }
 
 /**
+ * «READY NOW» FOR A WIN-BACK, TAKEN FROM THE SAME TWO PREDICATES AS EVERY ORDER (the owner, 3/12: no logic of its own): a postponed one by `duePostponedWhere`'s dates, every
+ * other by `readyToPullWhere`'s. Only the WHEN is taken from them — which rows are win-backs is the win-back bucket's own question.
+ */
+export function winbackReadyWhere(scope: QueueScope, now: Date, returns?: ReturnsMode | null): Prisma.OrderWhereInput {
+  const postponed: Prisma.OrderWhereInput = duePostponedWhere(scope, now, returns);
+  const ready: Prisma.OrderWhereInput = readyToPullWhere(scope, undefined, now, returns);
+  return {
+    OR: [
+      { confirmationStatus: 'POSTPONED', OR: postponed.OR, ...(postponed.AND ? { AND: postponed.AND } : {}) },
+      { confirmationStatus: { in: READY_CONFIRMATION }, ...(ready.AND ? { AND: ready.AND } : {}) },
+    ],
+  };
+}
+
+/**
  * HELD FOR HER, AND TAKEABLE — the set «اسحب التالي» gives her first, and the set the cap counts as held for her (`ownedCounts`).
  * One filter for both, so the count and the pick cannot disagree.
  */

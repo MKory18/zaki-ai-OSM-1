@@ -753,7 +753,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
    */
   /** One line in the contact log — the card's buttons and the call sheet send it through here, with `attemptBody`. */
   const postAttempt = async (order: { id: string; orderNumber: string }, body: string) => {
-    const res = await apiJson<{ autoClosed: boolean; noAnswerCount: number; cadence?: { words?: string }; winbackAttempt?: { words: string } }>(
+    const res = await apiJson<{ autoClosed: boolean; noAnswerCount: number; cadence?: { words?: string } }>(
       `/api/orders/${order.id}/contact-attempts`,
       {
         method: 'POST',
@@ -762,9 +762,7 @@ export function ConfirmationMineScreen({ layout = 'classic' }: { layout?: 'class
       }
     );
     setNotice(
-      res.winbackAttempt
-        ? `${order.orderNumber}: ${res.winbackAttempt.words}`
-        : res.autoClosed
+      res.autoClosed
         ? `أُغلق الطلب ${order.orderNumber} تلقائياً بعد ${res.noAnswerCount} محاولات بلا رد.`
         : (res.cadence?.words ?? null)
     );

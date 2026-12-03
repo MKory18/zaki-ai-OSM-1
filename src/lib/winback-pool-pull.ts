@@ -6,7 +6,10 @@ import { customersWithALiveOrder } from './winback-bulk';
 import { customerWinbackVerdicts } from './winback-customer';
 import { winbackPolicy } from './winback-policy';
 import { priceWinbackBeforeDeal } from './winback-price-at-pick';
-import { winbackDueWhere, winbackOnHerListWhere, winbackPoolWhere, winbackReturnedWhere } from './winback-private-list';
+import { winbackOnHerListWhere, winbackPoolWhere, winbackReturnedWhere } from './winback-private-list';
+import { winbackReadyWhere } from './confirmation-queue';
+import { NO_ANSWER_RESULTS } from './confirmation-workflow';
+import type { ReturnsMode } from './no-answer-returns';
 import { winbackRule } from './winback-rule';
 import { notHeldForOthersWhere } from './order-reservation';
 
@@ -15,7 +18,7 @@ import { notHeldForOthersWhere } from './order-reservation';
  * THE WIN-BACK BUCKET, AS THE PULL READS IT (RE2b; the owner's «one screen», 2/12). Server only.
  *
  * WHAT IS PULLED, in this order: 1. HER OWN LIST (`winbackOnHerListWhere`) · 2. A WIN-BACK THAT CAME BACK — a «لا رد», an appointment, a release (`winbackReturnedWhere`) ·
- * 3. THE POOL (`winbackPoolWhere` — let go from a list or never handed, nobody's, NEW). Each only when no date holds it (`winbackDueWhere`). No other bucket and no other
+ * 3. THE POOL (`winbackPoolWhere` — let go from a list or never handed, nobody's, NEW). WHEN each may be dealt is the queue's own «ready» (`winbackReadyWhere`). No other bucket and no other
  * door of the pull ever deals a win-back (`notAWinbackOrder`). ONE PER CUSTOMER: two of his in the window are offered as one. After she pulls it it is hers like any pulled
  * order — the hand limit, the twenty-minute return, the pace, the win-back card.
  *
@@ -41,6 +44,10 @@ export interface WinbackReading {
   afterDays: number;
   /** Set while the store's win-back rules act: the price is made here, once, before the order is dealt (`winback-price-at-pick.ts`). False = it is not dealt. */
   ready?: (tx: Tx, orderId: string) => Promise<boolean>;
+  /** «The win-back on the same card» is switched off (`winback-desk-settings.ts`): her own list is not dealt by this button, as before the feature. */
+  noList?: boolean;
+  /** The store's saved «لا رد» plan, where there is one: of these rows, the ones it does not hold back from this puller (`center-pull.ts`). */
+  planned?: (tx: Tx, orderIds: readonly string[], now: Date) => Promise<string[]>;
 }
 
 /** How many rows of one window are asked «can it be dealt?» before the bucket gives up for this pull. */
@@ -53,11 +60,15 @@ export interface PricingAsk {
   currencyCode?: string;
 }
 
-/** The store's own «after N days» when its rules act; else the company rule's cooling days. With the rules acting, an order is dealt only priced (`ready`). */
-export async function winbackReadingOf(companyId: string, storeId: string, now: Date, pricing?: PricingAsk): Promise<WinbackReading> {
+/**
+ * The store's own «after N days» when its rules act; else the company rule's cooling days. With the rules acting, an order is dealt only priced (`ready`). With the feature
+ * switched off (`deskOn` false) her list is left to its own screen and nothing is priced here.
+ */
+export async function winbackReadingOf(companyId: string, storeId: string, now: Date, pricing?: PricingAsk, deskOn = true): Promise<WinbackReading> {
   const policy = await winbackPolicy(db, companyId, storeId, now);
-  if (!policy) return { afterDays: (await winbackRule(companyId)).coolingDays };
-  if (!pricing) return { afterDays: policy.afterDays };
+  const off = deskOn ? {} : { noList: true };
+  if (!policy) return { afterDays: (await winbackRule(companyId)).coolingDays, ...off };
+  if (!pricing || !deskOn) return { afterDays: policy.afterDays, ...off };
   const { userId, minorUnit, currencyCode } = pricing;
   return {
     afterDays: policy.afterDays,
@@ -79,6 +90,8 @@ export interface PoolAsk {
   now: Date;
   forUserId?: string;
   only?: Prisma.OrderWhereInput;
+  /** «الطلب يرجع للطابور فوراً», when the caller read it on — the same readiness every order of the pool is held to. */
+  returns?: ReturnsMode | null;
 }
 
 /** Where a row comes from, and its turn: her list, then what came back, then the pool. */
@@ -124,10 +137,12 @@ async function lossDates(tx: Tx, sourceIds: readonly string[]): Promise<Map<stri
 
 /** One lane's rows. The routing filter and «held for a colleague» do not touch her own list: it is hers already. */
 async function laneRows(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: WinbackKind | 'ANY', lane: WinbackLane) {
-  if (lane === 'LIST' && !ask.forUserId) return [];
+  if (lane === 'LIST' && (!ask.forUserId || reading.noList)) return [];
   const where: Prisma.OrderWhereInput[] = [
     lane === 'LIST' ? winbackOnHerListWhere(ask.scope, ask.forUserId!) : lane === 'RETURNED' ? winbackReturnedWhere(ask.scope) : winbackPoolWhere(ask.scope),
-    winbackDueWhere(ask.now),
+    winbackReadyWhere(ask.scope, ask.now, ask.returns),
+    // A list row she already tried stays hers, as a held order does: outside «يرجع للطابور فوراً» the button never takes it again.
+    ...(lane === 'LIST' && !ask.returns ? [{ contactAttempts: { none: { result: { in: [...NO_ANSWER_RESULTS] } } } }] : []),
     ...(lane !== 'LIST' && ask.forUserId ? [notHeldForOthersWhere(ask.forUserId, ask.now)] : []),
     // «new» is a superset in SQL; «old» is read from the window and told apart below.
     ...(kind === 'NEW' ? [{ createdAt: { gte: newSince(ask.now, reading) } }] : []),
@@ -144,6 +159,10 @@ async function laneRows(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: Win
 export async function winbackPoolWindow(tx: Tx, ask: PoolAsk, reading: WinbackReading, kind: WinbackKind | 'ANY'): Promise<PoolRow[]> {
   const rows = [];
   for (const lane of WINBACK_LANES) rows.push(...(await laneRows(tx, ask, reading, kind, lane)));
+  if (reading.planned && rows.length > 0) {
+    const open = new Set(await reading.planned(tx, rows.map((r) => r.id), ask.now));
+    rows.splice(0, rows.length, ...rows.filter((r) => open.has(r.id)));
+  }
   if (rows.length === 0) return [];
   const lost = await lossDates(tx, rows.flatMap((r) => (r.replacesOrderId ? [r.replacesOrderId] : [])));
   const classified = rows.map((r) => {

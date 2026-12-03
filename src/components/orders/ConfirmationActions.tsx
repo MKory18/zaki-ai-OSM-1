@@ -217,11 +217,8 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
         return false;
       }
 
-      // A win-back's «didn't answer» is whole at step 1 (its own cycle moved it, and it never reads «لا رد»): the server says so, and no status step follows.
-      const recorded = (await attRes.json().catch(() => ({}))) as { winbackAttempt?: { words: string } };
-
       // 2. Workflow transition (only when the action changes confirmation state)
-      if (payload.action && payload.action !== 'attempt_only' && !recorded.winbackAttempt) {
+      if (payload.action && payload.action !== 'attempt_only') {
         const confRes = await apiFetch(`/api/orders/${order.id}/confirmation`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -269,7 +266,7 @@ export function ConfirmationActions({ order, ar, isRtl, onRefreshOrder }: Confir
         }
       }
 
-      setFeedback({ type: 'success', text: recorded.winbackAttempt?.words ?? (ar ? 'تم تسجيل الإجراء بنجاح' : 'Action recorded successfully') });
+      setFeedback({ type: 'success', text: ar ? 'تم تسجيل الإجراء بنجاح' : 'Action recorded successfully' });
       setNote(''); setRejectionReason(''); setFollowUpDate('');
       await loadAttempts();
       await onRefreshOrder();

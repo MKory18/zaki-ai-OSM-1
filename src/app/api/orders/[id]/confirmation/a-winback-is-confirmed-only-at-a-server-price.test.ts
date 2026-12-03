@@ -176,27 +176,15 @@ describe('a win-back is confirmed only on the offer she picked, at the server’
   });
 });
 
-describe('«لا يرد» on a win-back has one door: the attempt, with its own cycle', () => {
-  it('NEGATIVE: with the rules not acting it is the same — a win-back never reads «لا رد»', async () => {
-    policy.winbackPolicy.mockResolvedValue(null);
-    state.order.winbackTerms = null;
-    const res = await press({ action: 'contact_result', result: 'BUSY', expectedVersion: 4 });
-    expect(res.status).toBe(409);
-    expect(state.writes).toEqual([]);
-  });
-
-  it('NEGATIVE: not a status move to «لا يرد»', async () => {
-    const res = await press({ action: 'contact_result', result: 'NO_ANSWER', expectedVersion: 4 });
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('WINBACK_NO_ANSWER_IS_FINAL');
-    expect(state.writes).toEqual([]);
-  });
-
-  it('NEGATIVE: not an appointment whose reason is «لا يرد»', async () => {
-    const res = await press({ action: 'schedule_follow_up', nextFollowUpAt: new Date(Date.now() + 86_400_000).toISOString(), followUpReason: 'NO_ANSWER', expectedVersion: 4 });
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('WINBACK_NO_ANSWER_IS_FINAL');
-    expect(state.writes).toEqual([]);
+describe('«لا يرد» on a win-back is every order’s (the owner, 3/12): no door of its own', () => {
+  it('a status move to «لا يرد» is taken, as on any order — with the store’s win-back rules acting or not', async () => {
+    for (const acting of [RULES, null]) {
+      state.writes = [];
+      policy.winbackPolicy.mockResolvedValue(acting);
+      const res = await press({ action: 'contact_result', result: 'NO_ANSWER', expectedVersion: 4 });
+      expect(res.status).toBe(200);
+      expect(state.writes[0]).toMatchObject({ confirmationStatus: 'NO_ANSWER' });
+    }
   });
 
   it('an appointment the customer asked for waits as «مؤجل»', async () => {

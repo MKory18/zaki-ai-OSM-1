@@ -104,14 +104,14 @@ describe('the offers are the server’s, and nothing is typed', () => {
   });
 });
 
-describe('«ما ردّ» is an attempt of the win-back’s own cycle, and says so (the owner, 2/12 — it no longer ends the order on the first press)', () => {
+describe('«ما ردّ» is an attempt as on every order, and says so (the owner, 3/12 — the first press ends nothing)', () => {
   it('asks first; only her yes sends the attempt', async () => {
     yes.mockResolvedValueOnce(false);
     render(<WinbackOrderCard orderId="w1" onDone={() => {}} />);
     await screen.findByText('تلات قطع');
     fireEvent.click(button('لا يرد'));
     await waitFor(() => expect(yes).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(yes.mock.calls[0])).toContain('محاولة استرجاع');
+    expect(JSON.stringify(yes.mock.calls[0])).toContain('متل أي طلب');
     expect(JSON.stringify(yes.mock.calls[0])).toContain('بعد آخر محاولة');
     expect(posts()).toEqual([]);
     fireEvent.click(button('مشغول'));

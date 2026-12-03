@@ -311,7 +311,7 @@ type PoolCandidate = Candidate & { lane: WinbackLane };
 async function poolWindowOf(tx: Tx, pick: PickAsk, ask: EnginePullAsk, bucket: BucketKey, filter: Selection | undefined): Promise<PoolCandidate[]> {
   const kind = WINBACK_KINDS[bucket];
   if (!kind || !ask.winback) return [];
-  const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only }, ask.winback, kind);
+  const rows = await winbackPoolWindow(tx, { scope: pick.scope, now: pick.now, forUserId: pick.forUserId, only: pick.only, returns: pick.returns }, ask.winback, kind);
   const all = rows.map((r) => ({ ...poolCandidate(r, bucket, pick.now, ask.country.timezone), lane: r.lane }));
   return filter ? all.filter((c) => c.lane === 'LIST' || matches(filter, { order: c.order })) : all;
 }

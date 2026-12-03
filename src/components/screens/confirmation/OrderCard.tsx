@@ -220,8 +220,7 @@ export function OrderCard<O extends CardOrder>({
     the client's arithmetic, because there every press counts and the arithmetic is true.
   */
   const planned = !!data.cadenceOn;
-  // A win-back runs its own cycle: only the server knows whether a press now closes it.
-  const closesNow = planned || order.winback ? !!order.closesOnNext : !data.rounds && remaining <= 1;
+  const closesNow = planned ? !!order.closesOnNext : !data.rounds && remaining <= 1;
   /*
     EACH BUTTON OF THE CARD, DRAWN ONCE, PLACED BY THE WIDTH.
 
@@ -456,7 +455,6 @@ export function OrderCard<O extends CardOrder>({
         </span>
         <OrderStateBadge state={order.state} testStore={order.testStore} />
         {!closed && <TypeBadge badge={order.typeBadge} />}
-        {order.winback && !closed && <span className="text-note font-medium text-[var(--sys-warning)]">{order.attemptWords}</span>}
         {/* Where it came from — see `sourceLabel`. It decides what
             she can do about bad data, so it belongs beside the
             number rather than three cards deep. */}

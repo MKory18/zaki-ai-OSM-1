@@ -45,6 +45,8 @@ const { db, requireContext, requirePermission, logAudit, orderRefFields } = vi.h
     // one the other claims here were written under.
     productFixedCost: { findMany: vi.fn(async () => [] as { productId: string; amount: number }[]) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    // The creator's «one open win-back per customer» lock.
+    $executeRaw: vi.fn(async () => 1),
   };
   return {
     db,

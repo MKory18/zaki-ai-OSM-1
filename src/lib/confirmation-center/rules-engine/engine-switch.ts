@@ -1,5 +1,6 @@
 import { db } from '../../db';
-import { WINBACK_NO_ANSWER_DEFAULT, type WinbackNoAnswer, type WinbackPause } from './model';
+import { readWinbackDesk } from '../winback-desk-settings';
+import type { WinbackPause } from './model';
 import { engineAt, readEngineDocument } from './storage';
 
 /**
@@ -54,17 +55,17 @@ export async function winbackRulesOn(companyId: string, storeId: string): Promis
 }
 
 export interface WinbackBucketSettings {
-  noAnswer: WinbackNoAnswer;
+  /** The one switch of «the win-back on the same card»; off = the pull and the card as before it. */
+  deskOn: boolean;
   pause: WinbackPause | null;
-  /** The stored document could not be read: the defaults stand, and nothing destructive is done on them. */
+  /** The stored value could not be read: the feature stands down, the defaults stand, and nothing destructive is done on them. */
   unreadable: boolean;
 }
 
-/** The win-back bucket's own settings — «لما ما يرد» and the auto-pause. Not cached, like the switches; a database failure throws. */
+/** The settings of «the win-back on the same card», from their own key (`../winback-desk-settings.ts`). Not cached, like the switches; a database failure throws. */
 export async function winbackBucketSettings(companyId: string, storeId: string): Promise<WinbackBucketSettings> {
-  const { doc, unreadable } = await readEngineDocument(db, companyId, storeId);
-  const winback = unreadable ? undefined : engineAt(doc, Date.now()).inForce.winback;
-  return { noAnswer: winback?.noAnswer ?? WINBACK_NO_ANSWER_DEFAULT, pause: winback?.pause ?? null, unreadable };
+  const { enabled, pause, unreadable } = await readWinbackDesk(db, companyId, storeId);
+  return { deskOn: enabled, pause, unreadable };
 }
 
 /**

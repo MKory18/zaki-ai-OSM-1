@@ -98,8 +98,7 @@ export function ActiveOrderCard<O extends CardOrder & { customer: { phone?: stri
   presses: ActivePresses<O>;
 }) {
   const planned = !!data.cadenceOn;
-  // A win-back runs its own cycle: only the server knows whether a press now closes it.
-  const closesNow = planned || order.winback ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
+  const closesNow = planned ? !!order.closesOnNext : !data.rounds && Math.max(0, data.noAnswerLimit - order.noAnswerCount) <= 1;
   const attemptWords = order.attemptWords ?? (order.noAnswerCount > 0 ? (data.rounds ? roundWords(order.noAnswerCount, data.noAnswerLimit) : noAnswerWords(order.noAnswerCount)) : null);
   const [heard, setHeard] = React.useState(false);
   const locks = outcomeLocks({ attempts: order._count.contactAttempts, regionId: order.regionId, proof: lock, contactFirstText, helperReading: paired && heard });
